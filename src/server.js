@@ -43,6 +43,14 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl:
     process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : false,
+  // Fail fast when PostgreSQL is unreachable instead of leaving API requests waiting.
+  connectionTimeoutMillis: 10000,
+  keepAlive: true,
+});
+// node-postgres emits pool-level errors when an idle database socket is dropped.
+// Handle and recycle those stale clients instead of surfacing an uncaught process error.
+pool.on("error", (error) => {
+  console.error("PostgreSQL idle client disconnected; pool will replace it:", error.message);
 });
 
 // Lazy, additive schema setup for WhatsApp duty metadata. Existing rows are preserved.
