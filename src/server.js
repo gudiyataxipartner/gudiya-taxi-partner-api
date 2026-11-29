@@ -43,8 +43,8 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl:
     process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : false,
-  // Fail fast when PostgreSQL is unreachable instead of leaving API requests waiting.
-  connectionTimeoutMillis: 10000,
+  // Allow Neon Free computes time to wake after their automatic idle suspension.
+  connectionTimeoutMillis: 20000,
   keepAlive: true,
 });
 // node-postgres emits pool-level errors when an idle database socket is dropped.
@@ -207,6 +207,46 @@ app.use(
     legacyHeaders: false,
   })
 );
+ 
+// Neon Free databases can auto-suspend after idle time. Wake them safely before
+// DB-backed API handlers. This preflight is read-only; it never retries a write.
+function isTransientDatabaseConnectionError(error) {
+  const message = String(error?.message || "").toLowerCase();
+  const code = String(error?.code || "");
+  return (
+    /timeout exceeded when trying to connect|connection terminated unexpectedly|server closed the connection unexpectedly|connection refused|connection reset|socket hang up|econnreset|etimedout|econnrefused/.test(message) ||
+    ["08000","08001","08003","08006","57P01","57P02","57P03","53300"].includes(code)
+  );
+}
+app.use(async (req, res, next) => {
+  // These endpoints either perform their own health query or do not need Postgres.
+  if (["/health", "/api/app-version", "/api/admin/app-version"].includes(req.path)) {
+    return next();
+  }
+  const delays = [1000, 2500];
+  let lastError = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await pool.query("SELECT 1");
+      return next();
+    } catch (error) {
+      lastError = error;
+      if (!isTransientDatabaseConnectionError(error)) return next(error);
+      console.warn(
+        "Database connection is waking; retrying safe connection check:",
+        JSON.stringify({ attempt: attempt + 1, message: error.message })
+      );
+      if (attempt < delays.length) {
+        await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+      }
+    }
+  }
+  console.error("Database is not ready after safe connection retries:", lastError?.message || "unknown");
+  return res
+    .status(503)
+    .set("Retry-After", "5")
+    .json({ error: "Database is waking up. Please try again in a few seconds." });
+});
 
 // Public version metadata for the Android app. It reads the latest published
 // GitHub Release so every future APK release automatically updates the gate.
