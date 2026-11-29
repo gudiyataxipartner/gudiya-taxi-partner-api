@@ -1863,6 +1863,8 @@ function getGudiyaAppMessages() {
 
 app.get("/api/duties", requireAuth, async (req, res, next) => {
   try {
+    // Duty feeds must never be served from a stale WebView/HTTP cache.
+    res.set("Cache-Control", "no-store, max-age=0");
     await ensureExpiredDutiesBooked();
     await ensureWhatsAppDutySchema();
     const pickup = String(req.query.pickup || "")
@@ -1892,7 +1894,16 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
       GREATEST(0, CEIL(600 - EXTRACT(EPOCH FROM (now() - d.created_at))))::int AS free_window_seconds_remaining,
       d.status,d.source_type,
       (d.user_id=$3) AS is_owner, (d.accepted_by_user_id=$3) AS accepted_by_me, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_name ELSE u.name END AS poster_name, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_phone ELSE u.phone END AS poster_phone, d.source_poster_name AS source_poster_name, d.is_featured, u.driver_verification, u.vendor_verification
-      FROM duties d JOIN users u ON u.id=d.user_id WHERE d.status='open' AND NOT (d.duty_date IS NOT NULL AND d.duty_time IS NOT NULL AND (d.duty_date + d.duty_time) <= (now() AT TIME ZONE 'Asia/Kolkata')) AND ($1='' OR d.pickup_city ILIKE '%'||$1||'%')
+      FROM duties d JOIN users u ON u.id=d.user_id WHERE d.status='open'
+       AND (
+         (d.duty_date IS NOT NULL AND d.duty_time IS NOT NULL
+          AND (d.duty_date + d.duty_time) > (now() AT TIME ZONE 'Asia/Kolkata'))
+         OR (
+           (d.duty_date IS NULL OR d.duty_time IS NULL)
+           AND d.created_at > now() - INTERVAL '2 hours'
+         )
+       )
+       AND ($1='' OR d.pickup_city ILIKE '%'||$1||'%')
       AND ($2='' OR d.drop_city ILIKE '%'||$2||'%')
       AND ($4='' OR d.duty_date::text=$4)
       AND ($5='' OR d.vehicle_type ~* $5)
@@ -2086,7 +2097,12 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
       await client.query("BEGIN");
       const found = await client.query(
         `SELECT id,user_id,status,source_type,duty_date,duty_time,
-          (duty_date IS NOT NULL AND duty_time IS NOT NULL AND (duty_date + duty_time) <= (now() AT TIME ZONE 'Asia/Kolkata')) AS is_expired,
+          (
+            (duty_date IS NOT NULL AND duty_time IS NOT NULL
+             AND (duty_date + duty_time) <= (now() AT TIME ZONE 'Asia/Kolkata'))
+            OR ((duty_date IS NULL OR duty_time IS NULL)
+                AND created_at <= now() - INTERVAL '2 hours')
+          ) AS is_expired,
           GREATEST(0, CEIL(600 - EXTRACT(EPOCH FROM (now() - created_at))))::int AS free_window_seconds_remaining
          FROM duties WHERE id=$1 FOR UPDATE`,
         [id]
@@ -2098,7 +2114,7 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
       const duty = found.rows[0];
       if (duty.is_expired === true && ["open","accepted"].includes(duty.status)) {
         const expired = await client.query(
-          "UPDATE duties SET status='booked' WHERE id=$1 AND status IN ('open','accepted') RETURNING id",
+          "UPDATE duties SET status='booked', auto_booked_at=COALESCE(auto_booked_at,now()) WHERE id=$1 AND status IN ('open','accepted') RETURNING id",
           [id]
         );
         await client.query("COMMIT");
@@ -2207,6 +2223,7 @@ app.post("/api/duties/:id/booked", requireAuth, async (req, res, next) => {
 });
 app.get("/api/duties/accepted", requireAuth, async (req, res, next) => {
   try {
+    res.set("Cache-Control", "no-store, max-age=0");
     await ensureExpiredDutiesBooked();
     await ensureWhatsAppDutySchema();
     const r = await pool.query(
@@ -2237,6 +2254,7 @@ app.get("/api/duties/accepted", requireAuth, async (req, res, next) => {
 
 app.get("/api/duties/mine", requireAuth, async (req, res, next) => {
   try {
+    res.set("Cache-Control", "no-store, max-age=0");
     await ensureExpiredDutiesBooked();
     await ensureWhatsAppDutySchema();
     const r = await pool.query(
@@ -3451,7 +3469,8 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
       await client.query("SELECT pg_advisory_xact_lock($1)", [741029316]); console.log("Loading database schema from:", schemaPath); const schemaSql = fs.readFileSync(schemaPath, "utf8"); await client.query(schemaSql); await client.query("ALTER TABLE subscriptions ALTER COLUMN amount_rupees DROP NOT NULL"); await client.query( "ALTER TABLE duties ADD COLUMN IF NOT EXISTS trip_type TEXT NOT NULL DEFAULT 'one_way'" );
       // Set only by the expiry scheduler; applies equally to WhatsApp-imported and manual duties.
       await client.query("ALTER TABLE duties ADD COLUMN IF NOT EXISTS auto_booked_at TIMESTAMPTZ");
-      await client.query("CREATE INDEX IF NOT EXISTS duties_auto_booked_cleanup_idx ON duties(auto_booked_at, id) WHERE auto_booked_at IS NOT NULL"); await client.query( "ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_trip_type_check" ); await client.query( "ALTER TABLE duties ADD CONSTRAINT duties_trip_type_check CHECK (trip_type IN ('one_way','round_trip','local_booking'))" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_paid_membership_at TIMESTAMPTZ" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_qualified_at TIMESTAMPTZ" ); await client.query(` UPDATE users SET referral_code='GTP' || upper(substr(md5(id::text || random()::text),1,10)) WHERE referral_code IS NULL `); await client.query( "CREATE UNIQUE INDEX IF NOT EXISTS users_referral_code_unique ON users(referral_code)" ); await client.query(` CREATE TABLE IF NOT EXISTS referral_reward_events ( id BIGSERIAL PRIMARY KEY, referrer_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, milestone INTEGER NOT NULL CHECK (milestone IN (15,50)), months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,2)), subscription_id BIGINT REFERENCES subscriptions(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(referrer_user_id,milestone) ) `); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS vendor_verification TEXT NOT NULL DEFAULT 'not_submitted'" ); await client.query( "ALTER TABLE driver_documents ADD COLUMN IF NOT EXISTS encrypted_payload TEXT" ); await client.query( "ALTER TABLE driver_documents DROP CONSTRAINT IF EXISTS driver_documents_document_type_check" ); await client.query( "ALTER TABLE driver_documents ADD CONSTRAINT driver_documents_document_type_check CHECK (document_type IN ('aadhaar','vendor_aadhaar','driving_licence','vehicle_rc','vendor_gst','vendor_pan'))" ); await client.query(` CREATE TABLE IF NOT EXISTS membership_payment_requests ( id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, plan_months INTEGER NOT NULL CHECK (plan_months IN (1,3,6)), amount_rupees INTEGER NOT NULL CHECK (amount_rupees IN (51,151,301)), utr VARCHAR(40) NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')), admin_note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), reviewed_at TIMESTAMPTZ, reviewed_by TEXT ) `); await client.query(` CREATE TABLE IF NOT EXISTS admin_membership_overrides ( user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK (status IN ('paid','unpaid')), note TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT now() ) `); await client.query("CREATE TABLE IF NOT EXISTS admin_notifications (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'info', is_read BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now())");
+      await client.query("CREATE INDEX IF NOT EXISTS duties_auto_booked_cleanup_idx ON duties(auto_booked_at, id) WHERE auto_booked_at IS NOT NULL");
+      await client.query("CREATE INDEX IF NOT EXISTS duties_missing_schedule_expiry_idx ON duties(created_at,id) WHERE status IN ('open','accepted') AND (duty_date IS NULL OR duty_time IS NULL)"); await client.query( "ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_trip_type_check" ); await client.query( "ALTER TABLE duties ADD CONSTRAINT duties_trip_type_check CHECK (trip_type IN ('one_way','round_trip','local_booking'))" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_paid_membership_at TIMESTAMPTZ" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_qualified_at TIMESTAMPTZ" ); await client.query(` UPDATE users SET referral_code='GTP' || upper(substr(md5(id::text || random()::text),1,10)) WHERE referral_code IS NULL `); await client.query( "CREATE UNIQUE INDEX IF NOT EXISTS users_referral_code_unique ON users(referral_code)" ); await client.query(` CREATE TABLE IF NOT EXISTS referral_reward_events ( id BIGSERIAL PRIMARY KEY, referrer_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, milestone INTEGER NOT NULL CHECK (milestone IN (15,50)), months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,2)), subscription_id BIGINT REFERENCES subscriptions(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(referrer_user_id,milestone) ) `); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS vendor_verification TEXT NOT NULL DEFAULT 'not_submitted'" ); await client.query( "ALTER TABLE driver_documents ADD COLUMN IF NOT EXISTS encrypted_payload TEXT" ); await client.query( "ALTER TABLE driver_documents DROP CONSTRAINT IF EXISTS driver_documents_document_type_check" ); await client.query( "ALTER TABLE driver_documents ADD CONSTRAINT driver_documents_document_type_check CHECK (document_type IN ('aadhaar','vendor_aadhaar','driving_licence','vehicle_rc','vendor_gst','vendor_pan'))" ); await client.query(` CREATE TABLE IF NOT EXISTS membership_payment_requests ( id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, plan_months INTEGER NOT NULL CHECK (plan_months IN (1,3,6)), amount_rupees INTEGER NOT NULL CHECK (amount_rupees IN (51,151,301)), utr VARCHAR(40) NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')), admin_note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), reviewed_at TIMESTAMPTZ, reviewed_by TEXT ) `); await client.query(` CREATE TABLE IF NOT EXISTS admin_membership_overrides ( user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK (status IN ('paid','unpaid')), note TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT now() ) `); await client.query("CREATE TABLE IF NOT EXISTS admin_notifications (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'info', is_read BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now())");
       await client.query(`CREATE TABLE IF NOT EXISTS membership_global_reset_events (
         event_key TEXT PRIMARY KEY,
         scheduled_at TIMESTAMPTZ NOT NULL,
@@ -3477,13 +3496,13 @@ async function autoBookExpiredDuties() {
       "WHERE status IN ('open','accepted') AND (" +
       "(duty_date IS NOT NULL AND duty_time IS NOT NULL " +
       "AND (duty_date + duty_time) <= (now() AT TIME ZONE 'Asia/Kolkata')) " +
-      "OR (source_type='whatsapp' AND duty_date IS NULL " +
-      "AND created_at <= now() - INTERVAL '48 hours')) " +
+      "OR ((duty_date IS NULL OR duty_time IS NULL) " +
+      "AND created_at <= now() - INTERVAL '2 hours')) " +
       "RETURNING id, source_type, duty_date"
     );
     await client.query("COMMIT");
     if (result.rowCount > 0) {
-      console.log("Automatically marked expired/date-missing WhatsApp duties as booked:", result.rowCount);
+      console.log("Automatically moved expired or incomplete-schedule duties to Booked:", result.rowCount);
       broadcastDutyUpdate();
     }
     return result.rowCount;
