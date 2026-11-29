@@ -220,7 +220,7 @@ function isTransientDatabaseConnectionError(error) {
 }
 app.use(async (req, res, next) => {
   // These endpoints either perform their own health query or do not need Postgres.
-  if (["/health", "/api/app-version", "/api/admin/app-version"].includes(req.path)) {
+  if (["/live", "/health", "/api/app-version", "/api/admin/app-version"].includes(req.path)) {
     return next();
   }
   const delays = [1000, 2500];
@@ -975,7 +975,7 @@ function privateDuty(d) {
     acceptedByMe: d.accepted_by_me === true,
   };
 }
-app.get("/health", async (_req, res) => {
+// Liveness is intentionally independent of Postgres so Render keep-alive probes do not\n// consume Neon Free compute hours. Use /health for database readiness checks.\napp.get("/live", (_req, res) => {\n  res.json({ ok: true, service: "gudiya-taxi-partner-api", database: "not_checked" });\n});\n\napp.get("/health", async (_req, res) => {
   try {
     await pool.query("SELECT 1");
     res.json({ ok: true, service: "gudiya-taxi-partner-api" });
