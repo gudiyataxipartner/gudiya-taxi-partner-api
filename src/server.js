@@ -220,7 +220,9 @@ function isTransientDatabaseConnectionError(error) {
 }
 app.use(async (req, res, next) => {
   // These endpoints either perform their own health query or do not need Postgres.
-  if (["/live", "/health", "/api/app-version", "/api/admin/app-version"].includes(req.path)) {
+  // Admin login validates configured credentials and signs a JWT; the audit write is best-effort,
+  // so a sleeping Neon database must never block an administrator from signing in.
+  if (["/live", "/health", "/api/app-version", "/api/admin/app-version", "/api/admin/auth/login"].includes(req.path)) {
     return next();
   }
   const delays = [1000, 2500];
