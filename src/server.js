@@ -975,7 +975,13 @@ function privateDuty(d) {
     acceptedByMe: d.accepted_by_me === true,
   };
 }
-// Liveness is intentionally independent of Postgres so Render keep-alive probes do not\n// consume Neon Free compute hours. Use /health for database readiness checks.\napp.get("/live", (_req, res) => {\n  res.json({ ok: true, service: "gudiya-taxi-partner-api", database: "not_checked" });\n});\n\napp.get("/health", async (_req, res) => {
+// Liveness is intentionally independent of Postgres so Render keep-alive probes do not
+// consume Neon Free compute hours. Use /health for database readiness checks.
+app.get("/live", (_req, res) => {
+  res.json({ ok: true, service: "gudiya-taxi-partner-api", database: "not_checked" });
+});
+
+app.get("/health", async (_req, res) => {
   try {
     await pool.query("SELECT 1");
     res.json({ ok: true, service: "gudiya-taxi-partner-api" });
