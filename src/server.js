@@ -2635,6 +2635,7 @@ app.post(
       client.release();
     }
   }
+);
 
 // Grant a distinct PAID AS ADMIN membership to one regular user.
 // This grants membership access only; it never grants Admin authentication or permissions.
@@ -2700,8 +2701,6 @@ app.post("/api/admin/users/:id/paid-as-admin", requireAdmin, async (req, res, ne
     client.release();
   }
 });
-
-);
 
 // Admin can immediately move every account to Unpaid without deleting user data.
 app.post("/api/admin/membership/unpaid-all", requireAdmin, async (req, res, next) => {
