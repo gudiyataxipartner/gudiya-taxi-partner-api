@@ -657,7 +657,7 @@ app.get("/api/admin/export/users.csv", requireAdmin, async (_req, res, next) => 
       "SELECT u.id,u.name,u.phone,u.role_mode,u.driver_verification,u.vendor_verification,u.created_at, " +
       "COALESCE(o.status,CASE WHEN EXISTS(SELECT 1 FROM subscriptions s WHERE s.user_id=u.id " +
       "AND s.status='active' AND s.current_period_end>now() " +
-      "AND (s.provider IN ('referral_reward','admin_extension') OR " +
+      "AND (s.provider IN ('referral_reward','admin_extension','admin_paid_as_admin') OR " +
       "(s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL))) " +
       "THEN 'paid' ELSE 'unpaid' END) AS membership_status " +
       "FROM users u LEFT JOIN admin_membership_overrides o ON o.user_id=u.id " +
@@ -775,7 +775,7 @@ async function hasActiveMembership(userId) {
         AND current_period_end IS NOT NULL
         AND current_period_end > now()
         AND (
-          lower(trim(provider)) IN ('admin_extension','referral_reward')
+          lower(trim(provider)) IN ('admin_extension','admin_paid_as_admin','referral_reward')
           OR (
             lower(trim(provider))='manual_upi'
             AND provider_payment_id IS NOT NULL
@@ -2417,14 +2417,14 @@ app.get("/api/membership", requireAuth, async (req, res, next) => {
       };
     } else if (
       subscription &&
-      !["manual_upi", "admin_extension", "referral_reward"].includes(
+      !["manual_upi", "admin_extension", "admin_paid_as_admin", "referral_reward"].includes(
         subscription.provider
       ) &&
       subscription.status === "active"
     ) {
       subscription = { ...subscription, status: "payment_required" };
     } else if (
-      ["manual_upi", "admin_extension", "referral_reward"].includes(
+      ["manual_upi", "admin_extension", "admin_paid_as_admin", "referral_reward"].includes(
         subscription?.provider
       ) &&
       subscription.status === "active" &&
@@ -2635,6 +2635,72 @@ app.post(
       client.release();
     }
   }
+
+// Grant a distinct PAID AS ADMIN membership to one regular user.
+// This grants membership access only; it never grants Admin authentication or permissions.
+app.post("/api/admin/users/:id/paid-as-admin", requireAdmin, async (req, res, next) => {
+  const userId = String(req.params.id || "").trim();
+  const note = String(req.body?.note || "PAID AS ADMIN by Admin").slice(0, 500);
+  if (!/^\\d+$/.test(userId) || Number(userId) < 1) {
+    return res.status(400).json({ error: "Invalid user ID" });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock($1)", [741029324]);
+    const user = await client.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [userId]);
+    if (!user.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "User नहीं मिला" });
+    }
+    await client.query(
+      `UPDATE subscriptions
+          SET status='expired',updated_at=now()
+        WHERE user_id=$1 AND lower(trim(provider))='admin_paid_as_admin'
+          AND lower(trim(status))='active'`,
+      [userId]
+    );
+    const created = await client.query(
+      `INSERT INTO subscriptions(user_id,provider,plan_months,amount_rupees,status,current_period_end)
+       VALUES($1,'admin_paid_as_admin',1,NULL,'active',now() + INTERVAL '30 days')
+       RETURNING current_period_end`,
+      [userId]
+    );
+    await client.query("DELETE FROM admin_membership_overrides WHERE user_id=$1", [userId]);
+    await client.query(
+      `INSERT INTO audit_log(action,subject_type,subject_id,details)
+       VALUES('admin_paid_as_admin_granted','user',$1,$2)`,
+      [String(userId), JSON.stringify({
+        status: "PAID AS ADMIN",
+        durationDays: 30,
+        expiresAt: created.rows[0].current_period_end,
+        note,
+        admin: req.admin?.username || "admin-api-key",
+      })]
+    );
+    await client.query("COMMIT");
+    void sendPushToUserIds(
+      [userId],
+      "Membership सक्रिय",
+      "Admin ने आपकी membership 30 दिनों के लिए सक्रिय की है।",
+      { type: "membership_status", status: "paid", membershipLabel: "PAID AS ADMIN" }
+    );
+    return res.json({
+      ok: true,
+      status: "paid_admin",
+      membershipLabel: "PAID AS ADMIN",
+      durationDays: 30,
+      expiresAt: created.rows[0].current_period_end,
+      message: "User को 30 दिनों के लिए PAID AS ADMIN membership दे दी गई।",
+    });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    next(error);
+  } finally {
+    client.release();
+  }
+});
+
 );
 
 // Admin can immediately move every account to Unpaid without deleting user data.
@@ -2913,7 +2979,7 @@ app.get("/api/admin/dashboard", requireAdmin, async (_req, res, next) => {
       pool.query(`SELECT COUNT(*)::int AS total FROM users u LEFT JOIN admin_membership_overrides o ON o.user_id=u.id
         WHERE COALESCE(o.status,CASE WHEN EXISTS(SELECT 1 FROM subscriptions s WHERE s.user_id=u.id
           AND s.status='active' AND s.current_period_end>now()
-          AND (s.provider='referral_reward' OR s.provider='admin_extension' OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL)))
+          AND (s.provider='referral_reward' OR s.provider='admin_extension' OR s.provider='admin_paid_as_admin' OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL)))
           THEN 'paid' ELSE 'unpaid' END)='paid'`),
       pool.query(`SELECT COUNT(*) FILTER(WHERE created_at>=date_trunc('day',now()))::int AS today,
         COUNT(*) FILTER(WHERE created_at>=now()-interval '7 days')::int AS last7days,
@@ -2953,7 +3019,7 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
       .trim()
       .slice(0, 100);
     const requestedMembership = String(req.query.membership || "all");
-    const membership = ["all", "paid", "unpaid", "manually_paid"].includes(
+    const membership = ["all", "paid", "unpaid", "manually_paid", "paid_admin"].includes(
       requestedMembership
     )
       ? requestedMembership
@@ -2994,8 +3060,15 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
         END AS admin_override_status,
         CASE WHEN o.status IS NOT NULL THEN o.status
           WHEN EXISTS(SELECT 1 FROM subscriptions s WHERE s.user_id=u.id AND s.status='active'
-            AND s.current_period_end>now() AND (s.provider='referral_reward' OR s.provider='admin_extension' OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL))) THEN 'paid' ELSE 'unpaid' END AS membership_status,
+            AND s.current_period_end>now() AND (s.provider='referral_reward' OR s.provider='admin_extension' OR s.provider='admin_paid_as_admin' OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL))) THEN 'paid' ELSE 'unpaid' END AS membership_status,
         CASE
+          WHEN EXISTS(
+            SELECT 1 FROM subscriptions admin_paid_as_admin
+            WHERE admin_paid_as_admin.user_id=u.id
+              AND lower(trim(admin_paid_as_admin.provider))='admin_paid_as_admin'
+              AND lower(trim(admin_paid_as_admin.status))='active'
+              AND admin_paid_as_admin.current_period_end>now()
+          ) THEN 'PAID AS ADMIN'
           WHEN lower(trim(o.status::text))='paid' OR EXISTS(
             SELECT 1 FROM subscriptions admin_paid
             WHERE admin_paid.user_id=u.id
@@ -3022,6 +3095,13 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
           ELSE 'UNPAID'
         END AS membership_label,
         CASE
+          WHEN EXISTS(
+            SELECT 1 FROM subscriptions admin_paid_as_admin
+            WHERE admin_paid_as_admin.user_id=u.id
+              AND lower(trim(admin_paid_as_admin.provider))='admin_paid_as_admin'
+              AND lower(trim(admin_paid_as_admin.status))='active'
+              AND admin_paid_as_admin.current_period_end>now()
+          ) THEN 'paid_admin'
           WHEN lower(trim(o.status::text))='paid' OR EXISTS(
             SELECT 1 FROM subscriptions admin_paid
             WHERE admin_paid.user_id=u.id
@@ -3056,6 +3136,13 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
           OR (
             CASE
               WHEN lower(trim(o.status::text))='unpaid' THEN 'unpaid'
+              WHEN EXISTS(
+                SELECT 1 FROM subscriptions admin_paid_as_admin_filter
+                WHERE admin_paid_as_admin_filter.user_id=u.id
+                  AND lower(trim(admin_paid_as_admin_filter.provider))='admin_paid_as_admin'
+                  AND lower(trim(admin_paid_as_admin_filter.status))='active'
+                  AND admin_paid_as_admin_filter.current_period_end>now()
+              ) THEN 'paid_admin'
               WHEN lower(trim(o.status::text))='paid' THEN 'manually_paid'
               WHEN EXISTS(
                 SELECT 1 FROM subscriptions m
@@ -3259,7 +3346,7 @@ app.get("/api/admin/users/:id", requireAdmin, async (req, res, next) => {
           SELECT 1 FROM subscriptions s
           WHERE s.user_id=u.id
             AND s.status='active' AND s.current_period_end > now()
-            AND (s.provider='referral_reward' OR s.provider='admin_extension' OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL))
+            AND (s.provider='referral_reward' OR s.provider='admin_extension' OR s.provider='admin_paid_as_admin' OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL))
         ) THEN 'paid' ELSE 'unpaid' END) AS membership_status,
         CASE WHEN EXISTS(
           SELECT 1 FROM device_sessions ds WHERE ds.user_id=u.id
@@ -3437,7 +3524,7 @@ app.get(
   async (_req, res, next) => {
     try {
       const r = await pool.query(
-        ` SELECT u.id, u.name, u.phone, u.role_mode, u.driver_verification, u.vendor_verification, u.created_at, COALESCE(o.status, CASE WHEN EXISTS ( SELECT 1 FROM subscriptions s WHERE s.user_id=u.id AND s.status='active' AND s.current_period_end > now() AND (s.provider IN ('referral_reward','admin_extension') OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL)) ) THEN 'paid' ELSE 'unpaid' END) AS membership_status FROM users u LEFT JOIN admin_membership_overrides o ON o.user_id=u.id ORDER BY u.created_at DESC LIMIT 10000 `
+        ` SELECT u.id, u.name, u.phone, u.role_mode, u.driver_verification, u.vendor_verification, u.created_at, COALESCE(o.status, CASE WHEN EXISTS ( SELECT 1 FROM subscriptions s WHERE s.user_id=u.id AND s.status='active' AND s.current_period_end > now() AND (s.provider IN ('referral_reward','admin_extension','admin_paid_as_admin') OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL)) ) THEN 'paid' ELSE 'unpaid' END) AS membership_status FROM users u LEFT JOIN admin_membership_overrides o ON o.user_id=u.id ORDER BY u.created_at DESC LIMIT 10000 `
       );
       sendCsv(
         res,
@@ -3580,7 +3667,7 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
       // Cap existing Admin Manual Paid grants at 30 days from their original grant date.
       await client.query(`UPDATE subscriptions
         SET current_period_end=LEAST(current_period_end,created_at + INTERVAL '30 days'),updated_at=now()
-        WHERE lower(trim(provider))='admin_extension' AND lower(trim(status))='active'
+        WHERE lower(trim(provider)) IN ('admin_extension','admin_paid_as_admin') AND lower(trim(status))='active'
           AND current_period_end > created_at + INTERVAL '30 days'`);
       // Manual UNPAID ALL replaces the old timed reset. Cancel any pending legacy schedule.
       await client.query("DELETE FROM membership_global_reset_events WHERE event_key='all-users-unpaid-2026-11-30-2345-ist' AND executed_at IS NULL");
@@ -3596,7 +3683,7 @@ async function expireAdminManualMemberships() {
     const expired = await client.query(
       `UPDATE subscriptions
           SET status='expired',updated_at=now()
-        WHERE lower(trim(provider))='admin_extension'
+        WHERE lower(trim(provider)) IN ('admin_extension','admin_paid_as_admin')
           AND lower(trim(status))='active'
           AND current_period_end IS NOT NULL
           AND current_period_end <= now()
@@ -3649,7 +3736,7 @@ async function resetManualPaidMembershipsEvery30Days() {
     const expired = await client.query(
       `UPDATE subscriptions
           SET status='expired', updated_at=$1
-        WHERE lower(trim(provider))='admin_extension'
+        WHERE lower(trim(provider)) IN ('admin_extension','admin_paid_as_admin')
           AND lower(trim(status))='active'
           AND created_at <= $1
         RETURNING user_id`,
