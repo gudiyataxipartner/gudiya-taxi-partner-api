@@ -2641,7 +2641,7 @@ app.post(
 app.post("/api/admin/users/:id/paid-as-admin", requireAdmin, async (req, res, next) => {
   const userId = String(req.params.id || "").trim();
   const note = String(req.body?.note || "PAID AS ADMIN by Admin").slice(0, 500);
-  if (!/^\\d+$/.test(userId) || Number(userId) < 1) {
+  if (!/^\d+$/.test(userId) || Number(userId) < 1) {
     return res.status(400).json({ error: "Invalid user ID" });
   }
   const client = await pool.connect();
