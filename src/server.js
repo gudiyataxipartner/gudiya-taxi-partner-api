@@ -1900,7 +1900,7 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
           AND (d.duty_date + d.duty_time) > (now() AT TIME ZONE 'Asia/Kolkata'))
          OR (
            (d.duty_date IS NULL OR d.duty_time IS NULL)
-           AND d.created_at > now() - INTERVAL '2 hours'
+           AND d.created_at > now() - INTERVAL '1 hour'
          )
        )
        AND ($1='' OR d.pickup_city ILIKE '%'||$1||'%')
@@ -2101,7 +2101,7 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
             (duty_date IS NOT NULL AND duty_time IS NOT NULL
              AND (duty_date + duty_time) <= (now() AT TIME ZONE 'Asia/Kolkata'))
             OR ((duty_date IS NULL OR duty_time IS NULL)
-                AND created_at <= now() - INTERVAL '2 hours')
+                AND created_at <= now() - INTERVAL '1 hour')
           ) AS is_expired,
           GREATEST(0, CEIL(600 - EXTRACT(EPOCH FROM (now() - created_at))))::int AS free_window_seconds_remaining
          FROM duties WHERE id=$1 FOR UPDATE`,
@@ -3497,7 +3497,7 @@ async function autoBookExpiredDuties() {
       "(duty_date IS NOT NULL AND duty_time IS NOT NULL " +
       "AND (duty_date + duty_time) <= (now() AT TIME ZONE 'Asia/Kolkata')) " +
       "OR ((duty_date IS NULL OR duty_time IS NULL) " +
-      "AND created_at <= now() - INTERVAL '2 hours')) " +
+      "AND created_at <= now() - INTERVAL '1 hour')) " +
       "RETURNING id, source_type, duty_date"
     );
     await client.query("COMMIT");
