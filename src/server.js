@@ -1901,7 +1901,10 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
           AND (d.duty_date + d.duty_time) > (now() AT TIME ZONE 'Asia/Kolkata'))
          OR (
            (d.duty_date IS NULL OR d.duty_time IS NULL)
-           AND d.created_at > now() - INTERVAL '1 hour'
+           AND d.created_at > now() - CASE
+                 WHEN d.source_type='whatsapp' AND d.duty_date IS NULL THEN INTERVAL '48 hours'
+                 ELSE INTERVAL '1 hour'
+               END
          )
        )
        AND ($1='' OR d.pickup_city ILIKE '%'||$1||'%')
@@ -2102,7 +2105,10 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
             (duty_date IS NOT NULL AND duty_time IS NOT NULL
              AND (duty_date + duty_time) <= (now() AT TIME ZONE 'Asia/Kolkata'))
             OR ((duty_date IS NULL OR duty_time IS NULL)
-                AND created_at <= now() - INTERVAL '1 hour')
+                AND created_at <= now() - CASE
+                  WHEN source_type='whatsapp' AND duty_date IS NULL THEN INTERVAL '48 hours'
+                  ELSE INTERVAL '1 hour'
+                END)
           ) AS is_expired,
           GREATEST(0, CEIL(600 - EXTRACT(EPOCH FROM (now() - created_at))))::int AS free_window_seconds_remaining
          FROM duties WHERE id=$1 FOR UPDATE`,
@@ -2231,7 +2237,10 @@ app.get("/api/duties/accepted", requireAuth, async (req, res, next) => {
       `SELECT d.id,d.user_id,d.role_posted_as,d.pickup_city,d.pickup_address_private,d.drop_city,d.drop_address_private,
       d.vehicle_type,d.trip_type,d.duty_date,d.duty_time,d.payout_paise,d.notes_private,d.distance_km,d.distance_label,d.created_at,d.status,d.source_type,
       (d.user_id=$1) AS is_owner, (d.accepted_by_user_id=$1) AS accepted_by_me, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_name ELSE u.name END AS poster_name, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_phone ELSE u.phone END AS poster_phone, d.source_poster_name AS source_poster_name
-      FROM duties d JOIN users u ON u.id=d.user_id WHERE d.accepted_by_user_id=$1 AND ((d.duty_date IS NOT NULL AND d.duty_time IS NOT NULL AND ((d.duty_date + d.duty_time) AT TIME ZONE 'Asia/Kolkata') > now() - INTERVAL '48 hours') OR ((d.duty_date IS NULL OR d.duty_time IS NULL) AND COALESCE(d.auto_booked_at, d.created_at + INTERVAL '1 hour') > now() - INTERVAL '48 hours')) ORDER BY d.is_featured DESC, d.created_at DESC LIMIT 500`,
+      FROM duties d JOIN users u ON u.id=d.user_id WHERE d.accepted_by_user_id=$1 AND ((d.duty_date IS NOT NULL AND d.duty_time IS NOT NULL AND ((d.duty_date + d.duty_time) AT TIME ZONE 'Asia/Kolkata') > now() - INTERVAL '48 hours') OR ((d.duty_date IS NULL OR d.duty_time IS NULL) AND COALESCE(d.auto_booked_at, d.created_at + CASE
+        WHEN d.source_type='whatsapp' AND d.duty_date IS NULL THEN INTERVAL '48 hours'
+        ELSE INTERVAL '1 hour'
+      END) > now() - INTERVAL '48 hours')) ORDER BY d.is_featured DESC, d.created_at DESC LIMIT 500`,
       [req.auth.user_id]
     );
     res.json({
@@ -2261,7 +2270,10 @@ app.get("/api/duties/mine", requireAuth, async (req, res, next) => {
     const r = await pool.query(
       `SELECT id,role_posted_as,pickup_city,pickup_address_private,drop_city,drop_address_private,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_km,distance_label,created_at,status,source_type,source_poster_name,source_poster_phone,
       (user_id=$1) AS is_owner
-      FROM duties WHERE user_id=$1 AND ((duty_date IS NOT NULL AND duty_time IS NOT NULL AND ((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') > now() - INTERVAL '48 hours') OR ((duty_date IS NULL OR duty_time IS NULL) AND COALESCE(auto_booked_at, created_at + INTERVAL '1 hour') > now() - INTERVAL '48 hours')) ORDER BY created_at DESC LIMIT 500`,
+      FROM duties WHERE user_id=$1 AND ((duty_date IS NOT NULL AND duty_time IS NOT NULL AND ((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') > now() - INTERVAL '48 hours') OR ((duty_date IS NULL OR duty_time IS NULL) AND COALESCE(auto_booked_at, created_at + CASE
+        WHEN source_type='whatsapp' AND duty_date IS NULL THEN INTERVAL '48 hours'
+        ELSE INTERVAL '1 hour'
+      END) > now() - INTERVAL '48 hours')) ORDER BY created_at DESC LIMIT 500`,
       [req.auth.user_id]
     );
     res.json({
@@ -3682,7 +3694,9 @@ async function autoBookExpiredDuties() {
       "(duty_date IS NOT NULL AND duty_time IS NOT NULL " +
       "AND (duty_date + duty_time) <= (now() AT TIME ZONE 'Asia/Kolkata')) " +
       "OR ((duty_date IS NULL OR duty_time IS NULL) " +
-      "AND created_at <= now() - INTERVAL '1 hour')) " +
+      "AND created_at <= now() - CASE " +
+      "WHEN source_type='whatsapp' AND duty_date IS NULL THEN INTERVAL '48 hours' " +
+      "ELSE INTERVAL '1 hour' END)) " +
       "RETURNING id, source_type, duty_date"
     );
     await client.query("COMMIT");
@@ -3725,7 +3739,10 @@ async function cleanupOldTerminalDutiesIfDue() {
                AND ((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') <= now() - INTERVAL '48 hours')
               OR
               ((duty_date IS NULL OR duty_time IS NULL)
-               AND COALESCE(auto_booked_at, created_at + INTERVAL '1 hour') <= now() - INTERVAL '48 hours')
+               AND COALESCE(auto_booked_at, created_at + CASE
+                 WHEN source_type='whatsapp' AND duty_date IS NULL THEN INTERVAL '48 hours'
+                 ELSE INTERVAL '1 hour'
+               END) <= now() - INTERVAL '48 hours')
             )
           ORDER BY created_at, id
           LIMIT 1000
