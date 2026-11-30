@@ -3528,6 +3528,94 @@ async function expireAdminManualMemberships() {
   }
 }
 
+// Run one global reset for Admin Manual Paid memberships every 30 days.
+// Verified UPI payments and referral rewards are deliberately excluded.
+async function resetManualPaidMembershipsEvery30Days() {
+  if (!databaseReady) return 0;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    // Serialize all application instances so the same 30-day reset runs only once.
+    await client.query("SELECT pg_advisory_xact_lock($1)", [741029323]);
+    const schedule = await client.query(
+      `SELECT now() AS checked_at,
+              MAX(scheduled_at) AS last_reset_at
+         FROM membership_global_reset_events
+        WHERE event_key LIKE 'manual-paid-global-reset-%'
+          AND executed_at IS NOT NULL`
+    );
+    const checkedAt = schedule.rows[0].checked_at;
+    const lastResetAt = schedule.rows[0].last_reset_at;
+    const intervalMs = 30 * 24 * 60 * 60 * 1000;
+    if (lastResetAt && new Date(checkedAt).getTime() - new Date(lastResetAt).getTime() < intervalMs) {
+      await client.query("COMMIT");
+      return 0;
+    }
+
+    // Expire only Admin Manual Paid grants. Never touch verified UPI or referral memberships.
+    const expired = await client.query(
+      `UPDATE subscriptions
+          SET status='expired', updated_at=$1
+        WHERE lower(trim(provider))='admin_extension'
+          AND lower(trim(status))='active'
+          AND created_at <= $1
+        RETURNING user_id`,
+      [checkedAt]
+    );
+    const removedOverrides = await client.query(
+      `DELETE FROM admin_membership_overrides
+        WHERE lower(trim(status))='paid'
+          AND updated_at <= $1
+        RETURNING user_id`,
+      [checkedAt]
+    );
+
+    const eventKey = "manual-paid-global-reset-" +
+      new Date(checkedAt).toISOString().replace(/[^0-9TZ]/g, "");
+    await client.query(
+      `INSERT INTO membership_global_reset_events
+        (event_key, scheduled_at, executed_at, affected_subscriptions, affected_overrides)
+       VALUES ($1, $2, $2, $3, $4)`,
+      [eventKey, checkedAt, expired.rowCount, removedOverrides.rowCount]
+    );
+    const affectedUsers = new Set([
+      ...expired.rows.map((row) => String(row.user_id)),
+      ...removedOverrides.rows.map((row) => String(row.user_id)),
+    ]);
+    await client.query(
+      `INSERT INTO audit_log(action, subject_type, subject_id, details, created_at)
+       VALUES ('manual_paid_global_reset', 'membership', 'admin-manual-paid-users', $1, $2)`,
+      [JSON.stringify({
+        eventKey,
+        resetAt: checkedAt,
+        cycleDays: 30,
+        affectedSubscriptions: expired.rowCount,
+        affectedOverrides: removedOverrides.rowCount,
+        affectedUsers: affectedUsers.size,
+        excludedProviders: ["manual_upi", "referral_reward"],
+      }), checkedAt]
+    );
+    await client.query("COMMIT");
+    if (expired.rowCount || removedOverrides.rowCount) {
+      console.log(
+        "Completed 30-day global Admin Manual Paid reset:",
+        JSON.stringify({
+          affectedUsers: affectedUsers.size,
+          affectedSubscriptions: expired.rowCount,
+          affectedOverrides: removedOverrides.rowCount,
+          nextResetAt: new Date(new Date(checkedAt).getTime() + intervalMs).toISOString(),
+        })
+      );
+    }
+    return affectedUsers.size;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function autoBookExpiredDuties() {
   if (!databaseReady) return 0;
   const client = await pool.connect();
@@ -3631,6 +3719,11 @@ async function ensureExpiredDutiesBooked() {
 function startDutyAutoBookingScheduler() {
   if (dutyAutoBookingTimer) return;
   const run = async () => {
+    try {
+      await resetManualPaidMembershipsEvery30Days();
+    } catch (error) {
+      console.error("30-day global Admin Manual Paid reset failed:", error.message);
+    }
     try {
       await expireAdminManualMemberships();
       await autoBookExpiredDuties();
