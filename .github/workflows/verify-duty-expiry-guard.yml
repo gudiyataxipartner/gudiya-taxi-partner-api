@@ -26,7 +26,9 @@ jobs:
           grep -Fq 'await ensureExpiredDutiesBooked();' src/server.js
           grep -Fq "(duty_date + duty_time) <= (now() AT TIME ZONE 'Asia/Kolkata')" src/server.js
           grep -Fq "created_at <= now() - INTERVAL '1 hour'" src/server.js
-          grep -Fq "d.created_at > now() - INTERVAL '1 hour'" src/server.js
+          grep -Fq "d.created_at > now() - CASE" src/server.js
+          grep -Fq "WHEN d.source_type='whatsapp' AND d.duty_date IS NULL THEN INTERVAL '1 hour'" src/server.js
+          grep -Fq "ELSE INTERVAL '1 hour'" src/server.js
           grep -Fq "duty_date IS NULL OR duty_time IS NULL" src/server.js
           grep -Fq "auto_booked_at=COALESCE(auto_booked_at,now())" src/server.js
           grep -Fq "Cache-Control\", \"no-store, max-age=0" src/server.js
