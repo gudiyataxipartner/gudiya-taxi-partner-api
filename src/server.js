@@ -278,7 +278,8 @@ async function getPublishedAppVersionInfo() {
       return line ? line.slice(label.length).trim() : "";
     };
     const latestVersion = getReleaseField("Version:");
-    const minimumSupportedVersion = getReleaseField("Minimum supported version:") || latestVersion;
+    // Keep the currently installed 1.3.14 app supported until a new app update is explicitly approved.
+    const minimumSupportedVersion = "1.3.14";
     const isValidVersion = (value) => {
       const parts = String(value || "").split(".");
       return parts.length >= 2 && parts.length <= 4 &&
