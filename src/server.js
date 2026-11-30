@@ -3694,9 +3694,7 @@ async function autoBookExpiredDuties() {
       "(duty_date IS NOT NULL AND duty_time IS NOT NULL " +
       "AND (duty_date + duty_time) <= (now() AT TIME ZONE 'Asia/Kolkata')) " +
       "OR ((duty_date IS NULL OR duty_time IS NULL) " +
-      "AND created_at <= now() - CASE " +
-      "WHEN source_type='whatsapp' AND duty_date IS NULL THEN INTERVAL '48 hours' " +
-      "ELSE INTERVAL '1 hour' END)) " +
+      "AND created_at <= now() - INTERVAL '1 hour')) " +
       "RETURNING id, source_type, duty_date"
     );
     await client.query("COMMIT");
@@ -3720,8 +3718,8 @@ let terminalDutyCleanupPromise = null;
 async function cleanupOldTerminalDutiesIfDue() {
   if (!databaseReady) return 0;
   if (terminalDutyCleanupPromise) return terminalDutyCleanupPromise;
-  // Run daily; scheduled duties remain available in My Duty until 48 hours after their scheduled time.
-  if (Date.now() - lastTerminalDutyCleanupAt < 24 * 60 * 60 * 1000) return 0;
+  // Run every minute so duties are removed promptly after the 48-hour retention window.
+  if (Date.now() - lastTerminalDutyCleanupAt < 60 * 1000) return 0;
 
   terminalDutyCleanupPromise = (async () => {
     const client = await pool.connect();
@@ -3739,10 +3737,7 @@ async function cleanupOldTerminalDutiesIfDue() {
                AND ((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') <= now() - INTERVAL '48 hours')
               OR
               ((duty_date IS NULL OR duty_time IS NULL)
-               AND COALESCE(auto_booked_at, created_at + CASE
-                 WHEN source_type='whatsapp' AND duty_date IS NULL THEN INTERVAL '48 hours'
-                 ELSE INTERVAL '1 hour'
-               END) <= now() - INTERVAL '48 hours')
+               AND COALESCE(auto_booked_at, created_at + INTERVAL '1 hour') <= now() - INTERVAL '48 hours')
             )
           ORDER BY created_at, id
           LIMIT 1000
