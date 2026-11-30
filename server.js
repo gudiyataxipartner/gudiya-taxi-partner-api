@@ -1907,7 +1907,7 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
         AND ($4='all' OR (CASE WHEN EXISTS(SELECT 1 FROM device_sessions ds WHERE ds.user_id=u.id
           AND ds.revoked_at IS NULL AND ds.last_seen_at>now()-interval '30 days') THEN 'active' ELSE 'inactive' END)=$4)
         AND ($5='all' OR u.driver_verification=$5 OR u.vendor_verification=$5)
-      ORDER BY u.id ASC LIMIT 500`,
+      ORDER BY u.created_at DESC LIMIT 500`,
       [q, role, membership, activity, verification]
     );
     res.json({
