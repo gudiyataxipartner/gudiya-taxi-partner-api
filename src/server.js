@@ -3557,17 +3557,17 @@ async function autoBookExpiredDuties() {
   }
 }
 
-// Deletes only duties whose expiry scheduler set auto_booked_at.
-// The rule is origin-independent: WhatsApp and manually posted duties are treated equally.
-// Manually booked duties have a NULL marker and are never selected here.
-let lastAutoBookedDutyCleanupAt = 0;
-let autoBookedDutyCleanupPromise = null;
-async function cleanupAutoBookedDutiesIfDue() {
+// Remove only terminal duties (booked/cancelled/completed) once they are 10 days old.
+// Open and accepted duties are deliberately retained so active work is never deleted.
+let lastTerminalDutyCleanupAt = 0;
+let terminalDutyCleanupPromise = null;
+async function cleanupOldTerminalDutiesIfDue() {
   if (!databaseReady) return 0;
-  if (autoBookedDutyCleanupPromise) return autoBookedDutyCleanupPromise;
-  if (Date.now() - lastAutoBookedDutyCleanupAt < 24 * 60 * 60 * 1000) return 0;
+  if (terminalDutyCleanupPromise) return terminalDutyCleanupPromise;
+  // Run daily; each duty is retained for at least 10 days from creation.
+  if (Date.now() - lastTerminalDutyCleanupAt < 24 * 60 * 60 * 1000) return 0;
 
-  autoBookedDutyCleanupPromise = (async () => {
+  terminalDutyCleanupPromise = (async () => {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -3577,10 +3577,9 @@ async function cleanupAutoBookedDutiesIfDue() {
         WITH old_duties AS (
           SELECT id
           FROM duties
-          WHERE status='booked'
-            AND auto_booked_at IS NOT NULL
-            AND auto_booked_at <= now() - INTERVAL '30 days'
-          ORDER BY auto_booked_at, id
+          WHERE status IN ('booked','cancelled','completed')
+            AND created_at <= now() - INTERVAL '10 days'
+          ORDER BY created_at, id
           LIMIT 1000
           FOR UPDATE SKIP LOCKED
         )
@@ -3590,9 +3589,9 @@ async function cleanupAutoBookedDutiesIfDue() {
         RETURNING d.id
       `);
       await client.query("COMMIT");
-      lastAutoBookedDutyCleanupAt = Date.now();
+      lastTerminalDutyCleanupAt = Date.now();
       if (result.rowCount > 0) {
-        console.log("Automatically expired duties older than 30 days deleted:", result.rowCount);
+        console.log("Automatically deleted terminal duties older than 10 days:", result.rowCount);
       }
       return result.rowCount;
     } catch (error) {
@@ -3602,9 +3601,9 @@ async function cleanupAutoBookedDutiesIfDue() {
       client.release();
     }
   })().finally(() => {
-    autoBookedDutyCleanupPromise = null;
+    terminalDutyCleanupPromise = null;
   });
-  return autoBookedDutyCleanupPromise;
+  return terminalDutyCleanupPromise;
 }
 
 let dutyExpiryOnDemandPromise = null;
@@ -3628,7 +3627,7 @@ function startDutyAutoBookingScheduler() {
     try {
       await expireAdminManualMemberships();
       await autoBookExpiredDuties();
-      await cleanupAutoBookedDutiesIfDue();
+      await cleanupOldTerminalDutiesIfDue();
     } catch (error) {
       console.error("Automatic duty booking/cleanup check failed:", error.message);
     }
