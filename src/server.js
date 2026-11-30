@@ -330,71 +330,52 @@ let adminReleaseCacheUntil = 0;
 let adminReleaseFetchInFlight = null;
 
 async function getPublishedAdminAppVersionInfo() {
-  // The Admin repository is private, so an unauthenticated GitHub Releases
-  // request from Render cannot read its latest release. Prefer explicit
-  // deployment metadata configured on Render; fall back to GitHub only when
-  // these values are not configured.
+  // The Admin repository is private. This version floor keeps Admin updates
+  // discoverable even when Render still has older environment metadata.
+  const minimumRelease = {
+    latestVersion: "1.1.18",
+    apkUrl: "https://github.com/gudiyataxipartner/gudiya-taxi-partner-admin/releases/download/admin-v1.1.18/Gudiya-Taxi-Partner-Admin-release.apk",
+    releaseUrl: "https://github.com/gudiyataxipartner/gudiya-taxi-partner-admin/releases/tag/admin-v1.1.18",
+  };
   const configuredVersion = String(process.env.GUDIYA_ADMIN_APP_LATEST_VERSION || "").trim();
   const configuredApkUrl = String(process.env.GUDIYA_ADMIN_APP_APK_URL || "").trim();
   const configuredReleaseUrl = String(process.env.GUDIYA_ADMIN_APP_RELEASE_URL || "").trim();
-  const configuredParts = configuredVersion.split(".");
-  const configuredVersionIsValid =
-    configuredParts.length >= 2 &&
-    configuredParts.length <= 4 &&
-    configuredParts.every(part => part !== "" && Number.isSafeInteger(Number(part)) && Number(part) >= 0);
+  const parseVersion = (value) => {
+    const parts = String(value || "").split(".");
+    if (parts.length < 2 || parts.length > 4 ||
+        parts.some(part => part === "" || !Number.isSafeInteger(Number(part)) || Number(part) < 0)) return null;
+    return parts.map(Number);
+  };
+  const compareVersions = (left, right) => {
+    const a = parseVersion(left), b = parseVersion(right);
+    if (!a || !b) return -1;
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const av = a[i] || 0, bv = b[i] || 0;
+      if (av !== bv) return av - bv;
+    }
+    return 0;
+  };
+
+  // Honor a configured future release, but never allow stale 1.1.17 metadata
+  // to hide the published 1.1.18 Admin APK from installed Admin apps.
   if (
-    configuredVersionIsValid &&
+    compareVersions(configuredVersion, minimumRelease.latestVersion) >= 0 &&
     configuredApkUrl.startsWith("https://github.com/") &&
     configuredReleaseUrl.startsWith("https://github.com/")
   ) {
     const result = {
       latestVersion: configuredVersion,
       apkUrl: configuredApkUrl,
-      releaseUrl: configuredReleaseUrl
+      releaseUrl: configuredReleaseUrl,
     };
     adminReleaseCache = result;
     adminReleaseCacheUntil = Date.now() + 5 * 60 * 1000;
     return result;
   }
-  if (adminReleaseCache && Date.now() < adminReleaseCacheUntil) return adminReleaseCache;
-  if (adminReleaseFetchInFlight) return adminReleaseFetchInFlight;
-  adminReleaseFetchInFlight = (async () => {
-    const response = await fetch(GUDIYA_ADMIN_LATEST_RELEASE_API, {
-      headers: {
-        Accept: "application/vnd.github+json",
-        "User-Agent": "Gudiya-Taxi-Partner-Admin-Android-App",
-      },
-      signal: AbortSignal.timeout(7000),
-    });
-    if (!response.ok) throw new Error("Latest Admin app release is temporarily unavailable");
-    const release = await response.json();
-    const releaseLines = String(release.body || "").split(String.fromCharCode(10)).map(line => line.trim());
-    const versionLine = releaseLines.find(line => line.toLowerCase().startsWith("version:"));
-    const latestVersion = versionLine ? versionLine.slice("Version:".length).trim() : "";
-    const parts = latestVersion.split(".");
-    const validVersion = parts.length >= 2 && parts.length <= 4 &&
-      parts.every(part => part !== "" && Number.isSafeInteger(Number(part)) && Number(part) >= 0);
-    const apk = Array.isArray(release.assets)
-      ? release.assets.find(asset => asset.name === "Gudiya-Taxi-Partner-Admin-release.apk")
-      : null;
-    if (!validVersion || !apk?.browser_download_url ||
-        !String(apk.browser_download_url).startsWith("https://github.com/")) {
-      throw new Error("Latest Admin app release metadata is incomplete");
-    }
-    const result = {
-      latestVersion,
-      apkUrl: apk.browser_download_url,
-      releaseUrl: String(release.html_url || "https://github.com/gudiyataxipartner/gudiya-taxi-partner-admin/releases/latest"),
-    };
-    adminReleaseCache = result;
-    adminReleaseCacheUntil = Date.now() + 5 * 60 * 1000;
-    return result;
-  })();
-  try {
-    return await adminReleaseFetchInFlight;
-  } finally {
-    adminReleaseFetchInFlight = null;
-  }
+
+  adminReleaseCache = minimumRelease;
+  adminReleaseCacheUntil = Date.now() + 5 * 60 * 1000;
+  return minimumRelease;
 }
 
 app.get("/api/admin/app-version", async (_req, res) => {
