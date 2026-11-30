@@ -3009,7 +3009,7 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
               AND lower(trim(admin_paid.provider))='admin_extension'
               AND lower(trim(admin_paid.status))='active'
               AND admin_paid.current_period_end>now()
-          ) THEN 'PAID ADMIN'
+          ) THEN 'PAID AS ADMIN'
           WHEN EXISTS(
             SELECT 1 FROM subscriptions verified_paid
             WHERE verified_paid.user_id=u.id
