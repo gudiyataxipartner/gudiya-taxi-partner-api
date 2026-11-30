@@ -2230,7 +2230,7 @@ app.get("/api/duties/accepted", requireAuth, async (req, res, next) => {
       `SELECT d.id,d.user_id,d.role_posted_as,d.pickup_city,d.pickup_address_private,d.drop_city,d.drop_address_private,
       d.vehicle_type,d.trip_type,d.duty_date,d.duty_time,d.payout_paise,d.notes_private,d.distance_km,d.distance_label,d.created_at,d.status,d.source_type,
       (d.user_id=$1) AS is_owner, (d.accepted_by_user_id=$1) AS accepted_by_me, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_name ELSE u.name END AS poster_name, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_phone ELSE u.phone END AS poster_phone, d.source_poster_name AS source_poster_name
-      FROM duties d JOIN users u ON u.id=d.user_id WHERE d.accepted_by_user_id=$1 ORDER BY d.is_featured DESC, d.created_at DESC LIMIT 500`,
+      FROM duties d JOIN users u ON u.id=d.user_id WHERE d.accepted_by_user_id=$1 AND d.created_at > now() - INTERVAL '10 days' ORDER BY d.is_featured DESC, d.created_at DESC LIMIT 500`,
       [req.auth.user_id]
     );
     res.json({
@@ -2260,7 +2260,7 @@ app.get("/api/duties/mine", requireAuth, async (req, res, next) => {
     const r = await pool.query(
       `SELECT id,role_posted_as,pickup_city,pickup_address_private,drop_city,drop_address_private,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_km,distance_label,created_at,status,source_type,source_poster_name,source_poster_phone,
       (user_id=$1) AS is_owner
-      FROM duties WHERE user_id=$1 ORDER BY created_at DESC LIMIT 500`,
+      FROM duties WHERE user_id=$1 AND created_at > now() - INTERVAL '10 days' ORDER BY created_at DESC LIMIT 500`,
       [req.auth.user_id]
     );
     res.json({
