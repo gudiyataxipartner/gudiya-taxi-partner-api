@@ -2959,10 +2959,11 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
     const q = String(req.query.q || "")
       .trim()
       .slice(0, 100);
-    const membership = ["all", "paid", "unpaid", "manually_paid"].includes(
-      String(req.query.membership || "all")
+    const requestedMembership = String(req.query.membership || "all");
+    const membership = ["all", "paid", "unpaid", "manually_paid", "paid_admin"].includes(
+      requestedMembership
     )
-      ? String(req.query.membership || "all")
+      ? requestedMembership
       : "all";
     const activity = ["all", "active", "inactive"].includes(
       String(req.query.activity || "all")
@@ -3001,6 +3002,57 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
         CASE WHEN o.status IS NOT NULL THEN o.status
           WHEN EXISTS(SELECT 1 FROM subscriptions s WHERE s.user_id=u.id AND s.status='active'
             AND s.current_period_end>now() AND (s.provider='referral_reward' OR s.provider='admin_extension' OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL))) THEN 'paid' ELSE 'unpaid' END AS membership_status,
+        CASE
+          WHEN lower(trim(o.status::text))='paid' OR EXISTS(
+            SELECT 1 FROM subscriptions admin_paid
+            WHERE admin_paid.user_id=u.id
+              AND lower(trim(admin_paid.provider))='admin_extension'
+              AND lower(trim(admin_paid.status))='active'
+              AND admin_paid.current_period_end>now()
+          ) THEN 'PAID ADMIN'
+          WHEN EXISTS(
+            SELECT 1 FROM subscriptions verified_paid
+            WHERE verified_paid.user_id=u.id
+              AND lower(trim(verified_paid.provider))='manual_upi'
+              AND lower(trim(verified_paid.status))='active'
+              AND verified_paid.current_period_end>now()
+              AND verified_paid.provider_payment_id IS NOT NULL
+              AND length(trim(verified_paid.provider_payment_id))>0
+          ) THEN 'PAID'
+          WHEN EXISTS(
+            SELECT 1 FROM subscriptions referral_paid
+            WHERE referral_paid.user_id=u.id
+              AND lower(trim(referral_paid.provider))='referral_reward'
+              AND lower(trim(referral_paid.status))='active'
+              AND referral_paid.current_period_end>now()
+          ) THEN 'REFERRAL REWARD'
+          ELSE 'UNPAID'
+        END AS membership_label,
+        CASE
+          WHEN lower(trim(o.status::text))='paid' OR EXISTS(
+            SELECT 1 FROM subscriptions admin_paid
+            WHERE admin_paid.user_id=u.id
+              AND lower(trim(admin_paid.provider))='admin_extension'
+              AND lower(trim(admin_paid.status))='active'
+              AND admin_paid.current_period_end>now()
+          ) THEN 'paid_admin'
+          WHEN EXISTS(
+            SELECT 1 FROM subscriptions verified_paid
+            WHERE verified_paid.user_id=u.id
+              AND lower(trim(verified_paid.provider))='manual_upi'
+              AND lower(trim(verified_paid.status))='active'
+              AND verified_paid.current_period_end>now()
+              AND verified_paid.provider_payment_id IS NOT NULL
+              AND length(trim(verified_paid.provider_payment_id))>0
+          ) OR EXISTS(
+            SELECT 1 FROM subscriptions referral_paid
+            WHERE referral_paid.user_id=u.id
+              AND lower(trim(referral_paid.provider))='referral_reward'
+              AND lower(trim(referral_paid.status))='active'
+              AND referral_paid.current_period_end>now()
+          ) THEN 'paid'
+          ELSE 'unpaid'
+        END AS membership_category,
         CASE WHEN EXISTS(SELECT 1 FROM device_sessions ds WHERE ds.user_id=u.id AND ds.revoked_at IS NULL
           AND ds.last_seen_at>now()-interval '30 days') THEN 'active' ELSE 'inactive' END AS login_status
       FROM users u LEFT JOIN admin_membership_overrides o ON o.user_id=u.id
@@ -3011,25 +3063,26 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
           OR (
             CASE
               WHEN lower(trim(o.status::text))='unpaid' THEN 'unpaid'
-              WHEN lower(trim(o.status::text))='paid' THEN 'manually_paid'
+              WHEN lower(trim(o.status::text))='paid' THEN 'paid_admin'
               WHEN EXISTS(
                 SELECT 1 FROM subscriptions m
                 WHERE m.user_id=u.id
+                  AND lower(trim(m.provider))='admin_extension'
                   AND lower(trim(m.status))='active'
                   AND m.current_period_end>now()
-                  AND m.provider='admin_extension'
-              ) THEN 'manually_paid'
+              ) THEN 'paid_admin'
               WHEN EXISTS(
                 SELECT 1 FROM subscriptions p
                 WHERE p.user_id=u.id
                   AND lower(trim(p.status))='active'
                   AND p.current_period_end>now()
                   AND (p.provider='referral_reward'
-                    OR (p.provider='manual_upi' AND p.provider_payment_id IS NOT NULL))
+                    OR (p.provider='manual_upi' AND p.provider_payment_id IS NOT NULL
+                      AND length(trim(p.provider_payment_id))>0))
               ) THEN 'paid'
               ELSE 'unpaid'
             END
-          )::text=$3::text
+          )::text=CASE WHEN $3::text='manually_paid' THEN 'paid_admin' ELSE $3::text END
         )
         AND ($4::text='all' OR (CASE WHEN EXISTS(SELECT 1 FROM device_sessions ds WHERE ds.user_id=u.id
           AND ds.revoked_at IS NULL AND ds.last_seen_at>now()-interval '30 days') THEN 'active' ELSE 'inactive' END)::text=$4::text)
