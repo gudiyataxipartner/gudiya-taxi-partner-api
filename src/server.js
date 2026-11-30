@@ -1911,7 +1911,7 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
       AND ($2='' OR d.drop_city ILIKE '%'||$2||'%')
       AND ($4='' OR d.duty_date::text=$4)
       AND ($5='' OR d.vehicle_type ~* $5)
-      ORDER BY d.is_featured DESC, d.created_at DESC LIMIT 100`,
+      ORDER BY d.is_featured DESC, d.created_at DESC LIMIT 500`,
       [pickup, drop, req.auth.user_id, dutyDate, vehiclePattern]
     );
     const active = await hasActiveMembership(req.auth.user_id);
