@@ -2231,7 +2231,7 @@ app.get("/api/duties/accepted", requireAuth, async (req, res, next) => {
       `SELECT d.id,d.user_id,d.role_posted_as,d.pickup_city,d.pickup_address_private,d.drop_city,d.drop_address_private,
       d.vehicle_type,d.trip_type,d.duty_date,d.duty_time,d.payout_paise,d.notes_private,d.distance_km,d.distance_label,d.created_at,d.status,d.source_type,
       (d.user_id=$1) AS is_owner, (d.accepted_by_user_id=$1) AS accepted_by_me, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_name ELSE u.name END AS poster_name, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_phone ELSE u.phone END AS poster_phone, d.source_poster_name AS source_poster_name
-      FROM duties d JOIN users u ON u.id=d.user_id WHERE d.accepted_by_user_id=$1 AND (d.duty_date IS NULL OR d.duty_time IS NULL OR ((d.duty_date + d.duty_time) AT TIME ZONE 'Asia/Kolkata') > now() - INTERVAL '48 hours') ORDER BY d.is_featured DESC, d.created_at DESC LIMIT 500`,
+      FROM duties d JOIN users u ON u.id=d.user_id WHERE d.accepted_by_user_id=$1 AND ((d.duty_date IS NOT NULL AND d.duty_time IS NOT NULL AND ((d.duty_date + d.duty_time) AT TIME ZONE 'Asia/Kolkata') > now() - INTERVAL '48 hours') OR ((d.duty_date IS NULL OR d.duty_time IS NULL) AND COALESCE(d.auto_booked_at, d.created_at + INTERVAL '1 hour') > now() - INTERVAL '48 hours')) ORDER BY d.is_featured DESC, d.created_at DESC LIMIT 500`,
       [req.auth.user_id]
     );
     res.json({
@@ -2261,7 +2261,7 @@ app.get("/api/duties/mine", requireAuth, async (req, res, next) => {
     const r = await pool.query(
       `SELECT id,role_posted_as,pickup_city,pickup_address_private,drop_city,drop_address_private,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_km,distance_label,created_at,status,source_type,source_poster_name,source_poster_phone,
       (user_id=$1) AS is_owner
-      FROM duties WHERE user_id=$1 AND (duty_date IS NULL OR duty_time IS NULL OR ((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') > now() - INTERVAL '48 hours') ORDER BY created_at DESC LIMIT 500`,
+      FROM duties WHERE user_id=$1 AND ((duty_date IS NOT NULL AND duty_time IS NOT NULL AND ((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') > now() - INTERVAL '48 hours') OR ((duty_date IS NULL OR duty_time IS NULL) AND COALESCE(auto_booked_at, created_at + INTERVAL '1 hour') > now() - INTERVAL '48 hours')) ORDER BY created_at DESC LIMIT 500`,
       [req.auth.user_id]
     );
     res.json({
@@ -3558,14 +3558,14 @@ async function autoBookExpiredDuties() {
   }
 }
 
-// Remove only terminal duties (booked/cancelled/completed) once they are 10 days old.
-// Open and accepted duties are deliberately retained so active work is never deleted.
+// Remove terminal duties only after their scheduled date/time has passed by at least 48 hours.
+// Missing date/time uses the existing 1-hour auto-book rule, then the same 48-hour My Duty retention.
 let lastTerminalDutyCleanupAt = 0;
 let terminalDutyCleanupPromise = null;
 async function cleanupOldTerminalDutiesIfDue() {
   if (!databaseReady) return 0;
   if (terminalDutyCleanupPromise) return terminalDutyCleanupPromise;
-  // Run daily; each duty is retained for at least 10 days from creation.
+  // Run daily; scheduled duties remain available in My Duty until 48 hours after their scheduled time.
   if (Date.now() - lastTerminalDutyCleanupAt < 24 * 60 * 60 * 1000) return 0;
 
   terminalDutyCleanupPromise = (async () => {
@@ -3579,7 +3579,13 @@ async function cleanupOldTerminalDutiesIfDue() {
           SELECT id
           FROM duties
           WHERE status IN ('booked','cancelled','completed')
-            AND created_at <= now() - INTERVAL '10 days'
+            AND (
+              (duty_date IS NOT NULL AND duty_time IS NOT NULL
+               AND ((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') <= now() - INTERVAL '48 hours')
+              OR
+              ((duty_date IS NULL OR duty_time IS NULL)
+               AND COALESCE(auto_booked_at, created_at + INTERVAL '1 hour') <= now() - INTERVAL '48 hours')
+            )
           ORDER BY created_at, id
           LIMIT 1000
           FOR UPDATE SKIP LOCKED
@@ -3592,7 +3598,7 @@ async function cleanupOldTerminalDutiesIfDue() {
       await client.query("COMMIT");
       lastTerminalDutyCleanupAt = Date.now();
       if (result.rowCount > 0) {
-        console.log("Automatically deleted terminal duties older than 10 days:", result.rowCount);
+        console.log("Automatically deleted terminal duties more than 48 hours past scheduled expiry:", result.rowCount);
       }
       return result.rowCount;
     } catch (error) {
