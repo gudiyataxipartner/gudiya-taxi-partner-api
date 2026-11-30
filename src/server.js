@@ -2972,7 +2972,7 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
       .trim()
       .slice(0, 100);
     const requestedMembership = String(req.query.membership || "all");
-    const membership = ["all", "paid", "unpaid", "manually_paid", "paid_admin"].includes(
+    const membership = ["all", "paid", "unpaid", "manually_paid"].includes(
       requestedMembership
     )
       ? requestedMembership
@@ -3021,7 +3021,7 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
               AND lower(trim(admin_paid.provider))='admin_extension'
               AND lower(trim(admin_paid.status))='active'
               AND admin_paid.current_period_end>now()
-          ) THEN 'PAID AS ADMIN'
+          ) THEN 'MANUAL PAID'
           WHEN EXISTS(
             SELECT 1 FROM subscriptions verified_paid
             WHERE verified_paid.user_id=u.id
@@ -3047,7 +3047,7 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
               AND lower(trim(admin_paid.provider))='admin_extension'
               AND lower(trim(admin_paid.status))='active'
               AND admin_paid.current_period_end>now()
-          ) THEN 'paid_admin'
+          ) THEN 'manually_paid'
           WHEN EXISTS(
             SELECT 1 FROM subscriptions verified_paid
             WHERE verified_paid.user_id=u.id
@@ -3075,14 +3075,14 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
           OR (
             CASE
               WHEN lower(trim(o.status::text))='unpaid' THEN 'unpaid'
-              WHEN lower(trim(o.status::text))='paid' THEN 'paid_admin'
+              WHEN lower(trim(o.status::text))='paid' THEN 'manually_paid'
               WHEN EXISTS(
                 SELECT 1 FROM subscriptions m
                 WHERE m.user_id=u.id
                   AND lower(trim(m.provider))='admin_extension'
                   AND lower(trim(m.status))='active'
                   AND m.current_period_end>now()
-              ) THEN 'paid_admin'
+              ) THEN 'manually_paid'
               WHEN EXISTS(
                 SELECT 1 FROM subscriptions p
                 WHERE p.user_id=u.id
@@ -3094,7 +3094,7 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
               ) THEN 'paid'
               ELSE 'unpaid'
             END
-          )::text=CASE WHEN $3::text='manually_paid' THEN 'paid_admin' ELSE $3::text END
+          )::text=$3::text
         )
         AND ($4::text='all' OR (CASE WHEN EXISTS(SELECT 1 FROM device_sessions ds WHERE ds.user_id=u.id
           AND ds.revoked_at IS NULL AND ds.last_seen_at>now()-interval '30 days') THEN 'active' ELSE 'inactive' END)::text=$4::text)
