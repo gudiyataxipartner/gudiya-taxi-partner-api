@@ -2484,7 +2484,7 @@ function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
    '<p>अभी की स्थिति: <b>'+esc(u.membershipStatus)+'</b></p>'+
    '<label style="display:block;margin:10px 0 6px;font-weight:bold">Manual Paid की अवधि चुनें</label>'+
    '<select id="manualPaidMonths" style="width:100%;padding:11px;margin-bottom:10px;box-sizing:border-box">'+
-   '<option value="1">1 महीना</option><option value="3">3 महीने</option><option value="6">6 महीने</option></select>'+
+   '<option value="1">30 दिन</option></select>'+
    '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
    '<button onclick="setMembership('+Number(u.id)+',&quot;paid&quot;)" style="padding:10px;background:#087b62;color:white;border:0;border-radius:8px">चुनी अवधि के लिए बिना Payment Paid करें</button>'+
    '<button onclick="setMembership('+Number(u.id)+',&quot;unpaid&quot;)" style="padding:10px;background:#9d2c2c;color:white;border:0;border-radius:8px">Paid से हटाएँ (Unpaid)</button></div>';
@@ -2492,11 +2492,11 @@ function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 }
 async function setMembership(id,status){
  const months=status==='paid'?Number(document.getElementById('manualPaidMonths')?.value):null;
- if(status==='paid'&&![1,3,6].includes(months)){
-  document.getElementById('userresult').textContent='Manual Paid के लिए 1, 3 या 6 महीने चुनें।';
+ if(status==='paid'&&months!==1){
+  document.getElementById('userresult').textContent='Manual Paid की अवधि 30 दिन है।';
   return;
  }
- const word=status==='paid'?(months+' महीने के लिए Paid'):'Unpaid';
+ const word=status==='paid'?'30 दिन के लिए Paid':'Unpaid';
  if(!confirm('क्या इस User को '+word+' करना है?'))return;
  try{
   const note=document.getElementById('overridenote').value.trim();
@@ -2562,8 +2562,8 @@ app.post(
     const note = String(req.body.note || "").slice(0, 500);
     if (!/^\d+$/.test(userId) || !["paid", "unpaid"].includes(status))
       return res.status(400).json({ error: "User ID या status सही नहीं है" });
-    if (status === "paid" && ![1, 3, 6].includes(months))
-      return res.status(400).json({ error: "Manual Paid के लिए 1, 3 या 6 महीने चुनें।" });
+    if (status === "paid" && months !== 1)
+      return res.status(400).json({ error: "Manual Paid की अवधि केवल 30 दिन है।" });
 
     const client = await pool.connect();
     let expiresAt = null;
@@ -2579,16 +2579,19 @@ app.post(
       }
 
       if (status === "paid") {
+        // Every fresh Admin Manual Paid grant is exactly 30 days from this action.
+        // Replace older Admin extensions only; verified UPI and referral memberships remain untouched.
+        await client.query(
+          `UPDATE subscriptions SET status='expired',updated_at=now()
+            WHERE user_id=$1 AND lower(trim(provider))='admin_extension'
+              AND lower(trim(status))='active'`,
+          [userId]
+        );
         const subscription = await client.query(
           `INSERT INTO subscriptions(user_id,provider,plan_months,amount_rupees,status,current_period_end)
-           VALUES($1,'admin_extension',$2,NULL,'active',
-             GREATEST(now(),COALESCE(
-               (SELECT MAX(current_period_end) FROM subscriptions
-                WHERE user_id=$1 AND lower(trim(status))='active' AND current_period_end>now()),
-               now()
-             )) + ($2::integer * interval '1 month'))
+           VALUES($1,'admin_extension',1,NULL,'active',now() + INTERVAL '30 days')
            RETURNING current_period_end`,
-          [userId, months]
+          [userId]
         );
         expiresAt = subscription.rows[0].current_period_end;
         await client.query("DELETE FROM admin_membership_overrides WHERE user_id=$1", [userId]);
@@ -2608,7 +2611,7 @@ app.post(
         [
           "admin_membership_override_" + status,
           String(userId),
-          JSON.stringify({ status, months: status === "paid" ? months : null, expiresAt, note, admin: req.admin?.username || "admin-api-key" }),
+          JSON.stringify({ status, months: status === "paid" ? 1 : null, durationDays: status === "paid" ? 30 : null, expiresAt, note, admin: req.admin?.username || "admin-api-key" }),
         ]
       );
       await client.query("COMMIT");
@@ -2617,17 +2620,18 @@ app.post(
         [userId],
         status === "paid" ? "Membership सक्रिय" : "Membership स्थिति बदली",
         status === "paid"
-          ? "Admin ने आपकी membership " + months + " महीने के लिए Paid की है।"
+          ? "Admin ने आपकी membership 30 दिनों के लिए Paid की है।"
           : "Admin ने आपकी membership Unpaid कर दी है।",
-        { type: "membership_status", status, months: status === "paid" ? months : "" }
+        { type: "membership_status", status, months: status === "paid" ? 1 : "" }
       );
       return res.json({
         ok: true,
         status,
-        months: status === "paid" ? months : null,
+        months: status === "paid" ? 1 : null,
+        durationDays: status === "paid" ? 30 : null,
         expiresAt,
         message: status === "paid"
-          ? "User को बिना payment " + months + " महीने के लिए Paid कर दिया गया।"
+          ? "User को बिना payment 30 दिनों के लिए Paid कर दिया गया।"
           : "User को Paid category से हटाकर Unpaid कर दिया गया।",
       });
     } catch (e) {
@@ -3479,10 +3483,49 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
         affected_overrides INTEGER NOT NULL DEFAULT 0,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`);
+      // Cap existing Admin Manual Paid grants at 30 days from their original grant date.
+      await client.query(`UPDATE subscriptions
+        SET current_period_end=LEAST(current_period_end,created_at + INTERVAL '30 days'),updated_at=now()
+        WHERE lower(trim(provider))='admin_extension' AND lower(trim(status))='active'
+          AND current_period_end > created_at + INTERVAL '30 days'`);
       // Manual UNPAID ALL replaces the old timed reset. Cancel any pending legacy schedule.
       await client.query("DELETE FROM membership_global_reset_events WHERE event_key='all-users-unpaid-2026-11-30-2345-ist' AND executed_at IS NULL");
       await client.query("COMMIT"); transactionOpen = false; databaseReady = true; console.log("Database schema initialized successfully. databaseReady=true"); } catch (error) { if (transactionOpen) { try { await client.query("ROLLBACK"); } catch (_) {} } throw error; } finally { client.release(); } } 
 let dutyAutoBookingTimer = null;
+
+async function expireAdminManualMemberships() {
+  if (!databaseReady) return 0;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock($1)", [741029322]);
+    const expired = await client.query(
+      `UPDATE subscriptions
+          SET status='expired',updated_at=now()
+        WHERE lower(trim(provider))='admin_extension'
+          AND lower(trim(status))='active'
+          AND current_period_end IS NOT NULL
+          AND current_period_end <= now()
+        RETURNING id,user_id`
+    );
+    if (expired.rowCount > 0) {
+      const affectedUsers = new Set(expired.rows.map(row => String(row.user_id))).size;
+      await client.query(
+        `INSERT INTO audit_log(action,subject_type,subject_id,details)
+         VALUES('admin_manual_membership_auto_expired','membership','admin-extension',$1)`,
+        [JSON.stringify({ subscriptionsExpired: expired.rowCount, usersAffected: affectedUsers, durationDays: 30 })]
+      );
+    }
+    await client.query("COMMIT");
+    if (expired.rowCount > 0) console.log("Automatically expired Admin Manual Paid memberships:", expired.rowCount);
+    return expired.rowCount;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 
 async function autoBookExpiredDuties() {
   if (!databaseReady) return 0;
@@ -3583,6 +3626,7 @@ function startDutyAutoBookingScheduler() {
   if (dutyAutoBookingTimer) return;
   const run = async () => {
     try {
+      await expireAdminManualMemberships();
       await autoBookExpiredDuties();
       await cleanupAutoBookedDutiesIfDue();
     } catch (error) {
