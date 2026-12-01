@@ -1676,7 +1676,7 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
     const isAvailableVehicle = isWhatsAppAvailableVehicleMessage(message);
     const initialStatus = isAvailableVehicle ? "ignored" : "pending";
     const result = await queryWhatsAppInboxInsertWithRetry(`INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status)
-      VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO NOTHING RETURNING id,status`,
+      VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO UPDATE SET status='pending',reviewed_at=NULL WHERE admin_whatsapp_duties.status='ignored' AND admin_whatsapp_duties.reviewed_at IS NULL AND $6='pending' RETURNING id,status`,
       [groupName,senderName||null,/^[6-9]\d{9}$/.test(senderPhone)?senderPhone:null,message,hash,initialStatus]);
     let autoPublish = null;
     if (result.rowCount && initialStatus === "pending") {
