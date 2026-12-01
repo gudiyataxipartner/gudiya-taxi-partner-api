@@ -1539,17 +1539,17 @@ app.get("/api/driver-verification", requireAuth, async (req, res, next) => {
 
 // Backend-side auto parsing keeps the currently installed Admin APK compatible.
 // Only complete route + car + trip + time + Indian contact messages are auto-posted.
-function parseWhatsAppDutyForAutoPublish(raw) {
+function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "") {
   const original = String(raw || "").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "");
   const flat = original.replace(/\s+/g, " ").trim();
-  const parsed = { pickupCity: "", dropCity: "", vehicleType: "", tripType: "", dutyDate: "", dutyTime: "", payoutRupees: "", contactPhone: extractIndianMobile(original) };
+  const parsed = { pickupCity: "", dropCity: "", vehicleType: "", tripType: "", dutyDate: "", dutyTime: "", payoutRupees: "", contactPhone: extractIndianMobile(original) || extractIndianMobile(senderPhone) };
 
   const lines = original.split(/\r?\n/).map(x => x.replace(/[📍🛣️🚘🚕🚖🚗🛄⏰📅💰☎️📞➡️🙏✨⭐🔥]/gu, " ").replace(/\*/g, "").trim()).filter(Boolean);
-  const pickupLine = lines.find(x => /^(?:pickup|from)\s*[:=_-]+/i.test(x));
-  const dropLine = lines.find(x => /^(?:drop|to|destination)\s*[:=_-]+/i.test(x));
+  const pickupLine = lines.find(x => /^(?:pickup(?:[\\s_-]*city)?|from)\\s*[:=_-]+/i.test(x));
+  const dropLine = lines.find(x => /^(?:drop(?:[\\s_-]*city)?|to|destination)\\s*[:=_-]+/i.test(x));
   if (pickupLine && dropLine) {
-    parsed.pickupCity = pickupLine.replace(/^(?:pickup|from)\s*[:=_-]+\s*/i, "").trim();
-    parsed.dropCity = dropLine.replace(/^(?:drop|to|destination)\s*[:=_-]+\s*/i, "").trim();
+    parsed.pickupCity = pickupLine.replace(/^(?:pickup(?:[\\s_-]*city)?|from)\\s*[:=_-]+\\s*/i, "").trim();
+    parsed.dropCity = dropLine.replace(/^(?:drop(?:[\\s_-]*city)?|to|destination)\\s*[:=_-]+\\s*/i, "").trim();
   }
   if (!parsed.pickupCity) {
     for (let line of lines) {
@@ -1689,7 +1689,7 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
       [groupName,senderName||null,/^[6-9]\d{9}$/.test(senderPhone)?senderPhone:null,message,hash,initialStatus]);
     let autoPublish = null;
     if (result.rowCount && initialStatus === "pending") {
-      const parsed = parseWhatsAppDutyForAutoPublish(message);
+      const parsed = parseWhatsAppDutyForAutoPublish(message, senderPhone);
       if (parsed.complete) {
         try { autoPublish = await autoPublishWhatsAppInboxDuty(result.rows[0].id, parsed, req.admin?.username || "admin"); }
         catch (autoError) {
