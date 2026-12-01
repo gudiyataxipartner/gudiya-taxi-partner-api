@@ -1537,6 +1537,131 @@ app.get("/api/driver-verification", requireAuth, async (req, res, next) => {
 });
 
 
+// Backend-side auto parsing keeps the currently installed Admin APK compatible.
+// Only complete route + car + trip + time + Indian contact messages are auto-posted.
+function parseWhatsAppDutyForAutoPublish(raw) {
+  const original = String(raw || "").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "");
+  const flat = original.replace(/\s+/g, " ").trim();
+  const parsed = { pickupCity: "", dropCity: "", vehicleType: "", tripType: "", dutyDate: "", dutyTime: "", payoutRupees: "", contactPhone: extractIndianMobile(original) };
+
+  const lines = original.split(/\r?\n/).map(x => x.replace(/[📍🛣️🚘🚕🚖🚗🛄⏰📅💰☎️📞➡️🙏✨⭐🔥]/gu, " ").replace(/\*/g, "").trim()).filter(Boolean);
+  const pickupLine = lines.find(x => /^(?:pickup|from)\s*[:=-]/i.test(x));
+  const dropLine = lines.find(x => /^(?:drop|to|destination)\s*[:=-]/i.test(x));
+  if (pickupLine && dropLine) {
+    parsed.pickupCity = pickupLine.replace(/^(?:pickup|from)\s*[:=-]\s*/i, "").trim();
+    parsed.dropCity = dropLine.replace(/^(?:drop|to|destination)\s*[:=-]\s*/i, "").trim();
+  }
+  if (!parsed.pickupCity) {
+    for (let line of lines) {
+      line = line.replace(/^(?:route|from)\s*[-:]\s*/i, "").replace(/^(?:available|booking|required)\s+/i, "").trim();
+      const m = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➜)\s+(.{2,80}?)(?=\s+(?:round\s*trip|return|one\s*way|one\s*side|local|vehicle|car|time|date|payment|fare|drop|pickup|booking|book|contact|call)\b|[,;.]|$)/i);
+      if (m) { parsed.pickupCity = m[1].trim(); parsed.dropCity = m[2].trim().replace(/[\s*]+$/g, ""); break; }
+    }
+  }
+
+  const vehicles = [
+    [/\binnova\s*hycross\b|\bhycross\b/i, "Innova Hycross"],
+    [/\binnova\s*crysta\b|\bcrysta\b/i, "Innova Crysta"],
+    [/\binnova\b/i, "Innova"], [/\b(?:ertiga|ertica|artiga)\b/i, "Ertiga"],
+    [/\b(?:dzire|desire|dezire)\b/i, "Dzire"], [/\b(?:tempo\s*traveller|tempo|traveller)\b/i, "Tempo Traveller"],
+    [/\burbania\b/i, "Urbania"], [/\btavera\b/i, "Tavera"], [/\betios\b/i, "Etios"],
+    [/\bxcent\b/i, "Xcent"], [/\baura\b/i, "Aura"], [/\beeco\b/i, "Eeco"],
+    [/\b(?:carens|clavis)\b/i, "Carens"], [/\bxl6\b/i, "XL6"], [/\bbolero\b/i, "Bolero"],
+    [/\bswift\b/i, "Swift"], [/\b(?:sedan|sadan|sedaan)\b/i, "Sedan"], [/\bsuv\b/i, "SUV"], [/\bhatchback\b/i, "Hatchback"]
+  ];
+  for (const [rx, value] of vehicles) if (rx.test(flat)) { parsed.vehicleType = value; break; }
+
+  if (/\b(?:round[\s-]*trip|return\s*trip|return\s*booking|aana\s*jana)\b|आना.?जाना|राउंड ट्रिप/i.test(flat)) parsed.tripType = "round_trip";
+  else if (/\b(?:local\s*(?:booking|duty)?|city\s*booking)\b|लोकल बुकिंग|सिटी बुकिंग/i.test(flat)) parsed.tripType = "local_booking";
+  else if (/\b(?:one[\s-]*way|one[\s-]*side|single\s*side|drop\s*only|drop)\b|वन वे|वन साइड|वन साईड|ड्रॉप/i.test(flat)) parsed.tripType = "one_way";
+
+  let dm = flat.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2}|\d{2})\b/);
+  if (dm) parsed.dutyDate = (dm[3].length === 2 ? "20" + dm[3] : dm[3]) + "-" + dm[2].padStart(2, "0") + "-" + dm[1].padStart(2, "0");
+  else {
+    dm = flat.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
+    if (dm) parsed.dutyDate = dm[0];
+  }
+  if (!parsed.dutyDate && /\b(tomorrow|kal)\b|कल|आने वाले कल/i.test(flat)) {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).split("-");
+    parsed.dutyDate = new Date(Date.UTC(+parts[0], +parts[1] - 1, +parts[2] + 1)).toISOString().slice(0, 10);
+  } else if (!parsed.dutyDate && /\b(today|aaj)\b|आज/i.test(flat)) {
+    parsed.dutyDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  }
+
+  // Do not require whitespace before AM/PM: 6:30am and 9:00PM are common.
+  let tm = flat.match(/\b(1[0-2]|0?[1-9])[:.]([0-5]\d)\s*(am|pm)\b/i);
+  if (tm) {
+    let h = +tm[1]; if (tm[3].toLowerCase() === "pm" && h < 12) h += 12; if (tm[3].toLowerCase() === "am" && h === 12) h = 0;
+    parsed.dutyTime = String(h).padStart(2, "0") + ":" + tm[2];
+  } else {
+    tm = flat.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+    if (tm) parsed.dutyTime = String(+tm[1]).padStart(2, "0") + ":" + tm[2];
+    else {
+      tm = flat.match(/\b(1[0-2]|0?[1-9])\s*(am|pm)\b/i);
+      if (tm) { let h = +tm[1]; if (tm[2].toLowerCase() === "pm" && h < 12) h += 12; if (tm[2].toLowerCase() === "am" && h === 12) h = 0; parsed.dutyTime = String(h).padStart(2, "0") + ":00"; }
+      else {
+        tm = flat.match(/\b(1[0-2]|0?[1-9])\s*(?:बजे|baje)\b/i);
+        if (tm) { let h = +tm[1]; if (/(शाम|रात|evening|night)/i.test(flat) && h < 12) h += 12; if (/(सुबह|morning)/i.test(flat) && h === 12) h = 0; parsed.dutyTime = String(h).padStart(2, "0") + ":00"; }
+      }
+    }
+  }
+  const fare = flat.match(/(?:driver\s*payment|payment|payout|fare|amount|भाड़ा|किराया|पेमेंट)\s*[:=₹-]?\s*₹?\s*([\d,]+)/i);
+  if (fare) parsed.payoutRupees = fare[1].replace(/,/g, "");
+  parsed.complete = !!(parsed.pickupCity && parsed.dropCity && parsed.vehicleType && parsed.tripType && parsed.dutyTime && parsed.contactPhone);
+  return parsed;
+}
+
+async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
+  if (!parsed?.complete) return { published: false, reason: "incomplete" };
+  const vendorPhone = String(process.env.WHATSAPP_VENDOR_PHONE || "").replace(/\D/g, "").slice(-10);
+  if (!/^[6-9]\d{9}$/.test(vendorPhone)) return { published: false, reason: "vendor_not_configured" };
+  const client = await pool.connect();
+  let open = false, dutyId = null, inserted = false;
+  try {
+    await client.query("BEGIN"); open = true;
+    const found = await client.query("SELECT * FROM admin_whatsapp_duties WHERE id=$1 AND status='pending' FOR UPDATE", [inboxId]);
+    if (!found.rowCount) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "not_pending" }; }
+    const source = found.rows[0];
+    if (isWhatsAppAvailableVehicleMessage(source.message_text)) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "availability_only" }; }
+    const vendor = await client.query("SELECT id FROM users WHERE right(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'),10)=$1 AND role_mode IN ('vendor','both') LIMIT 2", [vendorPhone]);
+    if (vendor.rowCount !== 1) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "vendor_account_mismatch" }; }
+    const sourceHash = createWhatsAppSourceMessageHash(source.message_text, parsed.contactPhone);
+    const duty = await client.query(
+      'INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash) ' +
+      "VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी','whatsapp',NULL,$10,$11,$12) " +
+      'ON CONFLICT (source_message_hash) WHERE source_message_hash IS NOT NULL DO NOTHING RETURNING id',
+      [vendor.rows[0].id, parsed.pickupCity, parsed.dropCity, parsed.vehicleType, parsed.tripType, parsed.dutyDate || null, parsed.dutyTime + ":00",
+       parsed.payoutRupees === "" ? null : Math.round(Number(parsed.payoutRupees) * 100), String(source.message_text).slice(0, 1000),
+       getWhatsAppPosterName(source.sender_name, source.group_name), parsed.contactPhone, sourceHash]
+    );
+    if (duty.rowCount) {
+      dutyId = duty.rows[0].id; inserted = true;
+      await client.query("UPDATE admin_whatsapp_duties SET status='published',duty_id=$2,reviewed_at=now() WHERE id=$1", [inboxId, dutyId]);
+      await client.query("INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES('whatsapp_duty_published','duty',$1,$2)",
+        [String(dutyId), JSON.stringify({ inboxId, admin: adminName || "admin", autoPublished: true })]);
+    } else {
+      const existing = await client.query("SELECT id FROM duties WHERE source_message_hash=$1 LIMIT 1", [sourceHash]);
+      if (!existing.rowCount) throw new Error("WhatsApp duplicate detected but existing duty was not found");
+      dutyId = existing.rows[0].id;
+      await client.query("UPDATE admin_whatsapp_duties SET status='published',duty_id=$2,reviewed_at=now() WHERE id=$1", [inboxId, dutyId]);
+      await client.query("INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES('whatsapp_duty_duplicate_skipped','duty',$1,$2)",
+        [String(dutyId), JSON.stringify({ inboxId, admin: adminName || "admin", autoPublished: true })]);
+    }
+    await client.query("COMMIT"); open = false;
+  } catch (error) {
+    if (open) await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally { client.release(); }
+
+  if (inserted) {
+    broadcastDutyUpdate();
+    void pool.query("SELECT id FROM users WHERE role_mode IN ('driver','both') AND id <> (SELECT user_id FROM duties WHERE id=$1)", [dutyId])
+      .then(r => sendPushToUserIds(r.rows.map(x => x.id), "नई WhatsApp ड्यूटी", parsed.pickupCity + " से " + parsed.dropCity + " के लिए नई ड्यूटी उपलब्ध है।", { type: "new_duty", dutyId }))
+      .catch(e => console.warn("Auto-published WhatsApp duty notification failed:", e.message));
+  }
+  return { published: true, dutyId, duplicate: !inserted };
+}
+
 // Admin WhatsApp notification inbox endpoints used by the Admin Android app.
 app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
   try {
@@ -1553,7 +1678,18 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
     const result = await queryWhatsAppInboxInsertWithRetry(`INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status)
       VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO NOTHING RETURNING id,status`,
       [groupName,senderName||null,/^[6-9]\d{9}$/.test(senderPhone)?senderPhone:null,message,hash,initialStatus]);
-    return res.status(201).json({ok:true,duplicate:!result.rowCount,ignored:isAvailableVehicle,item:result.rows[0]||null});
+    let autoPublish = null;
+    if (result.rowCount && initialStatus === "pending") {
+      const parsed = parseWhatsAppDutyForAutoPublish(message);
+      if (parsed.complete) {
+        try { autoPublish = await autoPublishWhatsAppInboxDuty(result.rows[0].id, parsed, req.admin?.username || "admin"); }
+        catch (autoError) {
+          console.warn("WhatsApp automatic publish deferred; message remains available for Admin review:", JSON.stringify({ inboxId: result.rows[0].id, message: autoError.message || "Unknown error" }));
+          autoPublish = { published: false, reason: "publish_error" };
+        }
+      }
+    }
+    return res.status(201).json({ok:true,duplicate:!result.rowCount,ignored:isAvailableVehicle,item:result.rows[0]||null,autoPublished:autoPublish?.published===true,dutyId:autoPublish?.dutyId||null});
   } catch(e) { next(e); }
 });
 app.get("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
