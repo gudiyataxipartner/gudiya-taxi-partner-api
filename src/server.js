@@ -218,6 +218,25 @@ function isTransientDatabaseConnectionError(error) {
     ["08000","08001","08003","08006","57P01","57P02","57P03","53300"].includes(code)
   );
 }
+
+async function queryWhatsAppInboxInsertWithRetry(sql, values) {
+  const delays = [1000, 2500, 5000];
+  let lastError = null;
+  for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+    try {
+      return await pool.query(sql, values);
+    } catch (error) {
+      lastError = error;
+      if (!isTransientDatabaseConnectionError(error) || attempt === delays.length) throw error;
+      console.warn("WhatsApp inbox insert hit a transient database connection error; retrying idempotent message hash:", JSON.stringify({
+        attempt: attempt + 1,
+        message: error.message || "Unknown database connection error"
+      }));
+      await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+    }
+  }
+  throw lastError;
+}
 app.use(async (req, res, next) => {
   // These endpoints either perform their own health query or do not need Postgres.
   // Admin login validates configured credentials and signs a JWT; the audit write is best-effort,
@@ -737,7 +756,91 @@ async function ensureWhatsAppInboxSchema() {
       reviewed_at TIMESTAMPTZ
     )
   `);
+  await pool.query("CREATE INDEX IF NOT EXISTS admin_whatsapp_duties_retention_idx ON admin_whatsapp_duties(status, created_at)");
   whatsappInboxSchemaReady = true;
+}
+
+
+
+// Retain actionable history, but age out old ignored rows and archive old published message bodies.
+// Pending rows and published duties are never deleted; duty_id/message_hash links remain intact.
+let lastWhatsAppInboxCleanupAt = 0;
+async function cleanupWhatsAppInboxHistoryIfDue() {
+  const nowMs = Date.now();
+  if (lastWhatsAppInboxCleanupAt && nowMs - lastWhatsAppInboxCleanupAt < 24 * 60 * 60 * 1000) return;
+  await ensureWhatsAppInboxSchema();
+  const client = await pool.connect();
+  let transactionOpen = false;
+  try {
+    await client.query("BEGIN");
+    transactionOpen = true;
+    const lock = await client.query("SELECT pg_try_advisory_xact_lock($1) AS locked", [741029329]);
+    if (!lock.rows[0]?.locked) {
+      await client.query("ROLLBACK");
+      transactionOpen = false;
+      return;
+    }
+
+    const currentInboxIgnored = await client.query(
+      "DELETE FROM admin_whatsapp_duties WHERE status='ignored' AND created_at < now() - INTERVAL '30 days'"
+    );
+    const currentInboxArchived = await client.query(
+      `UPDATE admin_whatsapp_duties
+          SET message_text='[Original WhatsApp message archived after 90 days]',
+              sender_name=NULL,
+              sender_phone=NULL
+        WHERE status='published'
+          AND created_at < now() - INTERVAL '90 days'
+          AND message_text <> '[Original WhatsApp message archived after 90 days]'`
+    );
+
+    // Older import tables are retained for compatibility. Apply the same rules without touching pending rows.
+    const legacyIgnored = await client.query(
+      "DELETE FROM whatsapp_duty_imports WHERE status='ignored' AND created_at < now() - INTERVAL '30 days'"
+    );
+    const legacyArchived = await client.query(
+      `UPDATE whatsapp_duty_imports
+          SET message_text='[Original WhatsApp message archived after 90 days]',
+              sender_name='',
+              sender_phone=''
+        WHERE status='published'
+          AND created_at < now() - INTERVAL '90 days'
+          AND message_text <> '[Original WhatsApp message archived after 90 days]'`
+    );
+    const olderInboxIgnored = await client.query(
+      "DELETE FROM admin_whatsapp_duty_inbox WHERE status='ignored' AND created_at < now() - INTERVAL '30 days'"
+    );
+    const olderInboxArchived = await client.query(
+      `UPDATE admin_whatsapp_duty_inbox
+          SET message_text='[Original WhatsApp message archived after 90 days]',
+              sender_name=NULL,
+              sender_phone=NULL
+        WHERE status='published'
+          AND created_at < now() - INTERVAL '90 days'
+          AND message_text <> '[Original WhatsApp message archived after 90 days]'`
+    );
+
+    await client.query("COMMIT");
+    transactionOpen = false;
+    lastWhatsAppInboxCleanupAt = Date.now();
+    const removed = currentInboxIgnored.rowCount + legacyIgnored.rowCount + olderInboxIgnored.rowCount;
+    const archived = currentInboxArchived.rowCount + legacyArchived.rowCount + olderInboxArchived.rowCount;
+    if (removed || archived) {
+      console.info("WhatsApp notification history cleanup completed:", JSON.stringify({
+        ignoredRowsDeleted: removed,
+        publishedMessagesArchived: archived,
+        pendingRowsPreserved: true,
+        publishedDutiesPreserved: true
+      }));
+    } else {
+      console.info("WhatsApp notification history cleanup checked; no records have reached the 30/90-day retention limits.");
+    }
+  } catch (error) {
+    if (transactionOpen) await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function getLatestMembershipGlobalResetAt() {
@@ -1441,7 +1544,7 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
     const hash = createWhatsAppSourceMessageHash(message, contactPhone || senderPhone);
     const isAvailableVehicle = isWhatsAppAvailableVehicleMessage(message);
     const initialStatus = isAvailableVehicle ? "ignored" : "pending";
-    const result = await pool.query(`INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status)
+    const result = await queryWhatsAppInboxInsertWithRetry(`INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status)
       VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO NOTHING RETURNING id,status`,
       [groupName,senderName||null,/^[6-9]\d{9}$/.test(senderPhone)?senderPhone:null,message,hash,initialStatus]);
     return res.status(201).json({ok:true,duplicate:!result.rowCount,ignored:isAvailableVehicle,item:result.rows[0]||null});
@@ -3907,6 +4010,7 @@ function startDutyAutoBookingScheduler() {
       await expireAdminManualMemberships();
       await autoBookExpiredDuties();
       await cleanupOldTerminalDutiesIfDue();
+      await cleanupWhatsAppInboxHistoryIfDue();
     } catch (error) {
       console.error("Automatic duty booking/cleanup check failed:", error.message);
     }
