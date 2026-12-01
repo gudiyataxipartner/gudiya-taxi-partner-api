@@ -1571,9 +1571,13 @@ function parseWhatsAppDutyForAutoPublish(raw) {
   ];
   for (const [rx, value] of vehicles) if (rx.test(flat)) { parsed.vehicleType = value; break; }
 
-  if (/\b(?:round[\s-]*trip|return\s*trip|return\s*booking|aana\s*jana)\b|आना.?जाना|राउंड ट्रिप/i.test(flat)) parsed.tripType = "round_trip";
-  else if (/\b(?:local\s*(?:booking|duty)?|city\s*booking)\b|लोकल बुकिंग|सिटी बुकिंग/i.test(flat)) parsed.tripType = "local_booking";
-  else if (/\b(?:one[\s-]*way|one[\s-]*side|single\s*side|drop\s*only|drop)\b|वन वे|वन साइड|वन साईड|ड्रॉप/i.test(flat)) parsed.tripType = "one_way";
+  const tripOptions = [
+    [/\\b(?:round[\\s-]*trip|return\\s*trip|return\\s*booking|aana\\s*jana)\\b|आना.?जाना|राउंड ट्रिप/i, "round_trip"],
+    [/\\b(?:local\\s*(?:booking|duty)?|city\\s*booking)\\b|लोकल बुकिंग|सिटी बुकिंग/i, "local_booking"],
+    [/\\b(?:one[\\s-]*way|one[\\s-]*side|single\\s*side|drop\\s*only|drop)\\b|वन वे|वन साइड|वन साईड|ड्रॉप/i, "one_way"]
+  ].filter(([rx]) => rx.test(flat));
+  if (tripOptions.length === 1) parsed.tripType = tripOptions[0][1];
+  else if (tripOptions.length === 0) parsed.tripType = "one_way";
 
   let dm = flat.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2}|\d{2})\b/);
   if (dm) parsed.dutyDate = (dm[3].length === 2 ? "20" + dm[3] : dm[3]) + "-" + dm[2].padStart(2, "0") + "-" + dm[1].padStart(2, "0");
@@ -1607,7 +1611,12 @@ function parseWhatsAppDutyForAutoPublish(raw) {
   }
   const fare = flat.match(/(?:driver\s*payment|payment|payout|fare|amount|भाड़ा|किराया|पेमेंट)\s*[:=₹-]?\s*₹?\s*([\d,]+)/i);
   if (fare) parsed.payoutRupees = fare[1].replace(/,/g, "");
-  parsed.complete = !!(parsed.pickupCity && parsed.dropCity && parsed.vehicleType && parsed.tripType && parsed.dutyTime && parsed.contactPhone);
+  const parsedDate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
+  const validDate = !parsed.dutyDate || (/^20\\d{2}-\\d{2}-\\d{2}$/.test(parsed.dutyDate) &&
+    parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === parsed.dutyDate);
+  const validTime = !parsed.dutyTime || /^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(parsed.dutyTime);
+  parsed.complete = !!(parsed.pickupCity && parsed.dropCity && parsed.vehicleType && parsed.tripType &&
+    parsed.contactPhone && validDate && validTime);
   return parsed;
 }
 
@@ -1630,7 +1639,7 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
       'INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash) ' +
       "VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी','whatsapp',NULL,$10,$11,$12) " +
       'ON CONFLICT (source_message_hash) WHERE source_message_hash IS NOT NULL DO NOTHING RETURNING id',
-      [vendor.rows[0].id, parsed.pickupCity, parsed.dropCity, parsed.vehicleType, parsed.tripType, parsed.dutyDate || null, parsed.dutyTime + ":00",
+      [vendor.rows[0].id, parsed.pickupCity, parsed.dropCity, parsed.vehicleType, parsed.tripType, parsed.dutyDate || null, parsed.dutyTime ? parsed.dutyTime + ":00" : null,
        parsed.payoutRupees === "" ? null : Math.round(Number(parsed.payoutRupees) * 100), String(source.message_text).slice(0, 1000),
        getWhatsAppPosterName(source.sender_name, source.group_name), parsed.contactPhone, sourceHash]
     );
