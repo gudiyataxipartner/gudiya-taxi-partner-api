@@ -1572,9 +1572,9 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "") {
   for (const [rx, value] of vehicles) if (rx.test(flat)) { parsed.vehicleType = value; break; }
 
   const tripOptions = [
-    [/\\b(?:round[\\s-]*trip|return\\s*trip|return\\s*booking|aana\\s*jana)\\b|आना.?जाना|राउंड ट्रिप/i, "round_trip"],
-    [/\\b(?:local\\s*(?:booking|duty)?|city\\s*booking)\\b|लोकल बुकिंग|सिटी बुकिंग/i, "local_booking"],
-    [/\\b(?:one[\\s-]*way|one[\\s-]*side|single\\s*side|drop\\s*only|drop)\\b|वन वे|वन साइड|वन साईड|ड्रॉप/i, "one_way"]
+    [/\b(?:round[\s-]*trip|return\s*trip|return\s*booking|aana\s*jana)\b|आना.?जाना|राउंड ट्रिप/i, "round_trip"],
+    [/\b(?:local\s*(?:booking|duty)?|city\s*booking)\b|लोकल बुकिंग|सिटी बुकिंग/i, "local_booking"],
+    [/\b(?:one[\s-]*way|one[\s-]*side|single\s*side|drop\s*only|drop)\b|वन वे|वन साइड|वन साईड|ड्रॉप/i, "one_way"]
   ].filter(([rx]) => rx.test(flat));
   if (tripOptions.length === 1) parsed.tripType = tripOptions[0][1];
   else if (tripOptions.length === 0) parsed.tripType = "one_way";
@@ -1612,9 +1612,9 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "") {
   const fare = flat.match(/(?:driver\s*payment|payment|payout|fare|amount|भाड़ा|किराया|पेमेंट)\s*[:=₹-]?\s*₹?\s*([\d,]+)/i);
   if (fare) parsed.payoutRupees = fare[1].replace(/,/g, "");
   const parsedDate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
-  const validDate = !parsed.dutyDate || (/^20\\d{2}-\\d{2}-\\d{2}$/.test(parsed.dutyDate) &&
-    parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === parsed.dutyDate);
-  const validTime = !parsed.dutyTime || /^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(parsed.dutyTime);
+  const validDate = !!parsed.dutyDate && /^20\d{2}-\d{2}-\d{2}$/.test(parsed.dutyDate) &&
+    parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === parsed.dutyDate;
+  const validTime = !!parsed.dutyTime && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(parsed.dutyTime);
   parsed.complete = !!(parsed.pickupCity && parsed.dropCity && parsed.vehicleType && parsed.tripType &&
     parsed.contactPhone && validDate && validTime);
   return parsed;
@@ -1736,7 +1736,9 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
     const dutyDate = String(b.dutyDate || "").trim();
     if (!pickup || !drop || !vehicle || !["one_way","round_trip","local_booking"].includes(trip))
       return res.status(400).json({error:"Pickup, drop, vehicle and an explicitly selected trip type are required"});
-    if (dutyDate) {
+    if (!dutyDate) return res.status(400).json({error:"Duty date is required before publishing"});
+    if (!dutyTime) return res.status(400).json({error:"Duty time is required before publishing"});
+    {
       if (!/^20\d{2}-\d{2}-\d{2}$/.test(dutyDate))
         return res.status(400).json({error:"Duty date must use YYYY-MM-DD format"});
       const dateCheck = new Date(dutyDate + "T00:00:00.000Z");
