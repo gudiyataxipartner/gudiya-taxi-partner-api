@@ -1019,8 +1019,14 @@ function isWhatsAppAvailableVehicleMessage(value) {
     /\b(?:available|availability|free|vacant|empty)\b.{0,55}\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|bus|tavera|xylo)\b/i.test(message) ||
     /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|bus|tavera|xylo)\b.{0,55}\b(?:available|availability|free|vacant|empty)\b/i.test(message) ||
     /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,24}(?:उपलब्ध|खाली|फ्री)|(?:उपलब्ध|खाली|फ्री).{0,24}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
-  const explicitDemand = /\b(?:need|needed|required|requirement|looking for|wanted|booking required)\b|चाहिए|जरूरत|आवश्यकता|आवश्यक/i.test(message);
-  return vehicleWords.test(message) && availabilityWords.test(message) && clearAvailabilityPhrase && !explicitDemand;
+  // A vehicle may be described as "free/available" while the sender is
+  // actively offering a route for booking, a drop, a trip or passengers.
+  // Those are actionable transport opportunities: keep them in Pending so
+  // the Admin parser can auto-publish only when route, vehicle, trip and time
+  // are all present. Ignore only plain availability advertisements.
+  const explicitDutyIntent =
+    /\b(?:need|needed|required|requirement|looking for|wanted|book(?:ing)?|drop|pickup|one[\s-]*way|one[\s-]*side|round[\s-]*trip|local(?:\s+booking|\s+duty)?|trip|tour|ride|passenger|customer|sawari|journey|fare|driver payment)\b|चाहिए|जरूरत|आवश्यकता|आवश्यक|बुकिंग|ड्रॉप|पिकअप|सवारी|यात्री|भाड़ा|किराया|रूट|यात्रा|दूर|जाना|आना/i.test(message);
+  return vehicleWords.test(message) && availabilityWords.test(message) && clearAvailabilityPhrase && !explicitDutyIntent;
 }
 function cleanWhatsAppPosterName(value) {
   let name = String(value || "").trim();
