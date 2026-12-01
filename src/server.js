@@ -1545,11 +1545,11 @@ function parseWhatsAppDutyForAutoPublish(raw) {
   const parsed = { pickupCity: "", dropCity: "", vehicleType: "", tripType: "", dutyDate: "", dutyTime: "", payoutRupees: "", contactPhone: extractIndianMobile(original) };
 
   const lines = original.split(/\r?\n/).map(x => x.replace(/[📍🛣️🚘🚕🚖🚗🛄⏰📅💰☎️📞➡️🙏✨⭐🔥]/gu, " ").replace(/\*/g, "").trim()).filter(Boolean);
-  const pickupLine = lines.find(x => /^(?:pickup|from)\s*[:=-]/i.test(x));
-  const dropLine = lines.find(x => /^(?:drop|to|destination)\s*[:=-]/i.test(x));
+  const pickupLine = lines.find(x => /^(?:pickup|from)\s*[:=_-]+/i.test(x));
+  const dropLine = lines.find(x => /^(?:drop|to|destination)\s*[:=_-]+/i.test(x));
   if (pickupLine && dropLine) {
-    parsed.pickupCity = pickupLine.replace(/^(?:pickup|from)\s*[:=-]\s*/i, "").trim();
-    parsed.dropCity = dropLine.replace(/^(?:drop|to|destination)\s*[:=-]\s*/i, "").trim();
+    parsed.pickupCity = pickupLine.replace(/^(?:pickup|from)\s*[:=_-]+\s*/i, "").trim();
+    parsed.dropCity = dropLine.replace(/^(?:drop|to|destination)\s*[:=_-]+\s*/i, "").trim();
   }
   if (!parsed.pickupCity) {
     for (let line of lines) {
