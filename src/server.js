@@ -3227,7 +3227,9 @@ app.get("/api/admin/dashboard", requireAdmin, async (_req, res, next) => {
       pool.query(`SELECT COUNT(*)::int AS total,
         COUNT(*) FILTER (WHERE status='open')::int AS open,
         COUNT(*) FILTER (WHERE status='accepted')::int AS accepted,
-        COUNT(*) FILTER (WHERE status='booked')::int AS booked,
+        COUNT(*) FILTER (WHERE status IN ('booked','expired'))::int AS booked,
+        COUNT(*) FILTER (WHERE status='booked')::int AS booked_only,
+        COUNT(*) FILTER (WHERE status='expired')::int AS expired,
         COUNT(*) FILTER (WHERE status='completed')::int AS completed,
         COUNT(*) FILTER (WHERE status='cancelled')::int AS cancelled FROM duties`),
       pool.query(
