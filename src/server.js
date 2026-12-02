@@ -2135,7 +2135,7 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
       FROM duties d JOIN users u ON u.id=d.user_id WHERE d.status='open'
        AND (
          (d.duty_date IS NOT NULL AND d.duty_time IS NOT NULL
-          AND (d.duty_date + d.duty_time) > (now() AT TIME ZONE 'Asia/Kolkata'))
+          AND (d.duty_date + d.duty_time) > ((now() AT TIME ZONE 'Asia/Kolkata') - INTERVAL '30 minutes'))
          OR (
            (d.duty_date IS NULL OR d.duty_time IS NULL)
            AND d.created_at > now() - CASE
@@ -2340,7 +2340,7 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
         `SELECT id,user_id,status,source_type,duty_date,duty_time,
           (
             (duty_date IS NOT NULL AND duty_time IS NOT NULL
-             AND (duty_date + duty_time) <= (now() AT TIME ZONE 'Asia/Kolkata'))
+             AND (duty_date + duty_time) <= ((now() AT TIME ZONE 'Asia/Kolkata') - INTERVAL '30 minutes'))
             OR ((duty_date IS NULL OR duty_time IS NULL)
                 AND created_at <= now() - CASE
                   WHEN source_type='whatsapp' AND duty_date IS NULL THEN INTERVAL '1 hour'
@@ -2391,7 +2391,7 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
         `UPDATE duties SET status='accepted', accepted_by_user_id=$2
         WHERE id=$1 AND status='open'
           AND NOT (duty_date IS NOT NULL AND duty_time IS NOT NULL
-                   AND (duty_date + duty_time) <= (now() AT TIME ZONE 'Asia/Kolkata'))
+                   AND (duty_date + duty_time) <= ((now() AT TIME ZONE 'Asia/Kolkata') - INTERVAL '30 minutes'))
         RETURNING id,pickup_city,drop_city,vehicle_type,duty_date,duty_time,payout_paise,status`,
         [id, req.auth.user_id]
       );
@@ -4067,7 +4067,7 @@ async function autoBookExpiredDuties() {
       "auto_booked_at=COALESCE(auto_booked_at,now()) " +
       "WHERE status IN ('open','accepted') AND (" +
       "(duty_date IS NOT NULL AND duty_time IS NOT NULL " +
-      "AND (duty_date + duty_time) <= (now() AT TIME ZONE 'Asia/Kolkata')) " +
+      "AND (duty_date + duty_time) <= ((now() AT TIME ZONE 'Asia/Kolkata') - INTERVAL '30 minutes')) " +
       "OR ((duty_date IS NULL OR duty_time IS NULL) " +
       "AND created_at <= now() - INTERVAL '1 hour')) " +
       "RETURNING id, source_type, duty_date, status"
