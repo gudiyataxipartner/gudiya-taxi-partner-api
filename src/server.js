@@ -2340,7 +2340,7 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
         `SELECT id,user_id,status,source_type,duty_date,duty_time,
           (
             (duty_date IS NOT NULL AND duty_time IS NOT NULL
-             AND (duty_date + duty_time) <= ((now() AT TIME ZONE 'Asia/Kolkata') - INTERVAL '30 minutes'))
+             AND ((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') <= (now() - INTERVAL '30 minutes'))
             OR ((duty_date IS NULL OR duty_time IS NULL)
                 AND created_at <= now() - CASE
                   WHEN source_type='whatsapp' AND duty_date IS NULL THEN INTERVAL '1 hour'
@@ -3205,6 +3205,7 @@ app.get("/api/admin/referrals", requireAdmin, async (_req, res, next) => {
 
 app.get("/api/admin/dashboard", requireAdmin, async (_req, res, next) => {
   try {
+    res.set("Cache-Control", "no-store, max-age=0");
     await ensureExpiredDutiesBooked();
     const [
       users,
@@ -4069,7 +4070,7 @@ async function autoBookExpiredDuties() {
       "auto_booked_at=COALESCE(auto_booked_at,now()) " +
       "WHERE status IN ('open','accepted') AND (" +
       "(duty_date IS NOT NULL AND duty_time IS NOT NULL " +
-      "AND (duty_date + duty_time) <= ((now() AT TIME ZONE 'Asia/Kolkata') - INTERVAL '30 minutes')) " +
+      "AND ((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') <= (now() - INTERVAL '30 minutes')) " +
       "OR ((duty_date IS NULL OR duty_time IS NULL) " +
       "AND created_at <= now() - INTERVAL '1 hour')) " +
       "RETURNING id, source_type, duty_date, status"
@@ -4161,6 +4162,18 @@ async function ensureExpiredDutiesBooked() {
 function startDutyAutoBookingScheduler() {
   if (dutyAutoBookingTimer) return;
   const run = async () => {
+    // Duty expiry is its own task: membership maintenance or cleanup failures
+    // must never prevent overdue duties from changing to Expired/Booked.
+    try {
+      const changed = await autoBookExpiredDuties();
+      if (changed > 0) {
+        console.log("Duty status auto-update completed:", changed);
+      }
+    } catch (error) {
+      console.error("Duty status auto-update failed:", error.message);
+    }
+
+    // Keep membership maintenance independent from duty-status transitions.
     try {
       await resetManualPaidMembershipsEvery30Days();
     } catch (error) {
@@ -4168,18 +4181,24 @@ function startDutyAutoBookingScheduler() {
     }
     try {
       await expireAdminManualMemberships();
-      await autoBookExpiredDuties();
+    } catch (error) {
+      console.error("Admin Manual Paid expiry failed:", error.message);
+    }
+    try {
       await cleanupOldTerminalDutiesIfDue();
+    } catch (error) {
+      console.error("Terminal duty cleanup failed:", error.message);
+    }
+    try {
       await cleanupWhatsAppInboxHistoryIfDue();
     } catch (error) {
-      console.error("Automatic duty booking/cleanup check failed:", error.message);
+      console.error("WhatsApp inbox cleanup failed:", error.message);
     }
   };
-  run();
-  dutyAutoBookingTimer = setInterval(run, 60 * 1000);
+  void run();
+  dutyAutoBookingTimer = setInterval(() => { void run(); }, 60 * 1000);
   if (typeof dutyAutoBookingTimer.unref === "function") dutyAutoBookingTimer.unref();
 }
-
 async function startServerWithDatabaseRetry() {
   databaseReady = false;
   let attempt = 0;
