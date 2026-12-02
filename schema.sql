@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS duties (
   distance_label TEXT NOT NULL DEFAULT 'लगभग दूरी',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   auto_booked_at TIMESTAMPTZ,
-  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','accepted','completed','cancelled')),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','accepted','booked','expired','completed','cancelled')),
   source_type TEXT,
   source_group TEXT,
   source_poster_name TEXT,
