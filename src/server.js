@@ -1062,7 +1062,8 @@ function privateDuty(d) {
     distanceLabel: d.distance_label,
     rolePostedAs: d.role_posted_as,
     createdAt: d.created_at_ist || d.created_at,
-    status: d.status,
+    // Expired is an internal lifecycle state; user-facing duty cards show it as BOOKED.
+    status: d.status === "expired" ? "booked" : d.status,
     detailsAvailable: false,
     isOwner: d.is_owner === true,
     acceptedByMe: d.accepted_by_me === true,
@@ -3730,7 +3731,7 @@ app.get(
       `
       SELECT d.id, d.user_id, d.pickup_city, d.drop_city, d.vehicle_type,
         d.role_posted_as, d.duty_date, d.duty_time, d.distance_km,
-        d.payout_paise, d.status, d.created_at, d.source_type,
+        d.payout_paise, CASE WHEN d.status='expired' THEN 'booked' ELSE d.status END AS status, d.created_at, d.source_type,
         d.source_group, d.source_poster_name, d.source_poster_phone,
         d.auto_booked_at,
         CASE WHEN d.source_type='whatsapp'
