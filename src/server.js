@@ -3750,7 +3750,7 @@ app.get(
         OR COALESCE(d.source_poster_name, '') ILIKE '%' || $1 || '%'
         OR COALESCE(d.source_poster_phone, '') ILIKE '%' || $1 || '%'
         OR d.id::text=$1)
-        AND ($2='all' OR d.status=$2)
+        AND ($2='all' OR ($2='booked' AND d.status IN ('booked','expired')) OR d.status=$2)
         AND ($3='all' OR d.role_posted_as=$3)
       ORDER BY d.created_at DESC, d.id DESC
       LIMIT 500
