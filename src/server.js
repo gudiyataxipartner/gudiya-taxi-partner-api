@@ -1139,7 +1139,7 @@ function isWhatsAppDutyRequestMessage(value) {
     /\b(?:reporting\s+time|time)\s*:/i.test(message) &&
     extractUniqueIndianMobiles(message).length === 1;
   const routeLine =
-    /^[\p{L}][\p{L}\p{M} .'-]{1,45}\s+to\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\s*$/imu.test(message) ||
+    /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+to\s+[\p{L}][\p{L}\p{M} .'-]{1,65}?(?=\s+(?:one[\s-]*way|round[\s-]*trip|return\s+trip|local(?:\s+booking)?|vehicle|car|cab|taxi|innova|crysta|ertiga|sedan|suv|time|date|call|contact)\b|$)/iu.test(message) ||
     (/\bpickup\s*:/i.test(message) && /\bdrop\s*:/i.test(message));
   const explicitTrip = /\b(?:one[\s-]*way|round[\s-]*trip|return\s+trip|local(?:\s+booking)?)\b/i.test(message);
   const hasTime = /\b(?:reporting\s+time|time)\b/i.test(message) ||
