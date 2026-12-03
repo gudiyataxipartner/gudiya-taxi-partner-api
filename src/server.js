@@ -1643,9 +1643,10 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "") {
   const fare = flat.match(/(?:driver\s*payment|payment|payout|fare|amount|भाड़ा|किराया|पेमेंट)\s*[:=₹-]?\s*₹?\s*([\d,]+)/i);
   if (fare) parsed.payoutRupees = fare[1].replace(/,/g, "");
   const parsedDate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
-  const validDate = !!parsed.dutyDate && /^20\d{2}-\d{2}-\d{2}$/.test(parsed.dutyDate) &&
-    parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === parsed.dutyDate;
-  const validTime = !!parsed.dutyTime && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(parsed.dutyTime);
+  const validDate = !parsed.dutyDate || (/^20\d{2}-\d{2}-\d{2}$/.test(parsed.dutyDate) &&
+    parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === parsed.dutyDate);
+  const validTime = !parsed.dutyTime || /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(parsed.dutyTime);
+  // A duty without date/time is still publishable; the existing scheduler books it after 1 hour.
   parsed.complete = !!(parsed.pickupCity && parsed.dropCity && parsed.vehicleType && parsed.tripType &&
     parsed.contactPhone && validDate && validTime);
   return parsed;
@@ -1771,9 +1772,7 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
     const dutyDate = String(b.dutyDate || "").trim();
     if (!pickup || !drop || !vehicle || !["one_way","round_trip","local_booking"].includes(trip))
       return res.status(400).json({error:"Pickup, drop, vehicle and an explicitly selected trip type are required"});
-    if (!dutyDate) return res.status(400).json({error:"Duty date is required before publishing"});
-    if (!dutyTime) return res.status(400).json({error:"Duty time is required before publishing"});
-    {
+    if (dutyDate) {
       if (!/^20\d{2}-\d{2}-\d{2}$/.test(dutyDate))
         return res.status(400).json({error:"Duty date must use YYYY-MM-DD format"});
       const dateCheck = new Date(dutyDate + "T00:00:00.000Z");
