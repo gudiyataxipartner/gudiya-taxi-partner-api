@@ -1093,66 +1093,68 @@ function createWhatsAppDutyIdentityKey(duty, contactPhone) {
 
 // Availability advertisements are not duty requests. Keep these out of both
 // auto-import and the Admin publish endpoint, even when they contain a route.
+// Availability advertisements are always ignored before duty-keyword matching.
 function isWhatsAppAvailableVehicleMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
-  const vehicleWords = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i;
-  // An explicit REQUIRED/REQ header identifies a vehicle request, not an empty-car availability advertisement.
-  const explicitRequestHeader = /^\s*(?:required|reqd|req|requirement|need|needed)\b/i.test(message);
-  if (explicitRequestHeader && vehicleWords.test(message)) return false;
-  const vehicleNames = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b/i;
-  const clearAvailabilityPhrase =
-    /\b(?:available|availability|free|vacant|empty|ready)\b.{0,70}\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b/i.test(message) ||
-    /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b.{0,70}\b(?:available|availability|free|vacant|empty|ready)\b/i.test(message) ||
-    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,24}(?:उपलब्ध|खाली|फ्री)|(?:उपलब्ध|खाली|फ्री).{0,24}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
-  // Roman-Hindi availability posts commonly say "gadi khali aa rahi",
-  // "khali ja rahi", or "gadi mil jayegi". These are vehicle offers, not trips.
-  const romanHindiVehicleOffer =
-    /\b(?:khali|khaali|empty|vacant|free|available|ready)\b.{0,70}\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b/i.test(message) ||
-    /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b.{0,70}\b(?:khali|khaali|empty|vacant|free|available|ready|mil\s+jayegi?|mil\s+sakti|mil\s+rahi|aa\s+rahi|aa\s+rhi|ja\s+rahi|ja\s+rhi)\b/i.test(message);
-  const askingForPassengerOrBooking =
-    /\b(?:koi|kisi|jiski|jis\s+ki|any|whoever)\b.{0,45}\b(?:sawari|passenger|customer|booking)\b.{0,45}\b(?:ho|mile|mil|to|call|contact)\b/i.test(message) ||
-    /\b(?:sawari|passenger|customer|booking)\b.{0,35}\b(?:ho\s+to|mile\s+to|mil\s+jaye|mil\s+jaye\s+to|available|to\s+call)\b/i.test(message);
-  // A real booking request must explicitly ask/require a vehicle. Generic words
-  // such as route, drop, booking, passenger, or sawari do NOT turn an empty-car
-  // advertisement into a duty request.
-  const explicitVehicleRequest =
-    /\b(?:req|reqd|required|requirement|need|needed|looking\s+for|want(?:ed)?|request(?:ed)?|please\s+arrange)\b.{0,70}\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|sadan|sedaan|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b/i.test(message) ||
-    /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|sadan|sedaan|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b.{0,35}\b(?:needed|required|chahiye|chahie|zarurat|jarurat)\b/i.test(message) ||
-    /(?:चाहिए|चाहिये|जरूरत|आवश्यकता).{0,35}(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी|वाहन|इनोवा|अर्टिगा|डिजायर)|(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी|वाहन).{0,35}(?:चाहिए|चाहिये|जरूरत|आवश्यकता)/i.test(message);
-  return vehicleWords.test(message) &&
-    (clearAvailabilityPhrase || romanHindiVehicleOffer || askingForPassengerOrBooking) &&
-    !explicitVehicleRequest;
-}
-function isWhatsAppDutyRequestMessage(value) {
-  const message = normalizeWhatsAppMessageForDedup(value);
-  if (isWhatsAppAvailableVehicleMessage(message)) return false;
-  const hasVehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i.test(message);
-  const explicitNeed =
-    /\b(?:req|reqd|required|requirement|need|needed|looking\s+for|want(?:ed)?|please\s+arrange)\b[\s\S]{0,80}\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b/i.test(message) ||
-    /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b[\s\S]{0,45}\b(?:required|needed|chahiye|chahie|zarurat|jarurat)\b/i.test(message) ||
-    /(?:चाहिए|चाहिये|जरूरत|आवश्यकता).{0,45}(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी|वाहन|इनोवा|अर्टिगा|डिजायर)|(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी|वाहन|इनोवा|अर्टिगा|डिजायर).{0,45}(?:चाहिए|चाहिये|जरूरत|आवश्यकता)/i.test(message) ||
-    /\b(?:duty|vehicle|car|cab|taxi)\s+(?:required|needed)\b/i.test(message) ||
-    /\bbooking\s+booking\b/i.test(message);
-  // Structured duty posts can omit "REQUIRED". A clear route, trip type,
-  // time and one contact number are enough to recognize the request.
-  const structuredCabDuty =
-    /\b(?:premium\s+)?(?:cab|taxi)\s+duty\b/i.test(message) &&
-    /\bvehicle\s*:/i.test(message) &&
-    /\bpickup\s*:/i.test(message) &&
-    /\bdrop\s*:/i.test(message) &&
-    /\b(?:reporting\s+time|time)\s*:/i.test(message) &&
-    extractUniqueIndianMobiles(message).length === 1;
-  const routeLine =
-    /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+to\s+[\p{L}][\p{L}\p{M} .'-]{1,65}?(?=\s+(?:one[\s-]*way|round[\s-]*trip|return\s+trip|local(?:\s+booking)?|vehicle|car|cab|taxi|innova|crysta|ertiga|sedan|suv|time|date|call|contact)\b|$)/iu.test(message) ||
-    (/\bpickup\s*:/i.test(message) && /\bdrop\s*:/i.test(message));
-  const explicitTrip = /\b(?:one[\s-]*way|round[\s-]*trip|return\s+trip|local(?:\s+booking)?)\b/i.test(message);
-  const hasTime = /\b(?:reporting\s+time|time)\b/i.test(message) ||
-    /\b\d{1,2}(?:[.:]\d{2})?\s*(?:am|pm)\b/i.test(message);
-  const structuredRouteDuty = routeLine && explicitTrip && hasTime &&
-    extractUniqueIndianMobiles(message).length === 1;
-  return hasVehicle && (explicitNeed || structuredCabDuty || structuredRouteDuty);
+  const vehicleNoun = /(?:\b(?:vehicle|car|cab|taxi|gaadi|gadi)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i;
+  const vehicleModel = /\b(?:innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b/i;
+  const dutyAvailable = /\b(?:duty|trip)\s+(?:is\s+)?(?:available|uplabdh)\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
+
+  // Explicit vehicle-availability wording wins over other booking/request words.
+  const explicitVehicleAvailable =
+    /\b(?:vehicle|car|cab|taxi|gaadi|gadi)\s+(?:(?:is|are)\s+)?(?:available|free|vacant|empty|ready)\b/i.test(message) ||
+    /\b(?:available|free|vacant|empty|ready)\s+(?:vehicle|car|cab|taxi|gaadi|gadi)\b/i.test(message) ||
+    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)\s*(?:उपलब्ध|खाली|फ्री)\s*(?:है|जा रही|आ रही)?/i.test(message) ||
+    /(?:उपलब्ध|खाली|फ्री)\s*(?:है\s*)?(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message) ||
+    /\b(?:gaadi|gadi)\s+(?:available|uplabdh|khali|khaali|free|empty|ja\s+r(?:ahi|hi)|aa\s+r(?:ahi|hi))\b/i.test(message) ||
+    /\b(?:khali|khaali|empty|vacant|free)\b.{0,55}\b(?:gaadi|gadi|vehicle|car|cab|taxi)\b/i.test(message) ||
+    /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\b.{0,55}\b(?:khali|khaali|empty|vacant|mil\s+jayegi?|mil\s+sakti|ja\s+r(?:ahi|hi)|aa\s+r(?:ahi|hi))\b/i.test(message) ||
+    /(?:खाली\s*(?:जा|आ)\s*रही|खाली\s*जा\s*रही|खाली\s*आ\s*रही).{0,25}(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी)|(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी).{0,25}खाली\s*(?:जा|आ)\s*रही/i.test(message);
+
+  // "Duty available" is a duty lead, not an available-vehicle advertisement.
+  // Do not let a model name beside that phrase turn it into an availability ad.
+  const modelAvailable = !dutyAvailable && (
+    /\b(?:available|free|vacant|empty|ready)\b.{0,45}\b(?:innova|crysta|hycross|ertiga|dzire|swift|sedan|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|scorpio|fortuner|xuv|thar)\b/i.test(message) ||
+    /\b(?:innova|crysta|hycross|ertiga|dzire|swift|sedan|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|scorpio|fortuner|xuv|thar)\b.{0,45}\b(?:available|free|vacant|empty|ready)\b/i.test(message)
+  );
+
+  return explicitVehicleAvailable || modelAvailable;
 }
 
+function isUrgentWhatsAppDutyRequest(value) {
+  const message = normalizeWhatsAppMessageForDedup(value);
+  const urgency = /\b(?:urgent|urgently|immediate|immediately|asap|right\s+now|now|abhi|turant|tatkal|tatkaal|jaldi|foran)\b|अभी|तुरंत|तत्काल|फौरन|जल्दी|अर्जेंट/i.test(message);
+  const vehicleNeed =
+    /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\b.{0,45}\b(?:chahiye|chahie|chaahiye|required|needed|need|abhi|now|urgent|turant|jaldi)\b/i.test(message) ||
+    /\b(?:urgent|urgently|immediate|immediately|asap|abhi|now|turant|tatkal|jaldi)\b.{0,45}\b(?:gaadi|gadi|vehicle|car|cab|taxi|innova|ertiga|dzire|sedan|suv)\b/i.test(message) ||
+    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|अभी|तुरंत|जल्दी|फौरन)|(?:अभी|तुरंत|जल्दी|फौरन).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,20}(?:चाहिए|चाहिये)?/i.test(message);
+  return urgency && vehicleNeed && !isWhatsAppAvailableVehicleMessage(message);
+}
+
+function isWhatsAppDutyRequestMessage(value) {
+  const message = normalizeWhatsAppMessageForDedup(value);
+  if (!message || isWhatsAppAvailableVehicleMessage(message)) return false;
+
+  const hasVehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i.test(message);
+  const requiredKeyword = /\b(?:required|reqd|req|requirement|need|needed)\b/i.test(message);
+  const vehicleWanted =
+    /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\s*(?:chahiye|chahie|chaahiye|chahiye|needed|required|ki\s+zarurat)\b/i.test(message) ||
+    /\b(?:chahiye|chahie|chaahiye|needed|required)\b.{0,35}\b(?:gaadi|gadi|vehicle|car|cab|taxi|innova|crysta|ertiga|dzire|sedan|suv)\b/i.test(message) ||
+    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
+  const dutyAvailable = /\b(?:duty|trip|booking)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
+  const structuredRoute =
+    (/\bpickup\s*[:=-]/i.test(message) && /\bdrop\s*[:=-]/i.test(message)) ||
+    /\b[\p{L}][\p{L}\p{M .'-]{1,45}\s+to\s+[\p{L}][\p{L}\p{M .'-]{1,65}\b/iu.test(message) ||
+    /\b[\p{L}][\p{L}\p{M .'-]{1,45}\s+से\s+[\p{L}][\p{L}\p{M .'-]{1,65}\b/iu.test(message);
+  const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
+  const urgentDuty = isUrgentWhatsAppDutyRequest(message);
+  const structuredDuty = structuredRoute &&
+    extractUniqueIndianMobiles(message).length === 1 &&
+    (/\b(?:date|time|reporting|one[\s-]*way|round[\s-]*trip|local)\b/i.test(message) ||
+      /\b\d{1,2}[\/.-]\d{1,2}[\/.-]20\d{2}\b|\b\d{1,2}[:.]\d{2}\s*(?:am|pm)\b/i.test(message));
+
+  return requiredDuty || vehicleWanted || dutyAvailable || urgentDuty || (hasVehicle && structuredDuty);
+}
 function cleanWhatsAppPosterName(value) {
   let name = String(value || "").trim();
   if (!name) return null;
@@ -1667,28 +1669,68 @@ app.get("/api/driver-verification", requireAuth, async (req, res, next) => {
 
 // Backend-side auto parsing keeps the currently installed Admin APK compatible.
 // Auto-publish only when Pickup, Drop, Date, Time, Mobile, Vehicle and Trip Type are all present and valid. Anything missing stays in Pending Review.
-function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "") {
+// Convert the current server time to India-local date/time without relying on the Render host timezone.
+function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  }).formatToParts(now);
+  const values = Object.fromEntries(parts.filter(p => p.type !== "literal").map(p => [p.type, p.value]));
+  const todayDate = values.year + "-" + values.month + "-" + values.day;
+  const future = new Date(Date.UTC(
+    Number(values.year), Number(values.month) - 1, Number(values.day),
+    Number(values.hour), Number(values.minute) + offsetMinutes
+  ));
+  return {
+    todayDate,
+    futureDate: future.toISOString().slice(0, 10),
+    futureTime: future.toISOString().slice(11, 16)
+  };
+}
+
+// Backend-side auto parsing keeps the currently installed Admin APK compatible.
+// Normal duties need Pickup, Drop, Date, Time and Contact. Only explicit urgent
+// vehicle requests may receive a server-generated Date/Time fallback.
+function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()) {
   const original = String(raw || "").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "");
   const flat = original.replace(/\s+/g, " ").trim();
   const messagePhones = extractUniqueIndianMobiles(original);
-  const parsed = { pickupCity: "", dropCity: "", vehicleType: "", tripType: "", dutyDate: "", dutyTime: "", payoutRupees: "", contactPhone: messagePhones.length === 1 ? messagePhones[0] : (messagePhones.length > 1 ? "" : extractIndianMobile(senderPhone) || "") };
+  const parsed = {
+    pickupCity: "", dropCity: "", vehicleType: "", tripType: "one_way",
+    dutyDate: "", dutyTime: "", payoutRupees: "",
+    contactPhone: messagePhones.length === 1 ? messagePhones[0] :
+      (messagePhones.length > 1 ? "" : extractIndianMobile(senderPhone) || "")
+  };
 
-  const lines = original.split(/\r?\n/).map(x => x.replace(/[📍🛣️🚘🚕🚖🚗🛄⏰📅💰☎️📞➡️🙏✨⭐🔥]/gu, " ").replace(/\*/g, "").trim()).filter(Boolean);
+  const lines = original.split(/\r?\n/)
+    .map(x => x.replace(/[📍🛣️🚘🚕🚖🚗🛄⏰📅💰☎️📞➡️🙏✨⭐🔥]/gu, " ").replace(/\*/g, "").trim())
+    .filter(Boolean);
+
   const pickupLine = lines.find(x => /^(?:pickup(?:[\s_-]*city)?|from)\s*[:=_-]+/i.test(x));
   const dropLine = lines.find(x => /^(?:drop(?:[\s_-]*city)?|to|destination)\s*[:=_-]+/i.test(x));
   if (pickupLine && dropLine) {
     parsed.pickupCity = pickupLine.replace(/^(?:pickup(?:[\s_-]*city)?|from)\s*[:=_-]+\s*/i, "").trim();
     parsed.dropCity = dropLine.replace(/^(?:drop(?:[\s_-]*city)?|to|destination)\s*[:=_-]+\s*/i, "").trim();
   }
-  if (!parsed.pickupCity) {
-    for (let line of lines) {
-      line = line.replace(/^(?:route|from)\s*[-:]\s*/i, "")
-        .replace(/^(?:(?:available|booking|required|requirement|need|needed|duty\s+required|vehicle\s+required|car\s+required|one[\s-]*way\s+booking)\s+)+/i, "")
-        .replace(/^(?:गाड़ी|गाड़ी|गाडी|कार|वाहन|gaadi|gadi|vehicle|car|cab|taxi)\s*(?:चाहिए|चाहिये|chahiye|chahie|की\s+जरूरत|ki\s+zarurat|required|needed)\s*/i, "")
-        .replace(/^(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|swift|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|xcent|aura|eeco|carens|clavis|xl6|bolero|sedan|sadan|sedaan|suv|hatchback|xylo|wagonr|alto|celerio|scorpio|fortuner|xuv(?:\s*700|\s*500)?|thar|small\s+car|mini\s*bus|bus)\s+/i, "")
+
+  if (!parsed.pickupCity || !parsed.dropCity) {
+    const vehiclePrefix = /^(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|swift|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|xcent|aura|eeco|carens|clavis|xl6|bolero|sedan|sadan|sedaan|suv|hatchback|xylo|wagonr|alto|celerio|scorpio|fortuner|xuv(?:\s*700|\s*500)?|thar|small\s+car|mini\s*bus|bus)\s+/i;
+    for (let rawLine of lines) {
+      let line = rawLine
+        .replace(/[.]{2,}\s*(?:to|से)\s*[.]{2,}/ig, " to ")
+        .replace(/[.]{2,}/g, " ")
+        .replace(/^(?:route|from)\s*[-:]\s*/i, "")
+        .replace(/^(?:(?:required|reqd|req|requirement|need|needed|urgent|urgently|immediate|asap|tatkal|turant|jaldi|duty\s+required|vehicle\s+required|car\s+required|one[\s-]*way\s+booking)\s+)+/i, "")
+        .replace(/^(?:gaadi|gadi|vehicle|car|cab|taxi|गाड़ी|गाड़ी|गाडी|कार|वाहन)\s*(?:chahiye|chahie|chaahiye|required|needed|चाहिए|चाहिये)\s*/i, "")
+        .replace(vehiclePrefix, "")
         .trim();
-      const m = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➜)\s+(.{2,80}?)(?=\s+(?:round\s*trip|return|one\s*way|one\s*side|local|vehicle|car|time|date|payment|fare|drop|pickup|booking|book|contact|call)\b|[,;.]|$)/i);
-      if (m) { parsed.pickupCity = m[1].trim(); parsed.dropCity = m[2].trim().replace(/[\s*]+$/g, ""); break; }
+      const m = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|[,;]|$)/i);
+      if (m) {
+        parsed.pickupCity = m[1].replace(/^[\s.:-]+|[\s.:-]+$/g, "").trim();
+        parsed.dropCity = m[2].replace(/^[\s.:-]+|[\s.:-]+$/g, "").trim();
+        break;
+      }
     }
   }
 
@@ -1700,11 +1742,11 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "") {
     [/\burbania\b/i, "Urbania"], [/\btavera\b/i, "Tavera"], [/\betios\b/i, "Etios"],
     [/\bxcent\b/i, "Xcent"], [/\baura\b/i, "Aura"], [/\beeco\b/i, "Eeco"],
     [/\b(?:carens|clavis)\b/i, "Carens"], [/\bxl6\b/i, "XL6"], [/\bbolero\b/i, "Bolero"],
-    [/\bswift\b/i, "Swift"], [/\b(?:sedan|sadan|sedaan)\b/i, "Sedan"], [/\bsuv\b/i, "SUV"], [/\bhatchback\b/i, "Hatchback"],
-    [/\b(?:xylo)\b/i, "Xylo"], [/\b(?:wagonr|wagon\s*r)\b/i, "WagonR"], [/\balto\b/i, "Alto"],
-    [/\bcelerio\b/i, "Celerio"], [/\bscorpio\b/i, "Scorpio"], [/\bfortuner\b/i, "Fortuner"],
-    [/\bxuv(?:\s*700|\s*500)?\b/i, "XUV"], [/\bthar\b/i, "Thar"], [/\bsmall\s+car\b/i, "Small Car"],
-    [/\bmini\s*bus\b/i, "Mini Bus"], [/\bbus\b/i, "Bus"]
+    [/\bswift\b/i, "Swift"], [/\b(?:sedan|sadan|sedaan)\b/i, "Sedan"], [/\bsuv\b/i, "SUV"],
+    [/\bhatchback\b/i, "Hatchback"], [/\bxylo\b/i, "Xylo"], [/\b(?:wagonr|wagon\s*r)\b/i, "WagonR"],
+    [/\balto\b/i, "Alto"], [/\bcelerio\b/i, "Celerio"], [/\bscorpio\b/i, "Scorpio"],
+    [/\bfortuner\b/i, "Fortuner"], [/\bxuv(?:\s*700|\s*500)?\b/i, "XUV"], [/\bthar\b/i, "Thar"],
+    [/\bsmall\s+car\b/i, "Small Car"], [/\bmini\s*bus\b/i, "Mini Bus"], [/\bbus\b/i, "Bus"]
   ];
   const matchedVehicles = [];
   for (const [rx, value] of vehicles) {
@@ -1713,7 +1755,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "") {
     matchedVehicles.push(value);
   }
   const uniqueVehicles = [...new Set(matchedVehicles)];
-  if (uniqueVehicles.length === 1) parsed.vehicleType = uniqueVehicles[0];
+  parsed.vehicleType = uniqueVehicles.length === 1 ? uniqueVehicles[0] : "Not Specified";
 
   const tripOptions = [
     [/\b(?:round[\s-]*trip|return\s*trip|return\s*booking|aana\s*jana)\b|आना.?जाना|राउंड ट्रिप/i, "round_trip"],
@@ -1721,7 +1763,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "") {
     [/\b(?:one[\s-]*way|one[\s-]*side|single\s*side|drop\s*only|drop)\b|वन वे|वन साइड|वन साईड|ड्रॉप/i, "one_way"]
   ].filter(([rx]) => rx.test(flat));
   if (tripOptions.length === 1) parsed.tripType = tripOptions[0][1];
-  else if (tripOptions.length === 0) parsed.tripType = "one_way";
+  else if (tripOptions.length > 1) parsed.tripType = "";
 
   let dm = flat.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2}|\d{2})\b/);
   if (dm) parsed.dutyDate = (dm[3].length === 2 ? "20" + dm[3] : dm[3]) + "-" + dm[2].padStart(2, "0") + "-" + dm[1].padStart(2, "0");
@@ -1730,42 +1772,67 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "") {
     if (dm) parsed.dutyDate = dm[0];
   }
   if (!parsed.dutyDate && /\b(tomorrow|kal)\b|कल|आने वाले कल/i.test(flat)) {
-    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).split("-");
-    parsed.dutyDate = new Date(Date.UTC(+parts[0], +parts[1] - 1, +parts[2] + 1)).toISOString().slice(0, 10);
+    const base = getIndiaDutyTimeDefaults(now, 0);
+    const [year, month, day] = base.todayDate.split("-").map(Number);
+    parsed.dutyDate = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
   } else if (!parsed.dutyDate && /\b(today|aaj)\b|आज/i.test(flat)) {
-    parsed.dutyDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    parsed.dutyDate = getIndiaDutyTimeDefaults(now, 0).todayDate;
   }
 
-  // Do not require whitespace before AM/PM: 6:30am and 9:00PM are common.
   let tm = flat.match(/\b(1[0-2]|0?[1-9])[:.]([0-5]\d)\s*(am|pm)\b/i);
   if (tm) {
-    let h = +tm[1]; if (tm[3].toLowerCase() === "pm" && h < 12) h += 12; if (tm[3].toLowerCase() === "am" && h === 12) h = 0;
+    let h = +tm[1];
+    if (tm[3].toLowerCase() === "pm" && h < 12) h += 12;
+    if (tm[3].toLowerCase() === "am" && h === 12) h = 0;
     parsed.dutyTime = String(h).padStart(2, "0") + ":" + tm[2];
   } else {
     tm = flat.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
     if (tm) parsed.dutyTime = String(+tm[1]).padStart(2, "0") + ":" + tm[2];
     else {
       tm = flat.match(/\b(1[0-2]|0?[1-9])\s*(am|pm)\b/i);
-      if (tm) { let h = +tm[1]; if (tm[2].toLowerCase() === "pm" && h < 12) h += 12; if (tm[2].toLowerCase() === "am" && h === 12) h = 0; parsed.dutyTime = String(h).padStart(2, "0") + ":00"; }
-      else {
+      if (tm) {
+        let h = +tm[1];
+        if (tm[2].toLowerCase() === "pm" && h < 12) h += 12;
+        if (tm[2].toLowerCase() === "am" && h === 12) h = 0;
+        parsed.dutyTime = String(h).padStart(2, "0") + ":00";
+      } else {
         tm = flat.match(/\b(1[0-2]|0?[1-9])\s*(?:बजे|baje)\b/i);
-        if (tm) { let h = +tm[1]; if (/(शाम|रात|evening|night)/i.test(flat) && h < 12) h += 12; if (/(सुबह|morning)/i.test(flat) && h === 12) h = 0; parsed.dutyTime = String(h).padStart(2, "0") + ":00"; }
+        if (tm) {
+          let h = +tm[1];
+          if (/(शाम|रात|evening|night|pm)/i.test(flat) && h < 12) h += 12;
+          if (/(सुबह|morning|am)/i.test(flat) && h === 12) h = 0;
+          parsed.dutyTime = String(h).padStart(2, "0") + ":00";
+        }
       }
     }
   }
+
   const fare = flat.match(/(?:driver\s*payment|payment|payout|fare|amount|भाड़ा|किराया|पेमेंट)\s*[:=₹-]?\s*₹?\s*([\d,]+)/i);
   if (fare) parsed.payoutRupees = fare[1].replace(/,/g, "");
-  const parsedDate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
-  const validDate = !!parsed.dutyDate && (/^20\d{2}-\d{2}-\d{2}$/.test(parsed.dutyDate) &&
-    parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === parsed.dutyDate);
-  const validTime = !!parsed.dutyTime && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(parsed.dutyTime);
-  // Date and time are both required. Missing either keeps the WhatsApp entry in Pending Review.
+
   parsed.isDutyRequest = isWhatsAppDutyRequestMessage(original);
-  parsed.complete = !!(parsed.isDutyRequest && parsed.pickupCity && parsed.dropCity && parsed.vehicleType && parsed.tripType &&
-    parsed.contactPhone && validDate && validTime);
+  parsed.isUrgentRequest = parsed.isDutyRequest && isUrgentWhatsAppDutyRequest(original);
+  if (parsed.isUrgentRequest && (!parsed.dutyDate || !parsed.dutyTime)) {
+    const defaults = getIndiaDutyTimeDefaults(now, 30);
+    if (!parsed.dutyDate) parsed.dutyDate = defaults.futureDate;
+    if (!parsed.dutyTime) parsed.dutyTime = defaults.futureTime;
+  }
+
+  const parsedDate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
+  const validDate = !!parsed.dutyDate && /^20\d{2}-\d{2}-\d{2}$/.test(parsed.dutyDate) &&
+    parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === parsed.dutyDate;
+  const validTime = !!parsed.dutyTime && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(parsed.dutyTime);
+  const validContact = /^[6-9]\d{9}$/.test(String(parsed.contactPhone || ""));
+  parsed.complete = Boolean(
+    parsed.isDutyRequest &&
+    parsed.pickupCity &&
+    parsed.dropCity &&
+    parsed.pickupCity.toLocaleLowerCase("en-IN") !== parsed.dropCity.toLocaleLowerCase("en-IN") &&
+    parsed.tripType &&
+    validDate && validTime && validContact
+  );
   return parsed;
 }
-
 async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
   if (!isWhatsAppDutyImportEnabled()) return { published: false, reason: "whatsapp_import_paused" };
   if (!parsed?.complete) return { published: false, reason: "incomplete" };
@@ -1948,12 +2015,12 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
     const b = req.body || {};
     const pickup = String(b.pickupCity || b.pickup || "").trim().slice(0,120);
     const drop = String(b.dropCity || b.drop || "").trim().slice(0,120);
-    const vehicle = String(b.vehicleType || b.vehicle || "").trim().slice(0,80);
-    const trip = String(b.tripType || "").trim();
+    const vehicle = String(b.vehicleType || b.vehicle || "").trim().slice(0,80) || "Not Specified";
+    const trip = String(b.tripType || "").trim() || "one_way";
     const dutyTime = String(b.dutyTime || "").trim();
     const dutyDate = String(b.dutyDate || "").trim();
-    if (!pickup || !drop || !vehicle || !["one_way","round_trip","local_booking"].includes(trip))
-      return res.status(400).json({error:"Pickup, drop, vehicle and an explicitly selected trip type are required"});
+    if (!pickup || !drop || !["one_way","round_trip","local_booking"].includes(trip))
+      return res.status(400).json({error:"Pickup, drop और trip type जरूरी हैं"});
     if (!dutyTime) return res.status(422).json({error:"ड्यूटी का समय नहीं मिला। समय भरकर ही Publish करें; entry Pending Review में रहेगी।"});
     if (!dutyDate) return res.status(422).json({error:"ड्यूटी की तारीख नहीं मिली। तारीख भरकर ही Publish करें; entry Pending Review में रहेगी।"});
     if (!/^20\d{2}-\d{2}-\d{2}$/.test(dutyDate))
