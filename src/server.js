@@ -78,6 +78,38 @@ async function ensureWhatsAppDutySchema() {
   }
   return whatsappDutySchemaPromise;
 }
+// Legacy referral codes remain valid after switching the displayed code to the user's mobile number.
+let referralCodeAliasSchemaPromise = null;
+async function ensureReferralCodeAliasSchema() {
+  if (!referralCodeAliasSchemaPromise) {
+    referralCodeAliasSchemaPromise = (async () => {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SELECT pg_advisory_xact_lock($1)", [741029318]);
+        await client.query(`
+          CREATE TABLE IF NOT EXISTS referral_code_aliases (
+            code TEXT PRIMARY KEY,
+            user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+          )
+        `);
+        await client.query("CREATE INDEX IF NOT EXISTS referral_code_aliases_user_id_idx ON referral_code_aliases(user_id)");
+        await client.query("COMMIT");
+      } catch (error) {
+        try { await client.query("ROLLBACK"); } catch (_) {}
+        throw error;
+      } finally {
+        client.release();
+      }
+    })().catch((error) => {
+      referralCodeAliasSchemaPromise = null;
+      throw error;
+    });
+  }
+  return referralCodeAliasSchemaPromise;
+}
+
 // Firebase Admin credentials must be stored as a Render secret, never committed to GitHub.
 // FIREBASE_SERVICE_ACCOUNT_JSON accepts the complete service-account JSON string.
 // FIREBASE_SERVICE_ACCOUNT_BASE64 is an optional fallback for multiline-secret formatting.
@@ -1185,6 +1217,7 @@ app.post(
       if (deviceId.length < 8 || deviceId.length > 200)
         return res.status(400).json({ error: "डिवाइस ID सही नहीं है" });
       requireConfig();
+      await ensureReferralCodeAliasSchema();
       const passwordHash = await bcrypt.hash(password, 12);
       const client = await pool.connect();
       try {
@@ -1202,7 +1235,7 @@ app.post(
         let referrerId = null;
         if (referralCode) {
           const referrer = await client.query(
-            "SELECT id FROM users WHERE referral_code=$1",
+            "SELECT id FROM users WHERE referral_code=$1 UNION ALL SELECT user_id AS id FROM referral_code_aliases WHERE code=$1 LIMIT 1",
             [referralCode]
           );
           if (!referrer.rowCount) {
@@ -1213,8 +1246,9 @@ app.post(
           }
           referrerId = referrer.rows[0].id;
         }
-        const ownReferralCode =
-          "GTP" + crypto.randomBytes(5).toString("hex").toUpperCase();
+        // Phone numbers are normalized to a unique 10-digit Indian mobile number above.
+        // The referral_code unique index guarantees one code per account.
+        const ownReferralCode = phone;
         const created = await client.query(
           `INSERT INTO users(phone,name,role_mode,password_hash,referral_code,referred_by_user_id)
            VALUES($1,$2,$3,$4,$5,$6)
