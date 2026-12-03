@@ -116,7 +116,7 @@ assert.equal(premiumCabDutyParsed.complete, false,
 console.log("PENDING REVIEW — structured PREMIUM CAB DUTY recognized; missing source date remains required");
 
 const sikarJaisalmerMessage =
-  "Sikar to Jaisalmer\\nOne way\\nInnova Crysta\\nTime 5.00am kl mrng me\\nCall 9001520070";
+  "Sikar to Jaisalmer\nOne way\nInnova Crysta\nTime 5.00am kl mrng me\nCall 9001520070";
 assert.equal(production.isWhatsAppDutyRequestMessage(sikarJaisalmerMessage), true,
   "A clear route + one-way + vehicle + time + one contact must be recognized without REQUIRED wording");
 const sikarJaisalmerParsed = production.parseWhatsAppDutyForAutoPublish(sikarJaisalmerMessage);
