@@ -63,6 +63,11 @@ const availabilityCases = [
     message: "Need Small Car Mohali Airport To Mandi gobindgarh 10 PM 7973407913",
   },
   {
+    label: "Real Jd_tours REQUIRED Innova Crysta request must not be ignored",
+    expected: false,
+    message: "REQUIRED\\nJAIPUR...TO....KOTA..DROP\\nINNOVA......CRYSTA\\nTIME...SUBAH...10..BAJE\\nKOI GADI HOTO CALL ME\\n9929233805",
+  },
+  {
     label: "Booking Booking route request remains eligible",
     expected: false,
     message: "Booking Booking Bhilai to Raipur round trip Dzire Tatkal Contact 9244137353",
@@ -98,6 +103,16 @@ const hindiRequest =
 assert.equal(production.parseWhatsAppDutyForAutoPublish(hindiRequest).complete, true,
   "Hindi gadi chahiye message with all details must auto-publish");
 console.log("AUTO-PUBLISH — Hindi गाड़ी चाहिए message with all six details");
+
+const jdToursRequest =
+  "REQUIRED\\nJAIPUR...TO....KOTA..DROP\\nINNOVA......CRYSTA\\nTIME...SUBAH...10..BAJE\\nKOI GADI HOTO CALL ME\\n9929233805";
+assert.equal(production.isWhatsAppDutyRequestMessage(jdToursRequest), true,
+  "REQUIRED header and Innova Crysta must be classified as a genuine duty request");
+const jdToursParsed = production.parseWhatsAppDutyForAutoPublish(jdToursRequest);
+assert.equal(jdToursParsed.complete, false,
+  "The Jd_tours example has no date and must remain Pending Review");
+console.log("PENDING REVIEW — Jd_tours REQUIRED Innova Crysta message without date");
+
 
 const abbreviatedSadanRequest =
   "Req req req sadan Agra to Delhi drop time morning 7 am mobile no 9414212892";
