@@ -991,52 +991,42 @@ function extractIndianMobile(value) {
 
 
 // One stable WhatsApp identity shared by inbox publishing and direct duty imports.
-// Group and notification sender are deliberately excluded: forwarding the same
-// duty to multiple groups must not create multiple public duty posts.
-function normalizeWhatsAppMessageForDedup(value) {
-  return String(value || "")
-    .normalize("NFKC")
-    .replace(/[\u200B-\u200D\uFEFF]/g, "")
-    .toLocaleLowerCase("en-IN")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-function createWhatsAppSourceMessageHash(message, contactPhone) {
-  const normalizedMessage = normalizeWhatsAppMessageForDedup(message);
-  const normalizedPhone = String(contactPhone || "").replace(/\D/g, "").slice(-10);
-  return crypto.createHash("sha256")
-    .update("gudiya-whatsapp-duty|" + normalizedMessage + "|" + normalizedPhone)
-    .digest("hex");
-}
-
-// Stable duty identity ignores cosmetic WhatsApp edits (emoji, spacing, sender labels,
-// forwarded-message footers and fare changes). Require a complete pickup schedule so
-// unrelated unscheduled requests from the same contact are not accidentally merged.
+// Ignore group names, forwarding footers, emoji, punctuation and formatting so the
+// same duty copied to several groups still has one identity.
 function createWhatsAppDutyIdentityKey(duty, contactPhone) {
   const normalizePart = (value) => String(value || "")
     .normalize("NFKC")
-    .replace(/[\\u200B-\\u200D\\uFEFF]/g, "")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
     .toLocaleLowerCase("en-IN")
-    .replace(/[^\\p{L}\\p{M}\\p{N}]+/gu, " ")
-    .replace(/\\s+/g, " ")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+    .replace(/\s+/g, " ")
     .trim();
-  const phone = String(contactPhone || "").replace(/\\D/g, "").slice(-10);
+  const phone = String(contactPhone || "").replace(/\D/g, "").slice(-10);
   const pickup = normalizePart(duty?.pickupCity || duty?.pickup || "");
   const drop = normalizePart(duty?.dropCity || duty?.drop || "");
   const vehicle = normalizePart(duty?.vehicleType || duty?.vehicle || "");
   const trip = normalizePart(duty?.tripType || duty?.trip || "");
   const date = String(duty?.dutyDate || duty?.date || "").trim();
   const rawTime = String(duty?.dutyTime || duty?.time || "").trim();
-  const timeMatch = rawTime.match(/^([01]\\d|2[0-3]):([0-5]\\d)(?::([0-5]\\d))?$/);
+  const timeMatch = rawTime.match(/^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/);
   const time = timeMatch ? timeMatch[1] + ":" + timeMatch[2] + ":" + (timeMatch[3] || "00") : "";
   const dateCheck = date ? new Date(date + "T00:00:00.000Z") : null;
-  const validDate = /^20\\d{2}-\\d{2}-\\d{2}$/.test(date) &&
-    dateCheck && !Number.isNaN(dateCheck.getTime()) &&
-    dateCheck.toISOString().slice(0, 10) === date;
-  if (!/^[6-9]\\d{9}$/.test(phone) || !pickup || !drop || !vehicle ||
+  const validDate = !date || (
+    /^20\d{2}-\d{2}-\d{2}$/.test(date) &&
+    dateCheck &&
+    !Number.isNaN(dateCheck.getTime()) &&
+    dateCheck.toISOString().slice(0, 10) === date
+  );
+  const validTime = !rawTime || !!timeMatch;
+  if (!/^[6-9]\d{9}$/.test(phone) || !pickup || !drop || !vehicle ||
       !["one way", "round trip", "local booking"].includes(trip) ||
-      !validDate || !time) return null;
-  return JSON.stringify(["gudiya-whatsapp-duty-v1", phone, pickup, drop, vehicle, trip, date, time]);
+      !validDate || !validTime) return null;
+  // Empty date/time are intentional: unscheduled duties also need deduplication.
+  // Their existing one-hour auto-book + 48-hour cleanup rules bound the lifetime
+  // of this identity, so a later fresh duty can be posted after normal cleanup.
+  return JSON.stringify([
+    "gudiya-whatsapp-duty-v1", phone, pickup, drop, vehicle, trip, date, time
+  ]);
 }
 
 // Availability advertisements are not duty requests. Keep these out of both
@@ -3965,6 +3955,42 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
       await client.query("ALTER TABLE duties ADD COLUMN IF NOT EXISTS auto_booked_at TIMESTAMPTZ");
       await client.query("ALTER TABLE duties ADD COLUMN IF NOT EXISTS source_identity_key TEXT");
       await client.query("CREATE UNIQUE INDEX IF NOT EXISTS duties_source_identity_key_unique ON duties(source_identity_key) WHERE source_identity_key IS NOT NULL");
+
+      // Repair older WhatsApp rows that were imported while the identity-key
+      // normalizer was malformed. The unique index protects every new insert.
+      const whatsappRowsMissingIdentity = await client.query(
+        "SELECT id,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,source_poster_phone " +
+        "FROM duties WHERE lower(COALESCE(source_type,''))='whatsapp' AND source_identity_key IS NULL ORDER BY created_at,id"
+      );
+      let whatsappIdentityBackfilled = 0;
+      for (const row of whatsappRowsMissingIdentity.rows) {
+        const identityKey = createWhatsAppDutyIdentityKey({
+          pickupCity: row.pickup_city,
+          dropCity: row.drop_city,
+          vehicleType: row.vehicle_type,
+          tripType: row.trip_type,
+          dutyDate: row.duty_date == null ? "" : String(row.duty_date).slice(0, 10),
+          dutyTime: row.duty_time == null ? "" : String(row.duty_time),
+        }, row.source_poster_phone);
+        if (!identityKey) continue;
+        const collision = await client.query(
+          "SELECT id FROM duties WHERE source_identity_key=$1 AND id<>$2 LIMIT 1",
+          [identityKey, row.id]
+        );
+        if (collision.rowCount) {
+          console.warn("WhatsApp identity backfill found a duplicate candidate; preserving both rows for review:", row.id, collision.rows[0].id);
+          continue;
+        }
+        const updated = await client.query(
+          "UPDATE duties SET source_identity_key=$1 WHERE id=$2 AND source_identity_key IS NULL",
+          [identityKey, row.id]
+        );
+        whatsappIdentityBackfilled += updated.rowCount;
+      }
+      if (whatsappIdentityBackfilled) {
+        console.log("Backfilled WhatsApp duplicate-protection keys:", whatsappIdentityBackfilled);
+      }
+
       await client.query("ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_status_check");
       await client.query("ALTER TABLE duties ADD CONSTRAINT duties_status_check CHECK (status IN ('open','accepted','booked','expired','completed','cancelled'))");
       await client.query("CREATE INDEX IF NOT EXISTS duties_auto_booked_cleanup_idx ON duties(auto_booked_at, id) WHERE auto_booked_at IS NOT NULL");
