@@ -1009,6 +1009,36 @@ function createWhatsAppSourceMessageHash(message, contactPhone) {
     .digest("hex");
 }
 
+// Stable duty identity ignores cosmetic WhatsApp edits (emoji, spacing, sender labels,
+// forwarded-message footers and fare changes). Require a complete pickup schedule so
+// unrelated unscheduled requests from the same contact are not accidentally merged.
+function createWhatsAppDutyIdentityKey(duty, contactPhone) {
+  const normalizePart = (value) => String(value || "")
+    .normalize("NFKC")
+    .replace(/[\\u200B-\\u200D\\uFEFF]/g, "")
+    .toLocaleLowerCase("en-IN")
+    .replace(/[^\\p{L}\\p{M}\\p{N}]+/gu, " ")
+    .replace(/\\s+/g, " ")
+    .trim();
+  const phone = String(contactPhone || "").replace(/\\D/g, "").slice(-10);
+  const pickup = normalizePart(duty?.pickupCity || duty?.pickup || "");
+  const drop = normalizePart(duty?.dropCity || duty?.drop || "");
+  const vehicle = normalizePart(duty?.vehicleType || duty?.vehicle || "");
+  const trip = normalizePart(duty?.tripType || duty?.trip || "");
+  const date = String(duty?.dutyDate || duty?.date || "").trim();
+  const rawTime = String(duty?.dutyTime || duty?.time || "").trim();
+  const timeMatch = rawTime.match(/^([01]\\d|2[0-3]):([0-5]\\d)(?::([0-5]\\d))?$/);
+  const time = timeMatch ? timeMatch[1] + ":" + timeMatch[2] + ":" + (timeMatch[3] || "00") : "";
+  const dateCheck = date ? new Date(date + "T00:00:00.000Z") : null;
+  const validDate = /^20\\d{2}-\\d{2}-\\d{2}$/.test(date) &&
+    dateCheck && !Number.isNaN(dateCheck.getTime()) &&
+    dateCheck.toISOString().slice(0, 10) === date;
+  if (!/^[6-9]\\d{9}$/.test(phone) || !pickup || !drop || !vehicle ||
+      !["one way", "round trip", "local booking"].includes(trip) ||
+      !validDate || !time) return null;
+  return JSON.stringify(["gudiya-whatsapp-duty-v1", phone, pickup, drop, vehicle, trip, date, time]);
+}
+
 // Availability advertisements are not duty requests. Keep these out of both
 // auto-import and the Admin publish endpoint, even when they contain a route.
 function isWhatsAppAvailableVehicleMessage(value) {
@@ -1636,13 +1666,14 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
     const vendor = await client.query("SELECT id FROM users WHERE right(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'),10)=$1 AND role_mode IN ('vendor','both') LIMIT 2", [vendorPhone]);
     if (vendor.rowCount !== 1) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "vendor_account_mismatch" }; }
     const sourceHash = createWhatsAppSourceMessageHash(source.message_text, parsed.contactPhone);
+    const sourceIdentityKey = createWhatsAppDutyIdentityKey(parsed, parsed.contactPhone);
     const duty = await client.query(
-      'INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash) ' +
-      "VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी','whatsapp',NULL,$10,$11,$12) " +
-      'ON CONFLICT (source_message_hash) WHERE source_message_hash IS NOT NULL DO NOTHING RETURNING id',
+      'INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash,source_identity_key) ' +
+      "VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी','whatsapp',NULL,$10,$11,$12,$13) " +
+      "ON CONFLICT DO NOTHING RETURNING id",
       [vendor.rows[0].id, parsed.pickupCity, parsed.dropCity, parsed.vehicleType, parsed.tripType, parsed.dutyDate || null, parsed.dutyTime ? parsed.dutyTime + ":00" : null,
        parsed.payoutRupees === "" ? null : Math.round(Number(parsed.payoutRupees) * 100), String(source.message_text).slice(0, 1000),
-       getWhatsAppPosterName(source.sender_name, source.group_name), parsed.contactPhone, sourceHash]
+       getWhatsAppPosterName(source.sender_name, source.group_name), parsed.contactPhone, sourceHash, sourceIdentityKey]
     );
     if (duty.rowCount) {
       dutyId = duty.rows[0].id; inserted = true;
@@ -1650,7 +1681,10 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
       await client.query("INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES('whatsapp_duty_published','duty',$1,$2)",
         [String(dutyId), JSON.stringify({ inboxId, admin: adminName || "admin", autoPublished: true })]);
     } else {
-      const existing = await client.query("SELECT id FROM duties WHERE source_message_hash=$1 LIMIT 1", [sourceHash]);
+      const existing = await client.query(
+        "SELECT id FROM duties WHERE ($1::text IS NOT NULL AND source_identity_key=$1) OR source_message_hash=$2 ORDER BY CASE WHEN source_identity_key=$1 THEN 0 ELSE 1 END LIMIT 1",
+        [sourceIdentityKey, sourceHash]
+      );
       if (!existing.rowCount) throw new Error("WhatsApp duplicate detected but existing duty was not found");
       dutyId = existing.rows[0].id;
       await client.query("UPDATE admin_whatsapp_duties SET status='published',duty_id=$2,reviewed_at=now() WHERE id=$1", [inboxId, dutyId]);
@@ -1789,12 +1823,18 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
       return res.status(409).json({error:"WHATSAPP_VENDOR_PHONE does not match exactly one Vendor/Both account"});
     }
     const sourceMessageHash = createWhatsAppSourceMessageHash(inbox.rows[0].message_text, contactPhone);
-    const duty = await client.query(`INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash)
-      VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी','whatsapp',NULL,$10,$11,$12)
-      ON CONFLICT (source_message_hash) WHERE source_message_hash IS NOT NULL DO NOTHING RETURNING id`,
-      [vendor.rows[0].id,pickup,drop,vehicle,trip,dutyDate || null,dutyTime || null,payout,String(inbox.rows[0].message_text).slice(0,1000),getWhatsAppPosterName(inbox.rows[0].sender_name,inbox.rows[0].group_name),contactPhone,sourceMessageHash]);
+    const sourceIdentityKey = createWhatsAppDutyIdentityKey(
+      { pickupCity: pickup, dropCity: drop, vehicleType: vehicle, tripType: trip, dutyDate, dutyTime }, contactPhone
+    );
+    const duty = await client.query(`INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash,source_identity_key)
+      VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी','whatsapp',NULL,$10,$11,$12,$13)
+      ON CONFLICT DO NOTHING RETURNING id`,
+      [vendor.rows[0].id,pickup,drop,vehicle,trip,dutyDate || null,dutyTime || null,payout,String(inbox.rows[0].message_text).slice(0,1000),getWhatsAppPosterName(inbox.rows[0].sender_name,inbox.rows[0].group_name),contactPhone,sourceMessageHash,sourceIdentityKey]);
     if (!duty.rowCount) {
-      const existingDuty = await client.query("SELECT id FROM duties WHERE source_message_hash=$1 LIMIT 1",[sourceMessageHash]);
+      const existingDuty = await client.query(
+        "SELECT id FROM duties WHERE ($1::text IS NOT NULL AND source_identity_key=$1) OR source_message_hash=$2 ORDER BY CASE WHEN source_identity_key=$1 THEN 0 ELSE 1 END LIMIT 1",
+        [sourceIdentityKey, sourceMessageHash]
+      );
       if (!existingDuty.rowCount) throw new Error("WhatsApp duplicate was detected but its existing duty could not be located");
       const existingDutyId = existingDuty.rows[0].id;
       await client.query("UPDATE admin_whatsapp_duties SET status='published',duty_id=$2,reviewed_at=now() WHERE id=$1",[id,existingDutyId]);
@@ -1873,11 +1913,20 @@ app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
     let dutyTime = null;
     if(timeMatch){let h=Number(timeMatch[1]),m=Number(timeMatch[2]);const ap=(timeMatch[3]||"").toUpperCase();if(m<60&&h<=12){if(ap==="PM"&&h<12)h+=12;if(ap==="AM"&&h===12)h=0;dutyTime=`${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:00`;}}
     const hash = createWhatsAppSourceMessageHash(message, contactPhone);
-    const inserted = await pool.query(`INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash)
-      VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी','whatsapp',NULL,$10,$11,$12)
-      ON CONFLICT (source_message_hash) WHERE source_message_hash IS NOT NULL DO NOTHING RETURNING id,created_at,status`,
-      [req.auth.user_id,pickup,drop,vehicle,tripType,dutyDate,dutyTime,payout,message,getWhatsAppPosterName(senderName,groupName),contactPhone,hash]);
-    if (!inserted.rowCount) return res.json({ ok:true, duplicate:true, imported:false });
+    const sourceIdentityKey = createWhatsAppDutyIdentityKey(
+      { pickupCity: pickup, dropCity: drop, vehicleType: vehicle, tripType, dutyDate, dutyTime }, contactPhone
+    );
+    const inserted = await pool.query(`INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash,source_identity_key)
+      VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी','whatsapp',NULL,$10,$11,$12,$13)
+      ON CONFLICT DO NOTHING RETURNING id,created_at,status`,
+      [req.auth.user_id,pickup,drop,vehicle,tripType,dutyDate,dutyTime,payout,message,getWhatsAppPosterName(senderName,groupName),contactPhone,hash,sourceIdentityKey]);
+    if (!inserted.rowCount) {
+      const existing = await pool.query(
+        "SELECT id FROM duties WHERE ($1::text IS NOT NULL AND source_identity_key=$1) OR source_message_hash=$2 ORDER BY CASE WHEN source_identity_key=$1 THEN 0 ELSE 1 END LIMIT 1",
+        [sourceIdentityKey, hash]
+      );
+      return res.json({ ok:true, duplicate:true, imported:false, dutyId:existing.rows[0]?.id || null });
+    }
     broadcastDutyUpdate();
     const recipients = await pool.query("SELECT id FROM users WHERE id<>$1 AND (role_mode='driver' OR role_mode='both')", [req.auth.user_id]);
     void sendPushToUserIds(recipients.rows.map(r=>r.id), "WhatsApp से नई ड्यूटी", `${pickup} से ${drop} के लिए नई ड्यूटी उपलब्ध है।`, { type:"new_duty", dutyId:inserted.rows[0].id });
@@ -3915,6 +3964,8 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
       await client.query("SELECT pg_advisory_xact_lock($1)", [741029316]); console.log("Loading database schema from:", schemaPath); const schemaSql = fs.readFileSync(schemaPath, "utf8"); await client.query(schemaSql); await client.query("ALTER TABLE subscriptions ALTER COLUMN amount_rupees DROP NOT NULL"); await client.query( "ALTER TABLE duties ADD COLUMN IF NOT EXISTS trip_type TEXT NOT NULL DEFAULT 'one_way'" );
       // Set only by the expiry scheduler; applies equally to WhatsApp-imported and manual duties.
       await client.query("ALTER TABLE duties ADD COLUMN IF NOT EXISTS auto_booked_at TIMESTAMPTZ");
+      await client.query("ALTER TABLE duties ADD COLUMN IF NOT EXISTS source_identity_key TEXT");
+      await client.query("CREATE UNIQUE INDEX IF NOT EXISTS duties_source_identity_key_unique ON duties(source_identity_key) WHERE source_identity_key IS NOT NULL");
       await client.query("ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_status_check");
       await client.query("ALTER TABLE duties ADD CONSTRAINT duties_status_check CHECK (status IN ('open','accepted','booked','expired','completed','cancelled'))");
       await client.query("CREATE INDEX IF NOT EXISTS duties_auto_booked_cleanup_idx ON duties(auto_booked_at, id) WHERE auto_booked_at IS NOT NULL");
