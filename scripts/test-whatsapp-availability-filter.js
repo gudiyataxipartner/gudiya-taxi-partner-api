@@ -10,12 +10,13 @@ function section(startText, endText, label) {
   return source.slice(start, end);
 }
 
-const helpers =
-  section("function extractIndianMobile(value) {", "\n\n// Shared canonical message hashing", "Indian mobile helpers") +
-  section("function normalizeWhatsAppMessageForDedup(value) {", "\nfunction createWhatsAppSourceMessageHash", "WhatsApp normalizer") +
-  section("function isWhatsAppAvailableVehicleMessage(value) {", "\nfunction cleanWhatsAppPosterName", "WhatsApp message classifiers") +
-  section("function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {", "\nfunction parseWhatsAppDutyForAutoPublish", "India-local urgent time defaults") +
-  section("function parseWhatsAppDutyForAutoPublish(raw, senderPhone = \"\", now = new Date()) {", "\nasync function autoPublishWhatsAppInboxDuty", "WhatsApp auto parser");
+const helpers = [
+  section("function extractIndianMobile(value) {", "\\n\\n// Shared canonical message hashing", "Indian mobile helpers"),
+  section("function normalizeWhatsAppMessageForDedup(value) {", "\\nfunction createWhatsAppSourceMessageHash", "WhatsApp normalizer"),
+  section("function isWhatsAppAvailableVehicleMessage(value) {", "\\nfunction cleanWhatsAppPosterName", "WhatsApp message classifiers"),
+  section("function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {", "\\nfunction parseWhatsAppDutyForAutoPublish", "India-local urgent time defaults"),
+  section("function parseWhatsAppDutyForAutoPublish(raw, senderPhone = \\"\\", now = new Date()) {", "\\nasync function autoPublishWhatsAppInboxDuty", "WhatsApp auto parser"),
+].join("\\n");
 
 const production = new Function(
   helpers +
