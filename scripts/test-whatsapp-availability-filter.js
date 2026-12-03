@@ -126,7 +126,7 @@ assert.equal(sikarJaisalmerParsed.complete, false,
 console.log("PENDING REVIEW — Sikar to Jaisalmer structured duty recognized; date remains mandatory");
 
 const sikarJaisalmerCompleteMessage =
-  "Sikar to Jaisalmer\\nOne way\\nInnova Crysta\\nDate 04/12/2026\\nTime 5.00am kl mrng me\\nCall 9001520070";
+  "Sikar to Jaisalmer\nOne way\nInnova Crysta\nDate 04/12/2026\nTime 5.00am kl mrng me\nCall 9001520070";
 const sikarJaisalmerCompleteParsed = production.parseWhatsAppDutyForAutoPublish(sikarJaisalmerCompleteMessage);
 assert.equal(sikarJaisalmerCompleteParsed.isDutyRequest, true,
   "The complete Sikar-Jaisalmer message must be recognized without a REQUIRED keyword");
