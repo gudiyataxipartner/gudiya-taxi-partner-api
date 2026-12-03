@@ -1059,8 +1059,8 @@ function createWhatsAppDutyIdentityKey(duty, contactPhone) {
 // auto-import and the Admin publish endpoint, even when they contain a route.
 function isWhatsAppAvailableVehicleMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
-  const vehicleWords = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i;
-  const vehicleNames = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b/i;
+  const vehicleWords = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i;
+  const vehicleNames = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b/i;
   const clearAvailabilityPhrase =
     /\b(?:available|availability|free|vacant|empty|ready)\b.{0,70}\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b/i.test(message) ||
     /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b.{0,70}\b(?:available|availability|free|vacant|empty|ready)\b/i.test(message) ||
@@ -1077,7 +1077,7 @@ function isWhatsAppAvailableVehicleMessage(value) {
   // such as route, drop, booking, passenger, or sawari do NOT turn an empty-car
   // advertisement into a duty request.
   const explicitVehicleRequest =
-    /\b(?:need|needed|required|requirement|looking\s+for|want(?:ed)?|request(?:ed)?|please\s+arrange)\b.{0,70}\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b/i.test(message) ||
+    /\b(?:req|reqd|required|requirement|need|needed|looking\s+for|want(?:ed)?|request(?:ed)?|please\s+arrange)\b.{0,70}\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|sadan|sedaan|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b/i.test(message) ||
     /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b.{0,35}\b(?:needed|required|chahiye|chahie|zarurat|jarurat)\b/i.test(message) ||
     /(?:चाहिए|चाहिये|जरूरत|आवश्यकता).{0,35}(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी|वाहन|इनोवा|अर्टिगा|डिजायर)|(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी|वाहन).{0,35}(?:चाहिए|चाहिये|जरूरत|आवश्यकता)/i.test(message);
   return vehicleWords.test(message) &&
@@ -1087,9 +1087,9 @@ function isWhatsAppAvailableVehicleMessage(value) {
 function isWhatsAppDutyRequestMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   if (isWhatsAppAvailableVehicleMessage(message)) return false;
-  const hasVehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i.test(message);
+  const hasVehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i.test(message);
   const explicitNeed =
-    /\b(?:required|requirement|need|needed|looking\s+for|want(?:ed)?|please\s+arrange)\b[\s\S]{0,80}\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b/i.test(message) ||
+    /\b(?:req|reqd|required|requirement|need|needed|looking\s+for|want(?:ed)?|please\s+arrange)\b[\s\S]{0,80}\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b/i.test(message) ||
     /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b[\s\S]{0,45}\b(?:required|needed|chahiye|chahie|zarurat|jarurat)\b/i.test(message) ||
     /(?:चाहिए|चाहिये|जरूरत|आवश्यकता).{0,45}(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी|वाहन|इनोवा|अर्टिगा|डिजायर)|(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी|वाहन|इनोवा|अर्टिगा|डिजायर).{0,45}(?:चाहिए|चाहिये|जरूरत|आवश्यकता)/i.test(message) ||
     /\b(?:duty|vehicle|car|cab|taxi)\s+(?:required|needed)\b/i.test(message) ||
