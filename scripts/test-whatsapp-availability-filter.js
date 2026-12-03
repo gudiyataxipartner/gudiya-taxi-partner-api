@@ -53,6 +53,26 @@ const availabilityCases = [
     message: "ONE-WAY CAB AVAILABLE INDORE TO BHOPAL Vehicle ERTIGA Free and available today at 6 PM. If any one-way booking is available contact 6262526152",
   },
   {
+    label: "Vehicle available phrase must be ignored",
+    expected: true,
+    message: "Vehicle Available Jaipur to Delhi Innova Crysta 9414212892",
+  },
+  {
+    label: "Gadi uplabdh hai must be ignored",
+    expected: true,
+    message: "Jaipur to Delhi Innova gadi uplabdh hai 9414212892",
+  },
+  {
+    label: "Gadi khali ja rahi hai must be ignored",
+    expected: true,
+    message: "Innova Crysta Jaipur se Delhi khali ja rahi hai 9414212892",
+  },
+  {
+    label: "Duty available is not vehicle availability",
+    expected: false,
+    message: "Duty available Jaipur to Delhi date 04/12/2026 time 7:30 AM contact 9414212892",
+  },
+  {
     label: "Required Innova Crysta is a genuine request",
     expected: false,
     message: "REQUIRED INNOVA CRYSTA RANTHAMBORE TO DELHI AIRPORT TIME 7:30 AM CONTACT NUMBER 9414212892",
@@ -141,6 +161,63 @@ assert.equal(sikarJaisalmerCompleteParsed.dutyTime, "05:00");
 assert.equal(sikarJaisalmerCompleteParsed.contactPhone, "9001520070");
 console.log("AUTO-PUBLISH ELIGIBLE — complete Sikar to Jaisalmer structured duty");
 
+
+const noVehicleTypeRequest =
+  "REQUIRED\nPickup: Jaipur\nDrop: Delhi\nDate: 04/12/2026\nTime: 7:30 AM\nContact: 9414212892";
+const noVehicleTypeParsed = production.parseWhatsAppDutyForAutoPublish(noVehicleTypeRequest);
+assert.equal(noVehicleTypeParsed.complete, true,
+  "The five user-required fields are sufficient even when the vehicle type is not written");
+assert.equal(noVehicleTypeParsed.vehicleType, "Not Specified");
+assert.equal(noVehicleTypeParsed.tripType, "one_way");
+console.log("AUTO-PUBLISH — five required fields are sufficient; missing vehicle/trip defaults safely");
+
+const gadiChahiyeRequest =
+  "Gadi chahie\nPickup: Jaipur\nDrop: Delhi\nDate: 04/12/2026\nTime: 8:00 AM\nContact: 9414212892";
+assert.equal(production.parseWhatsAppDutyForAutoPublish(gadiChahiyeRequest).complete, true,
+  "Gadi chahie wording must identify a complete duty");
+console.log("AUTO-PUBLISH — Gadi chahie keyword recognized");
+
+const dutyAvailableRequest =
+  "Duty uplabdh hai\nPickup: Jaipur\nDrop: Delhi\nDate: 04/12/2026\nTime: 8:15 AM\nContact: 9414212892";
+assert.equal(production.isWhatsAppDutyRequestMessage(dutyAvailableRequest), true,
+  "Duty uplabdh hai must be recognized as a duty keyword");
+assert.equal(production.parseWhatsAppDutyForAutoPublish(dutyAvailableRequest).complete, true,
+  "Duty uplabdh hai with all five details must auto-publish");
+console.log("AUTO-PUBLISH — Duty uplabdh hai keyword recognized");
+
+const urgentNow = new Date("2026-12-03T15:00:00.000Z"); // 20:30 Asia/Kolkata
+const urgentBothMissing =
+  "URGENT GADI CHAHIYE\nJaipur to Delhi\nContact 9414212892";
+const urgentBothParsed = production.parseWhatsAppDutyForAutoPublish(urgentBothMissing, "", urgentNow);
+assert.equal(urgentBothParsed.isUrgentRequest, true);
+assert.equal(urgentBothParsed.complete, true,
+  "Urgent duty may fill only missing Date and Time with India-local defaults");
+assert.equal(urgentBothParsed.dutyDate, "2026-12-03");
+assert.equal(urgentBothParsed.dutyTime, "21:00");
+console.log("URGENT AUTO-PUBLISH — missing Date and Time default to today and current time + 30 minutes");
+
+const urgentDateOnlyMissing =
+  "GADI ABHI CHAHIYE\nJaipur to Delhi\nTime 9:30 PM\nCall 9001520070";
+const urgentDateParsed = production.parseWhatsAppDutyForAutoPublish(urgentDateOnlyMissing, "", urgentNow);
+assert.equal(urgentDateParsed.complete, true);
+assert.equal(urgentDateParsed.dutyDate, "2026-12-03");
+assert.equal(urgentDateParsed.dutyTime, "21:30");
+console.log("URGENT AUTO-PUBLISH — only missing Date is defaulted");
+
+const urgentTimeOnlyMissing =
+  "URGENT GADI CHAHIYE\nJaipur to Delhi\nDate 04/12/2026\nCall 9001520070";
+const urgentTimeParsed = production.parseWhatsAppDutyForAutoPublish(urgentTimeOnlyMissing, "", urgentNow);
+assert.equal(urgentTimeParsed.complete, true);
+assert.equal(urgentTimeParsed.dutyDate, "2026-12-04");
+assert.equal(urgentTimeParsed.dutyTime, "21:00");
+console.log("URGENT AUTO-PUBLISH — only missing Time is defaulted");
+
+const urgentStillMissingPickup =
+  "URGENT GADI CHAHIYE\nDrop: Delhi\nCall 9001520070";
+assert.equal(production.parseWhatsAppDutyForAutoPublish(urgentStillMissingPickup, "", urgentNow).complete, false,
+  "Urgent exception must not invent Pickup, Drop or Contact");
+console.log("PENDING REVIEW — urgent exception does not invent Pickup/Drop/Contact");
+
 const manualPublishStart = source.indexOf('app.post("/api/admin/whatsapp-duties/:id/publish"');
 const manualPublishEnd = source.indexOf("// Distance is only accepted", manualPublishStart);
 assert(manualPublishStart >= 0 && manualPublishEnd > manualPublishStart,
@@ -150,8 +227,8 @@ assert(!manualPublishRoute.includes("isWhatsAppDutyRequestMessage("),
   "Manual reviewed duties must not be blocked by the WhatsApp keyword classifier");
 assert(manualPublishRoute.includes("isWhatsAppAvailableVehicleMessage("),
   "Manual reviewed duties must still block availability-only vehicle advertisements");
-assert(manualPublishRoute.includes("if (!pickup || !drop || !vehicle ||"),
-  "Manual reviewed duties must still require pickup, drop, vehicle and trip type");
+assert(manualPublishRoute.includes("if (!pickup || !drop ||"),
+  "Manual reviewed duties must still require Pickup and Drop; vehicle can use the safe default");
 assert(manualPublishRoute.includes('if (!dutyTime)') && manualPublishRoute.includes('if (!dutyDate)'),
   "Manual reviewed duties must still require Date and Time");
 assert(manualPublishRoute.includes("extractIndianMobile(b.contactPhone)"),
@@ -236,16 +313,16 @@ const incompleteCases = [
     message: "REQUIRED INNOVA CRYSTA\nPickup: Ranthambore\nDrop: Delhi Airport\nDate: 04/12/2026\nTime: 7:30 AM",
   },
   {
-    label: "Missing vehicle type remains Pending Review",
-    message: "DUTY REQUIRED\nPickup: Ranthambore\nDrop: Delhi Airport\nDate: 04/12/2026\nTime: 7:30 AM\nContact: 9414212892",
+    label: "Missing pickup remains Pending Review",
+    message: "REQUIRED INNOVA CRYSTA\nDrop: Delhi Airport\nDate: 04/12/2026\nTime: 7:30 AM\nContact: 9414212892",
   },
   {
     label: "Unclear pickup/drop remains Pending Review",
     message: "VEHICLE REQUIRED Innova Crysta for 04/12/2026 at 7:30 AM Contact 9414212892",
   },
   {
-    label: "No explicit duty or vehicle request remains Pending Review",
-    message: "Innova Crysta Ranthambore to Delhi Airport Date 04/12/2026 Time 7:30 AM Contact 9414212892",
+    label: "Unrelated message without duty markers remains Pending Review",
+    message: "Good evening team, meeting at Jaipur tomorrow at 9 AM.",
   },
   {
     label: "Two possible contact mobiles remain Pending Review",
