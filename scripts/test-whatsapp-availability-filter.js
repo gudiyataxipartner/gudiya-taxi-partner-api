@@ -151,6 +151,27 @@ assert(source.includes('INSERT INTO admin_notifications(title,body,kind)'),
   "WhatsApp events must create Admin notifications");
 assert(source.includes('"नई WhatsApp ड्यूटी"'),
   "Published duties must retain driver push notifications");
+assert(source.includes("async function notifyWhatsAppAdminUser(title, body, extraData = {})"),
+  "WhatsApp events must have an Admin-device push notification path");
+assert(source.includes("await notifyWhatsAppAdminUser(title, body, extraData)"),
+  "Admin notifications must trigger the configured Admin user's push");
+assert(source.includes("if (!dutyDate) return res.status(422)"),
+  "Manual publishing must reject a missing date");
+assert(source.includes("if (!dutyTime) return res.status(422)"),
+  "Manual publishing must reject a missing time");
 
-console.log("Expiry, Admin notification, and driver push guards verified.");
+const directStart = source.indexOf('app.post("/api/duties/import/whatsapp"');
+const directEnd = source.indexOf('\n\napp.post("/api/duties"', directStart);
+assert(directStart >= 0 && directEnd > directStart, "Direct WhatsApp import route must exist");
+const directRoute = source.slice(directStart, directEnd);
+assert(directRoute.includes("const parsed = parseWhatsAppDutyForAutoPublish(message, senderPhone)"),
+  "Direct WhatsApp imports must use the same strict parser");
+assert(directRoute.includes("if (!parsed.complete)"),
+  "Incomplete direct imports must not publish");
+assert(directRoute.includes("pendingReview: true"),
+  "Incomplete direct imports must enter Pending Review");
+assert(directRoute.includes("recordWhatsAppAdminNotification("),
+  "Direct WhatsApp imports must notify Admin for pending and published messages");
+
+console.log("Expiry, Admin notification, direct-import and driver-push guards verified.");
 console.log("WhatsApp import classifier and strict auto-publish checks passed.");
