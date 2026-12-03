@@ -1144,8 +1144,8 @@ function isWhatsAppDutyRequestMessage(value) {
   const dutyAvailable = /\b(?:duty|trip|booking)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
   const structuredRoute =
     (/\bpickup\s*[:=-]/i.test(message) && /\bdrop\s*[:=-]/i.test(message)) ||
-    /\b[\p{L}][\p{L}\p{M .'-]{1,45}\s+to\s+[\p{L}][\p{L}\p{M .'-]{1,65}\b/iu.test(message) ||
-    /\b[\p{L}][\p{L}\p{M .'-]{1,45}\s+से\s+[\p{L}][\p{L}\p{M .'-]{1,65}\b/iu.test(message);
+    /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+to\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message) ||
+    /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+से\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message);
   const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
   const urgentDuty = isUrgentWhatsAppDutyRequest(message);
   const structuredDuty = structuredRoute &&
