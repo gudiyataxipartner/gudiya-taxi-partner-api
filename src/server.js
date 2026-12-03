@@ -1608,7 +1608,7 @@ app.get("/api/driver-verification", requireAuth, async (req, res, next) => {
 
 
 // Backend-side auto parsing keeps the currently installed Admin APK compatible.
-// Complete route + car + trip + time + Indian contact requests auto-post. A missing date is the explicit exception: it is auto-booked after one hour.
+// Auto-publish only when Pickup, Drop, Date, Time, Mobile, Vehicle and Trip Type are all present and valid. Anything missing stays in Pending Review.
 function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "") {
   const original = String(raw || "").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "");
   const flat = original.replace(/\s+/g, " ").trim();
@@ -1698,11 +1698,10 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "") {
   const fare = flat.match(/(?:driver\s*payment|payment|payout|fare|amount|भाड़ा|किराया|पेमेंट)\s*[:=₹-]?\s*₹?\s*([\d,]+)/i);
   if (fare) parsed.payoutRupees = fare[1].replace(/,/g, "");
   const parsedDate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
-  const validDate = !parsed.dutyDate || (/^20\d{2}-\d{2}-\d{2}$/.test(parsed.dutyDate) &&
+  const validDate = !!parsed.dutyDate && (/^20\d{2}-\d{2}-\d{2}$/.test(parsed.dutyDate) &&
     parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === parsed.dutyDate);
   const validTime = !!parsed.dutyTime && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(parsed.dutyTime);
-  // Missing date alone is the documented exception: publish with a null date and let the
-  // existing one-hour scheduler move it to Booked. Missing time or any other required field stays Pending Review.
+  // Date and time are both required. Missing either keeps the WhatsApp entry in Pending Review.
   parsed.isDutyRequest = isWhatsAppDutyRequestMessage(original);
   parsed.complete = !!(parsed.isDutyRequest && parsed.pickupCity && parsed.dropCity && parsed.vehicleType && parsed.tripType &&
     parsed.contactPhone && validDate && validTime);
@@ -1721,7 +1720,7 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
     if (!found.rowCount) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "not_pending" }; }
     const source = found.rows[0];
     if (isWhatsAppAvailableVehicleMessage(source.message_text)) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "availability_only" }; }
-    if (!isWhatsAppDutyRequestMessage(source.message_text) || !parsed.dutyTime || !parsed.contactPhone) {
+    if (!isWhatsAppDutyRequestMessage(source.message_text) || !parsed.dutyDate || !parsed.dutyTime || !parsed.contactPhone) {
       await client.query("ROLLBACK"); open = false; return { published: false, reason: "incomplete_or_not_a_request" };
     }
     const vendor = await client.query("SELECT id FROM users WHERE right(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'),10)=$1 AND role_mode IN ('vendor','both') LIMIT 2", [vendorPhone]);
@@ -1886,14 +1885,13 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
     if (!pickup || !drop || !vehicle || !["one_way","round_trip","local_booking"].includes(trip))
       return res.status(400).json({error:"Pickup, drop, vehicle and an explicitly selected trip type are required"});
     if (!dutyTime) return res.status(422).json({error:"ड्यूटी का समय नहीं मिला। समय भरकर ही Publish करें; entry Pending Review में रहेगी।"});
-    if (dutyDate) {
-      if (!/^20\d{2}-\d{2}-\d{2}$/.test(dutyDate))
-        return res.status(400).json({error:"Duty date must use YYYY-MM-DD format"});
-      const dateCheck = new Date(dutyDate + "T00:00:00.000Z");
-      if (Number.isNaN(dateCheck.getTime()) || dateCheck.toISOString().slice(0,10) !== dutyDate)
-        return res.status(400).json({error:"Duty date is not a valid calendar date"});
-    }
-    if (dutyTime && !/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(dutyTime))
+    if (!dutyDate) return res.status(422).json({error:"ड्यूटी की तारीख नहीं मिली। तारीख भरकर ही Publish करें; entry Pending Review में रहेगी।"});
+    if (!/^20\d{2}-\d{2}-\d{2}$/.test(dutyDate))
+      return res.status(400).json({error:"Duty date must use YYYY-MM-DD format"});
+    const dateCheck = new Date(dutyDate + "T00:00:00.000Z");
+    if (Number.isNaN(dateCheck.getTime()) || dateCheck.toISOString().slice(0,10) !== dutyDate)
+      return res.status(400).json({error:"Duty date is not a valid calendar date"});
+    if (!/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(dutyTime))
       return res.status(400).json({error:"Duty time must use 24-hour format"});
     const payoutText = b.payoutRupees == null ? "" : String(b.payoutRupees).trim();
     const payout = payoutText === "" ? null : Math.round(Number(payoutText) * 100);
