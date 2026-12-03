@@ -1129,7 +1129,16 @@ function isWhatsAppDutyRequestMessage(value) {
     /(?:चाहिए|चाहिये|जरूरत|आवश्यकता).{0,45}(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी|वाहन|इनोवा|अर्टिगा|डिजायर)|(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी|वाहन|इनोवा|अर्टिगा|डिजायर).{0,45}(?:चाहिए|चाहिये|जरूरत|आवश्यकता)/i.test(message) ||
     /\b(?:duty|vehicle|car|cab|taxi)\s+(?:required|needed)\b/i.test(message) ||
     /\bbooking\s+booking\b/i.test(message);
-  return hasVehicle && explicitNeed;
+  // Structured cab-duty templates with one clear route, vehicle, time and
+  // contact are genuine duty posts even when they omit the word REQUIRED.
+  const structuredCabDuty =
+    /\\b(?:premium\\s+)?(?:cab|taxi)\\s+duty\\b/i.test(message) &&
+    /\\bvehicle\\s*:/i.test(message) &&
+    /\\bpickup\\s*:/i.test(message) &&
+    /\\bdrop\\s*:/i.test(message) &&
+    /\\b(?:reporting\\s+time|time)\\s*:/i.test(message) &&
+    extractUniqueIndianMobiles(message).length === 1;
+  return hasVehicle && (explicitNeed || structuredCabDuty);
 }
 
 function cleanWhatsAppPosterName(value) {
