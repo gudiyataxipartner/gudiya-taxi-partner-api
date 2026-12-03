@@ -14,7 +14,7 @@ const helpers =
   section("function extractIndianMobile(value) {", "\n\n// Shared canonical message hashing", "Indian mobile helpers") +
   section("function normalizeWhatsAppMessageForDedup(value) {", "\nfunction createWhatsAppSourceMessageHash", "WhatsApp normalizer") +
   section("function isWhatsAppAvailableVehicleMessage(value) {", "\nfunction cleanWhatsAppPosterName", "WhatsApp message classifiers") +
-  section("function parseWhatsAppDutyForAutoPublish(raw, senderPhone = \"\") {", "\nasync function autoPublishWhatsAppInboxDuty", "WhatsApp auto parser");
+  section("function parseWhatsAppDutyForAutoPublish(raw, senderPhone = \"\", now = new Date()) {", "\nasync function autoPublishWhatsAppInboxDuty", "WhatsApp auto parser");
 
 const production = new Function(
   helpers +
