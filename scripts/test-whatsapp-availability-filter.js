@@ -7,11 +7,11 @@ const end = source.indexOf("\nfunction cleanWhatsAppPosterName", start);
 assert(start >= 0 && end > start, "Availability classifier must exist in server.js");
 
 const normalizeStart = source.indexOf("function normalizeWhatsAppMessageForDedup(value) {");
-const normalizeEnd = source.indexOf("\\nfunction createWhatsAppSourceMessageHash", normalizeStart);
+const normalizeEnd = source.indexOf("\nfunction createWhatsAppSourceMessageHash", normalizeStart);
 assert(normalizeStart >= 0 && normalizeEnd > normalizeStart, "Production normalizer must exist");
 const classifier = new Function(
-  source.slice(normalizeStart, normalizeEnd) + "\\n" +
-  source.slice(start, end) + "\\nreturn isWhatsAppAvailableVehicleMessage;"
+  source.slice(normalizeStart, normalizeEnd) + "\n" +
+  source.slice(start, end) + "\nreturn isWhatsAppAvailableVehicleMessage;"
 )();
 
 const cases = [
