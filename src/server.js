@@ -1132,11 +1132,11 @@ function isWhatsAppDutyRequestMessage(value) {
   // Structured cab-duty templates with one clear route, vehicle, time and
   // contact are genuine duty posts even when they omit the word REQUIRED.
   const structuredCabDuty =
-    /\\b(?:premium\\s+)?(?:cab|taxi)\\s+duty\\b/i.test(message) &&
-    /\\bvehicle\\s*:/i.test(message) &&
-    /\\bpickup\\s*:/i.test(message) &&
-    /\\bdrop\\s*:/i.test(message) &&
-    /\\b(?:reporting\\s+time|time)\\s*:/i.test(message) &&
+    /\b(?:premium\s+)?(?:cab|taxi)\s+duty\b/i.test(message) &&
+    /\bvehicle\s*:/i.test(message) &&
+    /\bpickup\s*:/i.test(message) &&
+    /\bdrop\s*:/i.test(message) &&
+    /\b(?:reporting\s+time|time)\s*:/i.test(message) &&
     extractUniqueIndianMobiles(message).length === 1;
   return hasVehicle && (explicitNeed || structuredCabDuty);
 }
