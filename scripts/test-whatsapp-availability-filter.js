@@ -104,6 +104,18 @@ assert.equal(production.parseWhatsAppDutyForAutoPublish(hindiRequest).complete, 
   "Hindi gadi chahiye message with all details must auto-publish");
 console.log("AUTO-PUBLISH — Hindi गाड़ी चाहिए message with all six details");
 
+const premiumCabDutyMessage =
+  "🚖✨ GURU JI TRAVELS ✨🚖\\n💎 PREMIUM CAB DUTY 💎\\nVehicle: Sedan\\nPickup: Shimla\\nDrop: Jalandhar\\nReporting Time: 09:00 AM\\nSAM: 8146483947";
+assert.equal(production.isWhatsAppDutyRequestMessage(premiumCabDutyMessage), true,
+  "Structured PREMIUM CAB DUTY with vehicle, pickup, drop, time and one contact must be reviewable");
+const premiumCabDutyParsed = production.parseWhatsAppDutyForAutoPublish(premiumCabDutyMessage);
+assert.equal(premiumCabDutyParsed.isDutyRequest, true,
+  "Structured PREMIUM CAB DUTY must be classified as a duty request");
+assert.equal(premiumCabDutyParsed.complete, false,
+  "Missing date in the WhatsApp source must not be guessed for auto-publishing");
+console.log("PENDING REVIEW — structured PREMIUM CAB DUTY recognized; missing source date remains required");
+
+
 const jdToursRequest =
   "REQUIRED\\nJAIPUR...TO....KOTA..DROP\\nINNOVA......CRYSTA\\nTIME...SUBAH...10..BAJE\\nKOI GADI HOTO CALL ME\\n9929233805";
 assert.equal(production.isWhatsAppDutyRequestMessage(jdToursRequest), true,
