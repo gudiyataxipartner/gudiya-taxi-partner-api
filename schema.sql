@@ -109,7 +109,7 @@ ALTER TABLE driver_documents ADD CONSTRAINT driver_documents_document_type_check
 ALTER TABLE duties ADD COLUMN IF NOT EXISTS accepted_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL;
 -- Allow the duty owner to confirm a booking after a driver accepts the duty.
 ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_status_check;
-ALTER TABLE duties ADD CONSTRAINT duties_status_check CHECK (status IN ('open','accepted','booked','completed','cancelled'));
+ALTER TABLE duties ADD CONSTRAINT duties_status_check CHECK (status IN ('open','accepted','booked','expired','completed','cancelled'));
 
 ALTER TABLE duties ADD COLUMN IF NOT EXISTS duty_time TIME;
 ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS plan_months INTEGER;
