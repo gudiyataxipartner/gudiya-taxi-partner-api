@@ -145,7 +145,8 @@ const hindiRequest =
   "गाड़ी चाहिए\nPickup: Jaipur\nDrop: Delhi\nVehicle: Ertiga\nDate: 04/12/2026\nTime: 06:30pm\nMobile: 9876543210";
 assert.equal(production.parseWhatsAppDutyForAutoPublish(hindiRequest).complete, true,
   "Hindi gadi chahiye message with all details must auto-publish");
-console.log("AUTO-PUBLISH — Hindi गाड़ी चाहिए message with all six details");\n
+console.log("AUTO-PUBLISH — Hindi गाड़ी चाहिए message with all six details");
+
 const requiredWithoutVehicle =
   "REQUIRED\nPickup: Jaipur\nDrop: Kota\nDate: 04/12/2026\nTime: 10:00 AM\nContact: 9876543210";
 const requiredWithoutVehicleParsed = production.parseWhatsAppDutyForAutoPublish(requiredWithoutVehicle);
