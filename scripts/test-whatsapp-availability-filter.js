@@ -54,6 +54,26 @@ const availabilityCases = [
     message: "ONE-WAY CAB AVAILABLE INDORE TO BHOPAL Vehicle ERTIGA Free and available today at 6 PM. If any one-way booking is available contact 6262526152",
   },
   {
+    label: "Vehicle available is ignored even when Required also appears",
+    expected: true,
+    message: "REQUIRED vehicle available Jaipur to Delhi Innova Crysta 9876543210",
+  },
+  {
+    label: "Gadi uplabdh hai is ignored",
+    expected: true,
+    message: "Jaipur se Delhi Ertiga gadi uplabdh hai 9876543210",
+  },
+  {
+    label: "Gadi khali ja rahi hai is ignored",
+    expected: true,
+    message: "Gadi khali ja rahi hai Jaipur se Delhi Ertiga 9876543210",
+  },
+  {
+    label: "Hindi gadi khali ja rahi hai is ignored",
+    expected: true,
+    message: "गाड़ी खाली जा रही है जयपुर से दिल्ली 9876543210",
+  },
+  {
     label: "Vehicle available phrase must be ignored",
     expected: true,
     message: "Vehicle Available Jaipur to Delhi Innova Crysta 9414212892",
@@ -103,7 +123,9 @@ const availabilityCases = [
 for (const test of availabilityCases) {
   const actual = production.isWhatsAppAvailableVehicleMessage(test.message);
   assert.equal(actual, test.expected, test.label + " (actual=" + actual + ")");
-  console.log((actual ? "BLOCKED" : "NOT-AVAILABILITY") + " — " + test.label);
+  if (actual) assert.equal(production.isWhatsAppDutyRequestMessage(test.message), false,
+    test.label + " must never enter Pending Review or auto-publish");
+  console.log((actual ? "IGNORED" : "DUTY-ELIGIBLE") + " — " + test.label);
 }
 
 const completeRequest =
@@ -123,7 +145,88 @@ const hindiRequest =
   "गाड़ी चाहिए\nPickup: Jaipur\nDrop: Delhi\nVehicle: Ertiga\nDate: 04/12/2026\nTime: 06:30pm\nMobile: 9876543210";
 assert.equal(production.parseWhatsAppDutyForAutoPublish(hindiRequest).complete, true,
   "Hindi gadi chahiye message with all details must auto-publish");
-console.log("AUTO-PUBLISH — Hindi गाड़ी चाहिए message with all six details");
+console.log("AUTO-PUBLISH — Hindi गाड़ी चाहिए message with all six details");\n
+const requiredWithoutVehicle =
+  "REQUIRED\\nPickup: Jaipur\\nDrop: Kota\\nDate: 04/12/2026\\nTime: 10:00 AM\\nContact: 9876543210";
+const requiredWithoutVehicleParsed = production.parseWhatsAppDutyForAutoPublish(requiredWithoutVehicle);
+assert.equal(requiredWithoutVehicleParsed.isDutyRequest, true,
+  "REQUIRED keyword with pickup/drop must be recognized without requiring a vehicle model");
+assert.equal(requiredWithoutVehicleParsed.complete, true,
+  "Pickup, drop, date, time and contact are the only mandatory auto-publish fields");
+assert.equal(requiredWithoutVehicleParsed.vehicleType, "Not Specified");
+assert.equal(requiredWithoutVehicleParsed.tripType, "one_way");
+console.log("AUTO-PUBLISH — REQUIRED with the five specified fields and no vehicle model");
+
+const gadiChahiye =
+  "Gadi chahiye\\nPickup: Jaipur\\nDrop: Kota\\nDate: 04/12/2026\\nTime: 10:00 AM\\nContact: 9876543210";
+assert.equal(production.parseWhatsAppDutyForAutoPublish(gadiChahiye).complete, true,
+  "Gadi chahiye keyword plus the five required fields must auto-publish");
+
+const dutyUplabdh =
+  "Duty uplabdh hai\\nPickup: Jaipur\\nDrop: Kota\\nDate: 04/12/2026\\nTime: 10:00 AM\\nContact: 9876543210";
+const dutyUplabdhParsed = production.parseWhatsAppDutyForAutoPublish(dutyUplabdh);
+assert.equal(production.isWhatsAppAvailableVehicleMessage(dutyUplabdh), false,
+  "Duty uplabdh hai is a duty lead, not a vehicle-available advertisement");
+assert.equal(dutyUplabdhParsed.isDutyRequest, true);
+assert.equal(dutyUplabdhParsed.complete, true,
+  "Duty uplabdh hai keyword plus the five required fields must auto-publish");
+console.log("AUTO-PUBLISH — Duty uplabdh hai recognized as a duty request");
+
+const testNow = new Date("2026-12-03T14:45:00.000Z"); // 8:15 PM India time
+const urgentMissingDateAndTime =
+  "URGENT GADI CHAHIYE\\nPickup: Jaipur\\nDrop: Kota\\nContact: 9876543210";
+const urgentMissingBoth = production.parseWhatsAppDutyForAutoPublish(
+  urgentMissingDateAndTime, "", testNow
+);
+assert.equal(urgentMissingBoth.isUrgentRequest, true);
+assert.equal(urgentMissingBoth.dutyDate, "2026-12-03",
+  "Urgent fallback date must stay the same India-local calendar date");
+assert.equal(urgentMissingBoth.dutyTime, "20:45",
+  "Urgent fallback time must be exactly 30 minutes after the current India-local time");
+assert.equal(urgentMissingBoth.complete, true,
+  "Urgent duty with all route/contact fields must auto-publish using generated date/time");
+
+const gadiAbhiChahiye =
+  "Gadi abhi chahiye\\nPickup: Jaipur\\nDrop: Kota\\nContact: 9876543210";
+const urgentAbhi = production.parseWhatsAppDutyForAutoPublish(gadiAbhiChahiye, "", testNow);
+assert.equal(urgentAbhi.isUrgentRequest, true,
+  "Gadi abhi chahiye must trigger the urgent fallback");
+assert.equal(urgentAbhi.dutyDate, "2026-12-03");
+assert.equal(urgentAbhi.dutyTime, "20:45");
+assert.equal(urgentAbhi.complete, true);
+
+const urgentWithExistingTime =
+  "URGENT vehicle required\\nPickup: Jaipur\\nDrop: Kota\\nTime: 11:00 PM\\nContact: 9876543210";
+const urgentOnlyDateMissing = production.parseWhatsAppDutyForAutoPublish(urgentWithExistingTime, "", testNow);
+assert.equal(urgentOnlyDateMissing.dutyDate, "2026-12-03",
+  "Urgent fallback must fill only the missing date with today's date");
+assert.equal(urgentOnlyDateMissing.dutyTime, "23:00",
+  "An existing time must not be overwritten by the urgent fallback");
+
+const urgentWithExistingDate =
+  "URGENT Gadi chahiye\\nPickup: Jaipur\\nDrop: Kota\\nDate: 04/12/2026\\nContact: 9876543210";
+const urgentOnlyTimeMissing = production.parseWhatsAppDutyForAutoPublish(urgentWithExistingDate, "", testNow);
+assert.equal(urgentOnlyTimeMissing.dutyDate, "2026-12-04");
+assert.equal(urgentOnlyTimeMissing.dutyTime, "20:45",
+  "Urgent fallback must fill only the missing time with now plus 30 minutes");
+
+const nonUrgentMissingDate =
+  "REQUIRED INNOVA CRYSTA\\nPickup: Jaipur\\nDrop: Kota\\nTime: 10:00 AM\\nContact: 9876543210";
+assert.equal(production.parseWhatsAppDutyForAutoPublish(nonUrgentMissingDate, "", testNow).complete, false,
+  "Non-urgent duty with missing date must stay Pending Review");
+
+const nonUrgentMissingTime =
+  "REQUIRED INNOVA CRYSTA\\nPickup: Jaipur\\nDrop: Kota\\nDate: 04/12/2026\\nContact: 9876543210";
+assert.equal(production.parseWhatsAppDutyForAutoPublish(nonUrgentMissingTime, "", testNow).complete, false,
+  "Non-urgent duty with missing time must stay Pending Review");
+
+const urgentVehicleAvailable =
+  "URGENT Vehicle Available Innova from Jaipur to Delhi 9876543210";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(urgentVehicleAvailable), true);
+assert.equal(production.parseWhatsAppDutyForAutoPublish(urgentVehicleAvailable, "", testNow).complete, false,
+  "Vehicle availability must be ignored even if urgent words are present");
+console.log("URGENT AUTO-PUBLISH — same-day date and India-local now+30 minutes; normal missing fields stay pending");
+
 
 const premiumCabDutyMessage =
   "🚖✨ GURU JI TRAVELS ✨🚖\n💎 PREMIUM CAB DUTY 💎\nVehicle: Sedan\nPickup: Shimla\nDrop: Jalandhar\nReporting Time: 09:00 AM\nSAM: 8146483947";
