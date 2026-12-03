@@ -1078,7 +1078,7 @@ function isWhatsAppAvailableVehicleMessage(value) {
   // advertisement into a duty request.
   const explicitVehicleRequest =
     /\b(?:req|reqd|required|requirement|need|needed|looking\s+for|want(?:ed)?|request(?:ed)?|please\s+arrange)\b.{0,70}\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|sadan|sedaan|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b/i.test(message) ||
-    /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b.{0,35}\b(?:needed|required|chahiye|chahie|zarurat|jarurat)\b/i.test(message) ||
+    /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|sadan|sedaan|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b.{0,35}\b(?:needed|required|chahiye|chahie|zarurat|jarurat)\b/i.test(message) ||
     /(?:चाहिए|चाहिये|जरूरत|आवश्यकता).{0,35}(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी|वाहन|इनोवा|अर्टिगा|डिजायर)|(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी|वाहन).{0,35}(?:चाहिए|चाहिये|जरूरत|आवश्यकता)/i.test(message);
   return vehicleWords.test(message) &&
     (clearAvailabilityPhrase || romanHindiVehicleOffer || askingForPassengerOrBooking) &&
