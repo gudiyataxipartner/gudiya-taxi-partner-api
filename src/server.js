@@ -3976,7 +3976,7 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
       // Repair older WhatsApp rows that were imported while the identity-key
       // normalizer was malformed. The unique index protects every new insert.
       const whatsappRowsMissingIdentity = await client.query(
-        "SELECT id,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,source_poster_phone " +
+        "SELECT id,pickup_city,drop_city,vehicle_type,trip_type,duty_date::text AS duty_date,duty_time::text AS duty_time,source_poster_phone " +
         "FROM duties WHERE lower(COALESCE(source_type,''))='whatsapp' AND source_identity_key IS NULL ORDER BY created_at,id"
       );
       let whatsappIdentityBackfilled = 0;
