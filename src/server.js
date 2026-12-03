@@ -1129,8 +1129,8 @@ function isWhatsAppDutyRequestMessage(value) {
     /(?:चाहिए|चाहिये|जरूरत|आवश्यकता).{0,45}(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी|वाहन|इनोवा|अर्टिगा|डिजायर)|(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी|वाहन|इनोवा|अर्टिगा|डिजायर).{0,45}(?:चाहिए|चाहिये|जरूरत|आवश्यकता)/i.test(message) ||
     /\b(?:duty|vehicle|car|cab|taxi)\s+(?:required|needed)\b/i.test(message) ||
     /\bbooking\s+booking\b/i.test(message);
-  // Structured cab-duty templates with one clear route, vehicle, time and
-  // contact are genuine duty posts even when they omit the word REQUIRED.
+  // Structured duty posts can omit "REQUIRED". A clear route, trip type,
+  // time and one contact number are enough to recognize the request.
   const structuredCabDuty =
     /\b(?:premium\s+)?(?:cab|taxi)\s+duty\b/i.test(message) &&
     /\bvehicle\s*:/i.test(message) &&
@@ -1138,7 +1138,15 @@ function isWhatsAppDutyRequestMessage(value) {
     /\bdrop\s*:/i.test(message) &&
     /\b(?:reporting\s+time|time)\s*:/i.test(message) &&
     extractUniqueIndianMobiles(message).length === 1;
-  return hasVehicle && (explicitNeed || structuredCabDuty);
+  const routeLine =
+    /^[\p{L}][\p{L}\p{M} .'-]{1,45}\s+to\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\s*$/imu.test(message) ||
+    (/\bpickup\s*:/i.test(message) && /\bdrop\s*:/i.test(message));
+  const explicitTrip = /\b(?:one[\s-]*way|round[\s-]*trip|return\s+trip|local(?:\s+booking)?)\b/i.test(message);
+  const hasTime = /\b(?:reporting\s+time|time)\b/i.test(message) ||
+    /\b\d{1,2}(?:[.:]\d{2})?\s*(?:am|pm)\b/i.test(message);
+  const structuredRouteDuty = routeLine && explicitTrip && hasTime &&
+    extractUniqueIndianMobiles(message).length === 1;
+  return hasVehicle && (explicitNeed || structuredCabDuty || structuredRouteDuty);
 }
 
 function cleanWhatsAppPosterName(value) {
@@ -1960,11 +1968,11 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
       client.release(); client = null;
       return res.json({ok:true,ignored:true,reason:"Available vehicle information is not a duty and was not published"});
     }
-    if (!isWhatsAppDutyRequestMessage(inbox.rows[0].message_text)) {
-      await client.query("ROLLBACK"); transactionOpen = false;
-      client.release(); client = null;
-      return res.status(422).json({error:"यह संदेश गाड़ी/ड्यूटी की मांग नहीं दिखाता। इसे Pending Review में ही रखा गया है।"});
-    }
+    // This is the explicit Admin "Review complete – Publish" path.
+    // The Admin has supplied and the API has already validated pickup, drop,
+    // vehicle, trip type, date, time and contact above. Do not reject a manually
+    // reviewed duty merely because its WhatsApp text omits REQUIRED/NEED wording.
+    // Availability/empty-vehicle advertisements remain blocked by the guard above.
     // Either the message's listed contact number OR the WhatsApp sender's
     // mobile number is acceptable as the duty contact number.
     // The admin-reviewed number takes precedence; all sources are normalized and validated.
