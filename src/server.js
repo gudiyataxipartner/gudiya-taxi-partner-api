@@ -1626,7 +1626,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "") {
     for (let line of lines) {
       line = line.replace(/^(?:route|from)\s*[-:]\s*/i, "")
         .replace(/^(?:(?:available|booking|required|requirement|need|needed|duty\s+required|vehicle\s+required|car\s+required|one[\s-]*way\s+booking)\s+)+/i, "")
-        .replace(/^(?:गाड़ी|गाड़ी|गाडी|कार|वाहन)\s*(?:चाहिए|चाहिये|की\s+जरूरत)\s*/i, "")
+        .replace(/^(?:गाड़ी|गाड़ी|गाडी|कार|वाहन|gaadi|gadi|vehicle|car|cab|taxi)\s*(?:चाहिए|चाहिये|chahiye|chahie|की\s+जरूरत|ki\s+zarurat|required|needed)\s*/i, "")
+        .replace(/^(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|swift|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|xcent|aura|eeco|carens|clavis|xl6|bolero|sedan|sadan|sedaan|suv|hatchback|xylo|wagonr|alto|celerio|scorpio|fortuner|xuv(?:\s*700|\s*500)?|thar|small\s+car|mini\s*bus|bus)\s+/i, "")
         .trim();
       const m = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➜)\s+(.{2,80}?)(?=\s+(?:round\s*trip|return|one\s*way|one\s*side|local|vehicle|car|time|date|payment|fare|drop|pickup|booking|book|contact|call)\b|[,;.]|$)/i);
       if (m) { parsed.pickupCity = m[1].trim(); parsed.dropCity = m[2].trim().replace(/[\s*]+$/g, ""); break; }
@@ -1891,6 +1892,7 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
     }
     if (!isWhatsAppDutyRequestMessage(inbox.rows[0].message_text)) {
       await client.query("ROLLBACK"); transactionOpen = false;
+      client.release(); client = null;
       return res.status(422).json({error:"यह संदेश गाड़ी/ड्यूटी की मांग नहीं दिखाता। इसे Pending Review में ही रखा गया है।"});
     }
     // Either the message's listed contact number OR the WhatsApp sender's
