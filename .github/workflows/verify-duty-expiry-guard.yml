@@ -5,6 +5,7 @@ on:
     paths:
       - "src/server.js"
       - ".github/workflows/verify-duty-expiry-guard.yml"
+      - "scripts/test-whatsapp-availability-filter.js"
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,6 +19,8 @@ jobs:
           node-version: "22"
       - name: Check JavaScript syntax
         run: node --check src/server.js
+      - name: Check WhatsApp availability filter regression cases
+        run: node scripts/test-whatsapp-availability-filter.js
       - name: Check expiry safety guards
         shell: bash
         run: |
