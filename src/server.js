@@ -1060,6 +1060,9 @@ function createWhatsAppDutyIdentityKey(duty, contactPhone) {
 function isWhatsAppAvailableVehicleMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   const vehicleWords = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i;
+  // An explicit REQUIRED/REQ header identifies a vehicle request, not an empty-car availability advertisement.
+  const explicitRequestHeader = /^\s*(?:required|reqd|req|requirement|need|needed)\b/i.test(message);
+  if (explicitRequestHeader && vehicleWords.test(message)) return false;
   const vehicleNames = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b/i;
   const clearAvailabilityPhrase =
     /\b(?:available|availability|free|vacant|empty|ready)\b.{0,70}\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b/i.test(message) ||
