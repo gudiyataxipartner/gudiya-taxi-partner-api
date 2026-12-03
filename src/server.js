@@ -1814,7 +1814,9 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   parsed.isUrgentRequest = parsed.isDutyRequest && isUrgentWhatsAppDutyRequest(original);
   if (parsed.isUrgentRequest && (!parsed.dutyDate || !parsed.dutyTime)) {
     const defaults = getIndiaDutyTimeDefaults(now, 30);
-    if (!parsed.dutyDate) parsed.dutyDate = defaults.todayDate;
+    // Use today's India date; if +30 minutes crosses midnight, use the next date
+    // so the generated duty timestamp is still exactly 30 minutes in the future.
+    if (!parsed.dutyDate) parsed.dutyDate = defaults.futureDate;
     if (!parsed.dutyTime) parsed.dutyTime = defaults.futureTime;
   }
 
