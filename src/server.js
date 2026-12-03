@@ -1767,7 +1767,33 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
   return { published: true, dutyId, duplicate: !inserted };
 }
 
-async function recordWhatsAppAdminNotification(title, body, kind) {
+async function notifyWhatsAppAdminUser(title, body, extraData = {}) {
+  const vendorPhone = String(process.env.WHATSAPP_VENDOR_PHONE || "").replace(/\D/g, "").slice(-10);
+  if (!/^[6-9]\d{9}$/.test(vendorPhone)) {
+    console.warn("WhatsApp Admin push skipped: configured vendor phone is invalid.");
+    return;
+  }
+  try {
+    const adminVendor = await pool.query(
+      "SELECT id FROM users WHERE right(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'),10)=$1 AND role_mode IN ('vendor','both') LIMIT 2",
+      [vendorPhone]
+    );
+    if (adminVendor.rowCount !== 1) {
+      console.warn("WhatsApp Admin push skipped: configured vendor account was not uniquely found.");
+      return;
+    }
+    await sendPushToUserIds(
+      [adminVendor.rows[0].id],
+      title,
+      body,
+      { type: "whatsapp_admin_alert", ...extraData }
+    );
+  } catch (error) {
+    console.warn("WhatsApp Admin push could not be sent:", error.message);
+  }
+}
+
+async function recordWhatsAppAdminNotification(title, body, kind, extraData = {}) {
   try {
     await pool.query(
       "INSERT INTO admin_notifications(title,body,kind) VALUES($1,$2,$3)",
@@ -1776,6 +1802,7 @@ async function recordWhatsAppAdminNotification(title, body, kind) {
   } catch (error) {
     console.warn("WhatsApp Admin notification could not be saved:", error.message);
   }
+  await notifyWhatsAppAdminUser(title, body, extraData);
 }
 
 // Admin WhatsApp notification inbox endpoints used by the Admin Android app.
@@ -1964,70 +1991,76 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
 app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
   try {
     await ensureWhatsAppDutySchema();
+    await ensureWhatsAppInboxSchema();
     const groupName = String(req.body.groupName || "").trim().slice(0, 180);
     const senderName = String(req.body.senderName || "").trim().slice(0, 180);
+    const senderPhone = String(req.body.senderPhone || "").replace(/\D/g, "").slice(-10);
     const message = String(req.body.message || "").trim().slice(0, 5000);
-    const contactPhone =
-      extractIndianMobile(message) || extractIndianMobile(req.body.senderPhone);
     if (!groupName || !message) return res.status(400).json({ error: "WhatsApp group and message are required" });
     if (isWhatsAppAvailableVehicleMessage(message)) {
-      return res.json({ ok:true, ignored:true, reason:"Available vehicle information is not a duty and was not published" });
+      return res.json({ ok: true, ignored: true, reason: "Available vehicle information is not a duty and was not published" });
     }
-    if (!contactPhone) return res.status(422).json({ ignored: true, reason: "Duty contact mobile number is missing; duty was not published" });
-    // Ignore messages that do not look like a duty. Parsing is intentionally conservative.
-    const routeLine = message.split(/\r?\n/).map(line => line.trim()).find(line => /\bto\b|से|→|➜/i.test(line));
-    let routeMatch = null;
-    if (routeLine) {
-      const route = routeLine.match(/^(?:from\s+)?(.+?)\s*(?:to|से|→|➜)\s*(.+?)\s*$/i);
-      if (route) routeMatch = [routeLine, route[1].replace(/[,:-]+$/, "").trim(), route[2].split(/[;,|]/)[0].trim()];
+
+    const parsed = parseWhatsAppDutyForAutoPublish(message, senderPhone);
+    const contactPhone = parsed.contactPhone || "";
+    const hash = createWhatsAppSourceMessageHash(message, contactPhone || senderPhone);
+    if (!parsed.complete) {
+      const pending = await queryWhatsAppInboxInsertWithRetry(
+        "INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status) VALUES($1,$2,$3,$4,$5,'pending') ON CONFLICT(message_hash) DO NOTHING RETURNING id,status",
+        [groupName, senderName || null, /^[6-9]\d{9}$/.test(senderPhone) ? senderPhone : null, message, hash]
+      );
+      if (pending.rowCount) {
+        await recordWhatsAppAdminNotification(
+          "नई WhatsApp Entry Pending Review में",
+          groupName + " — " + message.slice(0, 760),
+          "whatsapp_pending",
+          { inboxId: pending.rows[0].id }
+        );
+      }
+      return res.status(202).json({
+        ok: true,
+        pendingReview: true,
+        duplicate: !pending.rowCount,
+        inboxId: pending.rows[0]?.id || null,
+        reason: "Pickup, drop, date, time, mobile, vehicle type या duty requirement अधूरी है; entry Pending Review में रखी गई है"
+      });
     }
-    if (!routeMatch) {
-      const route = message.match(/([A-Za-z\u0900-\u097F][A-Za-z\u0900-\u097F .'-]{1,45}?)\s*(?:to|से|→|➜)\s*([A-Za-z\u0900-\u097F][A-Za-z\u0900-\u097F .'-]{1,45})/i);
-      if (route) routeMatch = route;
-    }
-    const pickup = routeMatch ? String(routeMatch[1]).trim().replace(/[.,:]+$/, "").slice(0,120) : "";
-    const drop = routeMatch ? String(routeMatch[2]).trim().replace(/[.,:]+$/, "").slice(0,120) : "";
-    const vehiclePatterns = [
-      [/innova\s*crysta/i,"Innova Crysta"],[/innova/i,"Innova"],[/ertiga/i,"Ertiga"],
-      [/swift\s*dzire|dzire/i,"Dzire"],[/sedan/i,"Sedan"],[/hatchback/i,"Hatchback"],
-      [/tempo\s*travell?er|tempo/i,"Tempo Traveller"],[/bus/i,"Bus"],[/suv/i,"SUV"],[/xylo/i,"Xylo"],[/tavera/i,"Tavera"]
-    ];
-    const vehicle = (vehiclePatterns.find(([re]) => re.test(message)) || [null, ""])[1];
-    if (!pickup || !drop || !vehicle) return res.status(422).json({ ignored: true, reason: "Duty route or vehicle could not be identified" });
-    const lower = message.toLowerCase();
-    const tripType = /round\s*trip|दोनों तरफ|आना जाना/i.test(message) ? "round_trip" : /local|स्थानीय/i.test(message) ? "local_booking" : "one_way";
-    const amountMatch = message.match(/(?:₹|rs\.?\s*|inr\s*)([\d,]{3,})/i) || message.match(/(?:payment|fare|भाड़ा|किराया)\s*[:=-]?\s*([\d,]{3,})/i);
-    const payout = amountMatch ? Math.round(Number(amountMatch[1].replace(/,/g,"")) * 100) : null;
-    const dateMatch = message.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\b/);
-    let dutyDate = null;
-    if (dateMatch) { const day=Number(dateMatch[1]), month=Number(dateMatch[2]), year=Number(dateMatch[3].length===2?"20"+dateMatch[3]:dateMatch[3]); if(year>=2025&&year<=2035&&month>=1&&month<=12&&day>=1&&day<=31) dutyDate=`${year}-${String(month).padStart(2,"0")}-${String(day).padStart(2,"0")}`; }
-    if (!dutyDate) {
-      const monthNames = {jan:1,january:1,feb:2,february:2,mar:3,march:3,apr:4,april:4,may:5,jun:6,june:6,jul:7,july:7,aug:8,august:8,sep:9,sept:9,september:9,oct:10,october:10,nov:11,november:11,dec:12,december:12};
-      const textDate = message.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s+(20\d{2}))?\b/i);
-      if (textDate) { const day=Number(textDate[1]), month=monthNames[textDate[2].toLowerCase()], year=Number(textDate[3] || new Date().getFullYear()); if(month&&day>=1&&day<=31)dutyDate=`${year}-${String(month).padStart(2,"0")}-${String(day).padStart(2,"0")}`; }
-    }
-    const timeMatch = message.match(/\b(\d{1,2}):(\d{2})\s*(AM|PM)?\b/i);
-    let dutyTime = null;
-    if(timeMatch){let h=Number(timeMatch[1]),m=Number(timeMatch[2]);const ap=(timeMatch[3]||"").toUpperCase();if(m<60&&h<=12){if(ap==="PM"&&h<12)h+=12;if(ap==="AM"&&h===12)h=0;dutyTime=`${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:00`;}}
-    const hash = createWhatsAppSourceMessageHash(message, contactPhone);
-    const sourceIdentityKey = createWhatsAppDutyIdentityKey(
-      { pickupCity: pickup, dropCity: drop, vehicleType: vehicle, tripType, dutyDate, dutyTime }, contactPhone
+
+    const sourceIdentityKey = createWhatsAppDutyIdentityKey(parsed, contactPhone);
+    const inserted = await pool.query(
+      "INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash,source_identity_key) VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी','whatsapp',NULL,$10,$11,$12,$13) ON CONFLICT DO NOTHING RETURNING id,created_at,status",
+      [
+        req.auth.user_id, parsed.pickupCity, parsed.dropCity, parsed.vehicleType, parsed.tripType,
+        parsed.dutyDate, parsed.dutyTime + ":00",
+        parsed.payoutRupees === "" ? null : Math.round(Number(parsed.payoutRupees) * 100),
+        message, getWhatsAppPosterName(senderName, groupName), contactPhone, hash, sourceIdentityKey
+      ]
     );
-    const inserted = await pool.query(`INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash,source_identity_key)
-      VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी','whatsapp',NULL,$10,$11,$12,$13)
-      ON CONFLICT DO NOTHING RETURNING id,created_at,status`,
-      [req.auth.user_id,pickup,drop,vehicle,tripType,dutyDate,dutyTime,payout,message,getWhatsAppPosterName(senderName,groupName),contactPhone,hash,sourceIdentityKey]);
     if (!inserted.rowCount) {
       const existing = await pool.query(
         "SELECT id FROM duties WHERE ($1::text IS NOT NULL AND source_identity_key=$1) OR source_message_hash=$2 ORDER BY CASE WHEN source_identity_key=$1 THEN 0 ELSE 1 END LIMIT 1",
         [sourceIdentityKey, hash]
       );
-      return res.json({ ok:true, duplicate:true, imported:false, dutyId:existing.rows[0]?.id || null });
+      return res.json({ ok: true, duplicate: true, imported: false, dutyId: existing.rows[0]?.id || null });
     }
     broadcastDutyUpdate();
-    const recipients = await pool.query("SELECT id FROM users WHERE id<>$1 AND (role_mode='driver' OR role_mode='both')", [req.auth.user_id]);
-    void sendPushToUserIds(recipients.rows.map(r=>r.id), "WhatsApp से नई ड्यूटी", `${pickup} से ${drop} के लिए नई ड्यूटी उपलब्ध है।`, { type:"new_duty", dutyId:inserted.rows[0].id });
-    res.status(201).json({ ok:true, imported:true, dutyId:inserted.rows[0].id });
+    const recipients = await pool.query(
+      "SELECT id FROM users WHERE id<>$1 AND (role_mode='driver' OR role_mode='both')",
+      [req.auth.user_id]
+    );
+    void sendPushToUserIds(
+      recipients.rows.map(r => r.id),
+      "WhatsApp से नई ड्यूटी",
+      parsed.pickupCity + " से " + parsed.dropCity + " के लिए नई ड्यूटी उपलब्ध है।",
+      { type: "new_duty", dutyId: inserted.rows[0].id }
+    );
+    await recordWhatsAppAdminNotification(
+      "WhatsApp ड्यूटी Auto-Publish हुई",
+      groupName + " — " + parsed.pickupCity + " से " + parsed.dropCity + " (Duty #" + inserted.rows[0].id + ")",
+      "whatsapp_published",
+      { dutyId: inserted.rows[0].id }
+    );
+    res.status(201).json({ ok: true, imported: true, dutyId: inserted.rows[0].id });
   } catch (e) { next(e); }
 });
 
