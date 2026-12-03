@@ -102,11 +102,11 @@ console.log("AUTO-PUBLISH — Hindi गाड़ी चाहिए message with
 const missingDateRequest =
   "REQUIRED INNOVA CRYSTA\nPickup: Ranthambore\nDrop: Delhi Airport\nTime: 7:30 AM\nContact: 9414212892";
 const parsedMissingDate = production.parseWhatsAppDutyForAutoPublish(missingDateRequest);
-assert.equal(parsedMissingDate.complete, true,
-  "A missing date alone is the explicit one-hour auto-book exception");
+assert.equal(parsedMissingDate.complete, false,
+  "A missing date must keep the duty in Pending Review");
 assert.equal(parsedMissingDate.dutyDate, "", "Date must remain missing so scheduler applies the one-hour rule");
 assert.equal(parsedMissingDate.dutyTime, "07:30");
-console.log("AUTO-PUBLISH — date missing alone; existing scheduler moves it to Booked after one hour");
+console.log("PENDING REVIEW — date missing even when all other fields are present");
 
 const incompleteCases = [
   {
@@ -168,8 +168,8 @@ const publishStart = source.indexOf('app.post("/api/admin/whatsapp-duties/:id/pu
 const publishEnd = source.indexOf('\n\n// Distance is only accepted', publishStart);
 assert(publishStart >= 0 && publishEnd > publishStart, "Admin WhatsApp publish endpoint must exist");
 const publishRoute = source.slice(publishStart, publishEnd);
-assert(!publishRoute.includes("if (!dutyDate)"),
-  "Manual publishing must preserve the missing-date one-hour auto-book exception");
+assert(publishRoute.includes("if (!dutyDate)"),
+  "Manual publishing must reject a missing date");
 assert(publishRoute.includes("if (!dutyTime)"),
   "Manual publishing must keep time mandatory so incomplete records stay Pending Review");
 
