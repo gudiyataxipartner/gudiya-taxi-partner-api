@@ -1,4 +1,4 @@
-name: Verify Duty Expiry Guard
+name: Verify Duty Expiry Guard and WhatsApp Classification
 on:
   push:
     branches: [main]
