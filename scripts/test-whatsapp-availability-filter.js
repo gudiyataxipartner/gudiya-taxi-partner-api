@@ -115,6 +115,17 @@ assert.equal(premiumCabDutyParsed.complete, false,
   "Missing date in the WhatsApp source must not be guessed for auto-publishing");
 console.log("PENDING REVIEW — structured PREMIUM CAB DUTY recognized; missing source date remains required");
 
+const sikarJaisalmerMessage =
+  "Sikar to Jaisalmer\\nOne way\\nInnova Crysta\\nTime 5.00am kl mrng me\\nCall 9001520070";
+assert.equal(production.isWhatsAppDutyRequestMessage(sikarJaisalmerMessage), true,
+  "A clear route + one-way + vehicle + time + one contact must be recognized without REQUIRED wording");
+const sikarJaisalmerParsed = production.parseWhatsAppDutyForAutoPublish(sikarJaisalmerMessage);
+assert.equal(sikarJaisalmerParsed.isDutyRequest, true);
+assert.equal(sikarJaisalmerParsed.complete, false,
+  "Missing source date must remain pending until an Admin supplies and validates it");
+console.log("PENDING REVIEW — Sikar to Jaisalmer structured duty recognized; date remains mandatory");
+
+
 
 const jdToursRequest =
   "REQUIRED\\nJAIPUR...TO....KOTA..DROP\\nINNOVA......CRYSTA\\nTIME...SUBAH...10..BAJE\\nKOI GADI HOTO CALL ME\\n9929233805";
