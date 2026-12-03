@@ -990,6 +990,23 @@ function extractIndianMobile(value) {
 }
 
 
+// Shared canonical message hashing remains the first-line guard for exact re-imports.
+function normalizeWhatsAppMessageForDedup(value) {
+  return String(value || "")
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .toLocaleLowerCase("en-IN")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+function createWhatsAppSourceMessageHash(message, contactPhone) {
+  const normalizedMessage = normalizeWhatsAppMessageForDedup(message);
+  const normalizedPhone = String(contactPhone || "").replace(/\D/g, "").slice(-10);
+  return crypto.createHash("sha256")
+    .update("gudiya-whatsapp-duty|" + normalizedMessage + "|" + normalizedPhone)
+    .digest("hex");
+}
+
 // One stable WhatsApp identity shared by inbox publishing and direct duty imports.
 // Ignore group names, forwarding footers, emoji, punctuation and formatting so the
 // same duty copied to several groups still has one identity.
