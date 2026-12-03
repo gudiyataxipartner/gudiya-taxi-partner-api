@@ -99,10 +99,19 @@ assert.equal(production.parseWhatsAppDutyForAutoPublish(hindiRequest).complete, 
   "Hindi gadi chahiye message with all details must auto-publish");
 console.log("AUTO-PUBLISH — Hindi गाड़ी चाहिए message with all six details");
 
+const missingDateRequest =
+  "REQUIRED INNOVA CRYSTA\nPickup: Ranthambore\nDrop: Delhi Airport\nTime: 7:30 AM\nContact: 9414212892";
+const parsedMissingDate = production.parseWhatsAppDutyForAutoPublish(missingDateRequest);
+assert.equal(parsedMissingDate.complete, true,
+  "A missing date alone is the explicit one-hour auto-book exception");
+assert.equal(parsedMissingDate.dutyDate, "", "Date must remain missing so scheduler applies the one-hour rule");
+assert.equal(parsedMissingDate.dutyTime, "07:30");
+console.log("AUTO-PUBLISH — date missing alone; existing scheduler moves it to Booked after one hour");
+
 const incompleteCases = [
   {
-    label: "Missing date remains Pending Review",
-    message: "REQUIRED INNOVA CRYSTA\nPickup: Ranthambore\nDrop: Delhi Airport\nTime: 7:30 AM\nContact: 9414212892",
+    label: "Missing both date and time remains Pending Review",
+    message: "REQUIRED INNOVA CRYSTA\nPickup: Ranthambore\nDrop: Delhi Airport\nContact: 9414212892",
   },
   {
     label: "Missing time remains Pending Review",
@@ -155,10 +164,14 @@ assert(source.includes("async function notifyWhatsAppAdminUser(title, body, extr
   "WhatsApp events must have an Admin-device push notification path");
 assert(source.includes("await notifyWhatsAppAdminUser(title, body, extraData)"),
   "Admin notifications must trigger the configured Admin user's push");
-assert(source.includes("if (!dutyDate) return res.status(422)"),
-  "Manual publishing must reject a missing date");
-assert(source.includes("if (!dutyTime) return res.status(422)"),
-  "Manual publishing must reject a missing time");
+const publishStart = source.indexOf('app.post("/api/admin/whatsapp-duties/:id/publish"');
+const publishEnd = source.indexOf('\n\n// Distance is only accepted', publishStart);
+assert(publishStart >= 0 && publishEnd > publishStart, "Admin WhatsApp publish endpoint must exist");
+const publishRoute = source.slice(publishStart, publishEnd);
+assert(!publishRoute.includes("if (!dutyDate)"),
+  "Manual publishing must preserve the missing-date one-hour auto-book exception");
+assert(publishRoute.includes("if (!dutyTime)"),
+  "Manual publishing must keep time mandatory so incomplete records stay Pending Review");
 
 const directStart = source.indexOf('app.post("/api/duties/import/whatsapp"');
 const directEnd = source.indexOf('\n\napp.post("/api/duties"', directStart);
