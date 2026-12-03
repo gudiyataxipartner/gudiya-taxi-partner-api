@@ -1126,12 +1126,11 @@ function isUrgentWhatsAppDutyRequest(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   const urgency = /\b(?:urgent|urgently|immediate|immediately|asap|right\s+now|now|abhi|turant|tatkal|tatkaal|jaldi|foran)\b|अभी|तुरंत|तत्काल|फौरन|जल्दी|अर्जेंट/i.test(message);
   const vehicleNeed =
-    /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\b.{0,45}\b(?:chahiye|chahie|chaahiye|required|needed|need|abhi|now|urgent|turant|jaldi)\b/i.test(message) ||
-    /\b(?:urgent|urgently|immediate|immediately|asap|abhi|now|turant|tatkal|jaldi)\b.{0,45}\b(?:gaadi|gadi|vehicle|car|cab|taxi|innova|ertiga|dzire|sedan|suv)\b/i.test(message) ||
-    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|अभी|तुरंत|जल्दी|फौरन)|(?:अभी|तुरंत|जल्दी|फौरन).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,20}(?:चाहिए|चाहिये)?/i.test(message);
+    /\b(?:gaadi|gadi|vehicle|car|cab|taxi|innova|crysta|ertiga|dzire|sedan|suv)\b.{0,45}\b(?:(?:abhi|urgent|urgently|immediate|turant|jaldi)\s+)?(?:chahiye|chahie|chaahiye|required|needed|need)\b/i.test(message) ||
+    /\b(?:urgent|urgently|immediate|immediately|asap|abhi|now|turant|tatkal|jaldi)\b.{0,45}\b(?:gaadi|gadi|vehicle|car|cab|taxi|innova|crysta|ertiga|dzire|sedan|suv)\b/i.test(message) ||
+    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:(?:अभी|तुरंत|जल्दी|फौरन)\s*)?(?:चाहिए|चाहिये)|(?:अभी|तुरंत|जल्दी|फौरन).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,20}(?:चाहिए|चाहिये)?/i.test(message);
   return urgency && vehicleNeed && !isWhatsAppAvailableVehicleMessage(message);
 }
-
 function isWhatsAppDutyRequestMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   if (!message || isWhatsAppAvailableVehicleMessage(message)) return false;
@@ -1815,7 +1814,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   parsed.isUrgentRequest = parsed.isDutyRequest && isUrgentWhatsAppDutyRequest(original);
   if (parsed.isUrgentRequest && (!parsed.dutyDate || !parsed.dutyTime)) {
     const defaults = getIndiaDutyTimeDefaults(now, 30);
-    if (!parsed.dutyDate) parsed.dutyDate = defaults.futureDate;
+    if (!parsed.dutyDate) parsed.dutyDate = defaults.todayDate;
     if (!parsed.dutyTime) parsed.dutyTime = defaults.futureTime;
   }
 
