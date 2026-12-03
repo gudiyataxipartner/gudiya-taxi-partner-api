@@ -24,7 +24,7 @@ jobs:
           set -euo pipefail
           grep -Fq "async function ensureExpiredDutiesBooked()" src/server.js
           grep -Fq 'await ensureExpiredDutiesBooked();' src/server.js
-          grep -Fq "(duty_date + duty_time) <= (now() AT TIME ZONE 'Asia/Kolkata')" src/server.js
+          grep -Fq "((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') <= (now() - INTERVAL '30 minutes')" src/server.js
           grep -Fq "created_at <= now() - INTERVAL '1 hour'" src/server.js
           grep -Fq "d.created_at > now() - CASE" src/server.js
           grep -Fq "WHEN d.source_type='whatsapp' AND d.duty_date IS NULL THEN INTERVAL '1 hour'" src/server.js
