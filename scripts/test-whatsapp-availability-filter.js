@@ -105,7 +105,7 @@ assert.equal(production.parseWhatsAppDutyForAutoPublish(hindiRequest).complete, 
 console.log("AUTO-PUBLISH — Hindi गाड़ी चाहिए message with all six details");
 
 const premiumCabDutyMessage =
-  "🚖✨ GURU JI TRAVELS ✨🚖\\n💎 PREMIUM CAB DUTY 💎\\nVehicle: Sedan\\nPickup: Shimla\\nDrop: Jalandhar\\nReporting Time: 09:00 AM\\nSAM: 8146483947";
+  "🚖✨ GURU JI TRAVELS ✨🚖\n💎 PREMIUM CAB DUTY 💎\nVehicle: Sedan\nPickup: Shimla\nDrop: Jalandhar\nReporting Time: 09:00 AM\nSAM: 8146483947";
 assert.equal(production.isWhatsAppDutyRequestMessage(premiumCabDutyMessage), true,
   "Structured PREMIUM CAB DUTY with vehicle, pickup, drop, time and one contact must be reviewable");
 const premiumCabDutyParsed = production.parseWhatsAppDutyForAutoPublish(premiumCabDutyMessage);
