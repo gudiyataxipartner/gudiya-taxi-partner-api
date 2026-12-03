@@ -1153,9 +1153,7 @@ function isWhatsAppDutyRequestMessage(value) {
     (/\b(?:date|time|reporting|one[\s-]*way|round[\s-]*trip|local)\b/i.test(message) ||
       /\b\d{1,2}[\/.-]\d{1,2}[\/.-]20\d{2}\b|\b\d{1,2}[:.]\d{2}\s*(?:am|pm)\b/i.test(message));
 
-  // Treat only explicit duty-request language as a duty. A route or vehicle model
-  // by itself is not enough to create a review item from ordinary group chatter.
-  return requiredDuty || vehicleWanted || dutyAvailable || urgentDuty;
+  return requiredDuty || vehicleWanted || dutyAvailable || urgentDuty || (hasVehicle && structuredDuty);
 }
 function cleanWhatsAppPosterName(value) {
   let name = String(value || "").trim();
@@ -1816,10 +1814,10 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   parsed.isUrgentRequest = parsed.isDutyRequest && isUrgentWhatsAppDutyRequest(original);
   if (parsed.isUrgentRequest && (!parsed.dutyDate || !parsed.dutyTime)) {
     const defaults = getIndiaDutyTimeDefaults(now, 30);
-    // If either date or time is absent on an urgent request, use one consistent
-    // server-generated timestamp: India date and current India time + 30 minutes.
-    parsed.dutyDate = defaults.futureDate;
-    parsed.dutyTime = defaults.futureTime;
+    // Use today's India date; if +30 minutes crosses midnight, use the next date
+    // so the generated duty timestamp is still exactly 30 minutes in the future.
+    if (!parsed.dutyDate) parsed.dutyDate = defaults.futureDate;
+    if (!parsed.dutyTime) parsed.dutyTime = defaults.futureTime;
   }
 
   const parsedDate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
@@ -1954,10 +1952,7 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
     const contactPhone = extractIndianMobile(message) || extractIndianMobile(senderPhone);
     const hash = createWhatsAppSourceMessageHash(message, contactPhone || senderPhone);
     const isAvailableVehicle = isWhatsAppAvailableVehicleMessage(message);
-    const isDutyRequest = isWhatsAppDutyRequestMessage(message);
-    // Vehicle-availability posts and ordinary group chatter are discarded;
-    // only recognized duty requests enter Pending Review or Auto-Publish.
-    const initialStatus = (isAvailableVehicle || !isDutyRequest) ? "ignored" : "pending";
+    const initialStatus = isAvailableVehicle ? "ignored" : "pending";
     const result = await queryWhatsAppInboxInsertWithRetry(`INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status)
       VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO UPDATE SET status='pending',reviewed_at=NULL WHERE admin_whatsapp_duties.status='ignored' AND admin_whatsapp_duties.reviewed_at IS NULL AND $6='pending' RETURNING id,status`,
       [groupName,senderName||null,/^[6-9]\d{9}$/.test(senderPhone)?senderPhone:null,message,hash,initialStatus]);
@@ -1987,7 +1982,7 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
         );
       }
     }
-    return res.status(201).json({ok:true,duplicate:!result.rowCount,ignored:initialStatus === "ignored",item:result.rows[0]||null,autoPublished:autoPublish?.published===true,dutyId:autoPublish?.dutyId||null});
+    return res.status(201).json({ok:true,duplicate:!result.rowCount,ignored:isAvailableVehicle,item:result.rows[0]||null,autoPublished:autoPublish?.published===true,dutyId:autoPublish?.dutyId||null});
   } catch(e) { next(e); }
 });
 app.get("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
@@ -2052,11 +2047,11 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
       await client.query("ROLLBACK"); transactionOpen = false;
       return res.status(404).json({error:"Pending WhatsApp duty not found"});
     }
-    if (isWhatsAppAvailableVehicleMessage(inbox.rows[0].message_text) || !isWhatsAppDutyRequestMessage(inbox.rows[0].message_text)) {
+    if (isWhatsAppAvailableVehicleMessage(inbox.rows[0].message_text)) {
       await client.query("UPDATE admin_whatsapp_duties SET status='ignored',reviewed_at=now() WHERE id=$1",[id]);
       await client.query("COMMIT"); transactionOpen = false;
       client.release(); client = null;
-      return res.json({ok:true,ignored:true,reason:"Message is not a duty request and was not published"});
+      return res.json({ok:true,ignored:true,reason:"Available vehicle information is not a duty and was not published"});
     }
     // This is the explicit Admin "Review complete – Publish" path.
     // The Admin has supplied and the API has already validated pickup, drop,
@@ -2141,8 +2136,8 @@ app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
     const senderPhone = String(req.body.senderPhone || "").replace(/\D/g, "").slice(-10);
     const message = String(req.body.message || "").trim().slice(0, 5000);
     if (!groupName || !message) return res.status(400).json({ error: "WhatsApp group and message are required" });
-    if (isWhatsAppAvailableVehicleMessage(message) || !isWhatsAppDutyRequestMessage(message)) {
-      return res.json({ ok: true, ignored: true, reason: "Message is not a duty request and was not imported" });
+    if (isWhatsAppAvailableVehicleMessage(message)) {
+      return res.json({ ok: true, ignored: true, reason: "Available vehicle information is not a duty and was not published" });
     }
 
     const parsed = parseWhatsAppDutyForAutoPublish(message, senderPhone);
