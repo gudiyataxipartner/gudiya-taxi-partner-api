@@ -125,6 +125,40 @@ assert.equal(sikarJaisalmerParsed.complete, false,
   "Missing source date must remain pending until an Admin supplies and validates it");
 console.log("PENDING REVIEW — Sikar to Jaisalmer structured duty recognized; date remains mandatory");
 
+const sikarJaisalmerCompleteMessage =
+  "Sikar to Jaisalmer\\nOne way\\nInnova Crysta\\nDate 04/12/2026\\nTime 5.00am kl mrng me\\nCall 9001520070";
+const sikarJaisalmerCompleteParsed = production.parseWhatsAppDutyForAutoPublish(sikarJaisalmerCompleteMessage);
+assert.equal(sikarJaisalmerCompleteParsed.isDutyRequest, true,
+  "The complete Sikar-Jaisalmer message must be recognized without a REQUIRED keyword");
+assert.equal(sikarJaisalmerCompleteParsed.complete, true,
+  "The complete Sikar-Jaisalmer message with Date must be eligible for auto-publish");
+assert.equal(sikarJaisalmerCompleteParsed.pickupCity.toLowerCase(), "sikar");
+assert.equal(sikarJaisalmerCompleteParsed.dropCity.toLowerCase(), "jaisalmer");
+assert.equal(sikarJaisalmerCompleteParsed.vehicleType, "Innova Crysta");
+assert.equal(sikarJaisalmerCompleteParsed.tripType, "one_way");
+assert.equal(sikarJaisalmerCompleteParsed.dutyDate, "2026-12-04");
+assert.equal(sikarJaisalmerCompleteParsed.dutyTime, "05:00");
+assert.equal(sikarJaisalmerCompleteParsed.contactPhone, "9001520070");
+console.log("AUTO-PUBLISH ELIGIBLE — complete Sikar to Jaisalmer structured duty");
+
+const manualPublishStart = source.indexOf('app.post("/api/admin/whatsapp-duties/:id/publish"');
+const manualPublishEnd = source.indexOf("// Distance is only accepted", manualPublishStart);
+assert(manualPublishStart >= 0 && manualPublishEnd > manualPublishStart,
+  "Manual WhatsApp publish API route must exist");
+const manualPublishRoute = source.slice(manualPublishStart, manualPublishEnd);
+assert(!manualPublishRoute.includes("isWhatsAppDutyRequestMessage("),
+  "Manual reviewed duties must not be blocked by the WhatsApp keyword classifier");
+assert(manualPublishRoute.includes("isWhatsAppAvailableVehicleMessage("),
+  "Manual reviewed duties must still block availability-only vehicle advertisements");
+assert(manualPublishRoute.includes("if (!pickup || !drop || !vehicle ||"),
+  "Manual reviewed duties must still require pickup, drop, vehicle and trip type");
+assert(manualPublishRoute.includes('if (!dutyTime)') && manualPublishRoute.includes('if (!dutyDate)'),
+  "Manual reviewed duties must still require Date and Time");
+assert(manualPublishRoute.includes("extractIndianMobile(b.contactPhone)"),
+  "Manual reviewed duties must accept the contact number entered in Admin");
+console.log("MANUAL PUBLISH — no keyword gate; all required fields and availability guard remain");
+
+
 
 
 const jdToursRequest =
