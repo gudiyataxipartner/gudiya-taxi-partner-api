@@ -39,6 +39,10 @@ function broadcastDutyUpdate() {
     }
   }
 }
+function isWhatsAppDutyImportEnabled() {
+  const value = String(process.env.WHATSAPP_DUTY_IMPORT_ENABLED ?? "true").trim().toLowerCase();
+  return !["0", "false", "off", "no", "paused", "disabled"].includes(value);
+}
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl:
@@ -1763,6 +1767,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "") {
 }
 
 async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
+  if (!isWhatsAppDutyImportEnabled()) return { published: false, reason: "whatsapp_import_paused" };
   if (!parsed?.complete) return { published: false, reason: "incomplete" };
   const vendorPhone = String(process.env.WHATSAPP_VENDOR_PHONE || "").replace(/\D/g, "").slice(-10);
   if (!/^[6-9]\d{9}$/.test(vendorPhone)) return { published: false, reason: "vendor_not_configured" };
@@ -1861,6 +1866,14 @@ async function recordWhatsAppAdminNotification(title, body, kind, extraData = {}
 // Admin WhatsApp notification inbox endpoints used by the Admin Android app.
 app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
   try {
+    // Acknowledge-but-discard paused notifications so the existing Admin APK clears
+    // its local notification queue without retry loops or HTTP errors. No DB row is created.
+    if (!isWhatsAppDutyImportEnabled()) {
+      return res.status(200).json({
+        ok: true, duplicate: true, paused: true, imported: false,
+        message: "WhatsApp Duty Import फिलहाल रोका गया है।"
+      });
+    }
     await ensureWhatsAppInboxSchema();
     const groupName = String(req.body.groupName || "").trim().slice(0,180);
     const senderName = String(req.body.senderName || "").trim().slice(0,180);
@@ -1925,6 +1938,9 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
   let client;
   let transactionOpen = false;
   try {
+    if (!isWhatsAppDutyImportEnabled()) {
+      return res.status(423).json({error:"WhatsApp Group Duty Import और Publish फिलहाल रोके गए हैं।"});
+    }
     await ensureWhatsAppInboxSchema();
     await ensureWhatsAppDutySchema();
     const id = Number(req.params.id);
@@ -2041,6 +2057,9 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
 // existing manual duty posting endpoints and payloads remain unchanged.
 app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
   try {
+    if (!isWhatsAppDutyImportEnabled()) {
+      return res.status(423).json({error:"WhatsApp Group Duty Import फिलहाल रोका गया है।"});
+    }
     await ensureWhatsAppDutySchema();
     await ensureWhatsAppInboxSchema();
     const groupName = String(req.body.groupName || "").trim().slice(0, 180);
