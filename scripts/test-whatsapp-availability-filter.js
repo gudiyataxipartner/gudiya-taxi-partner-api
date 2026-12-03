@@ -6,16 +6,13 @@ const start = source.indexOf("function isWhatsAppAvailableVehicleMessage(value) 
 const end = source.indexOf("\nfunction cleanWhatsAppPosterName", start);
 assert(start >= 0 && end > start, "Availability classifier must exist in server.js");
 
-const normalizer = (value) => String(value || "")
-  .normalize("NFKC")
-  .replace(/[\\u200B-\\u200D\\uFEFF]/g, "")
-  .toLocaleLowerCase("en-IN")
-  .replace(/\\s+/g, " ")
-  .trim();
+const normalizeStart = source.indexOf("function normalizeWhatsAppMessageForDedup(value) {");
+const normalizeEnd = source.indexOf("\\nfunction createWhatsAppSourceMessageHash", normalizeStart);
+assert(normalizeStart >= 0 && normalizeEnd > normalizeStart, "Production normalizer must exist");
 const classifier = new Function(
-  "normalizeWhatsAppMessageForDedup",
-  source.slice(start, end) + "\nreturn isWhatsAppAvailableVehicleMessage;"
-)(normalizer);
+  source.slice(normalizeStart, normalizeEnd) + "\\n" +
+  source.slice(start, end) + "\\nreturn isWhatsAppAvailableVehicleMessage;"
+)();
 
 const cases = [
   {
