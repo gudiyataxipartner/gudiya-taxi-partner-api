@@ -1248,7 +1248,7 @@ app.post(
         }
         // Phone numbers are normalized to a unique 10-digit Indian mobile number above.
         // The referral_code unique index guarantees one code per account.
-        const ownReferralCode = phone;
+        const ownReferralCode = "GTP" + phone;
         const created = await client.query(
           `INSERT INTO users(phone,name,role_mode,password_hash,referral_code,referred_by_user_id)
            VALUES($1,$2,$3,$4,$5,$6)
