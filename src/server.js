@@ -1050,20 +1050,30 @@ function createWhatsAppDutyIdentityKey(duty, contactPhone) {
 // auto-import and the Admin publish endpoint, even when they contain a route.
 function isWhatsAppAvailableVehicleMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
-  const vehicleWords = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|bus|tavera|xylo)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i;
-  const availabilityWords = /\b(?:available|availability|free|vacant|empty)\b|उपलब्ध|खाली|फ्री/i;
+  const vehicleWords = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i;
+  const vehicleNames = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b/i;
   const clearAvailabilityPhrase =
-    /\b(?:available|availability|free|vacant|empty)\b.{0,55}\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|bus|tavera|xylo)\b/i.test(message) ||
-    /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|bus|tavera|xylo)\b.{0,55}\b(?:available|availability|free|vacant|empty)\b/i.test(message) ||
+    /\b(?:available|availability|free|vacant|empty|ready)\b.{0,70}\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b/i.test(message) ||
+    /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b.{0,70}\b(?:available|availability|free|vacant|empty|ready)\b/i.test(message) ||
     /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,24}(?:उपलब्ध|खाली|फ्री)|(?:उपलब्ध|खाली|फ्री).{0,24}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
-  // A vehicle may be described as "free/available" while the sender is
-  // actively offering a route for booking, a drop, a trip or passengers.
-  // Those are actionable transport opportunities: keep them in Pending so
-  // the Admin parser can auto-publish only when route, vehicle, trip and time
-  // are all present. Ignore only plain availability advertisements.
-  const explicitDutyIntent =
-    /\b(?:need|needed|required|requirement|looking for|wanted|book(?:ing)?|drop|pickup|one[\s-]*way|one[\s-]*side|round[\s-]*trip|local(?:\s+booking|\s+duty)?|trip|tour|ride|passenger|customer|sawari|journey|fare|driver payment)\b|चाहिए|जरूरत|आवश्यकता|आवश्यक|बुकिंग|ड्रॉप|पिकअप|सवारी|यात्री|भाड़ा|किराया|रूट|यात्रा|दूर|जाना|आना/i.test(message);
-  return vehicleWords.test(message) && availabilityWords.test(message) && clearAvailabilityPhrase && !explicitDutyIntent;
+  // Roman-Hindi availability posts commonly say "gadi khali aa rahi",
+  // "khali ja rahi", or "gadi mil jayegi". These are vehicle offers, not trips.
+  const romanHindiVehicleOffer =
+    /\b(?:khali|khaali|empty|vacant|free|available|ready)\b.{0,70}\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b/i.test(message) ||
+    /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b.{0,70}\b(?:khali|khaali|empty|vacant|free|available|ready|mil\s+jayegi?|mil\s+sakti|mil\s+rahi|aa\s+rahi|aa\s+rhi|ja\s+rahi|ja\s+rhi)\b/i.test(message);
+  const askingForPassengerOrBooking =
+    /\b(?:koi|kisi|jiski|jis\s+ki|any|whoever)\b.{0,45}\b(?:sawari|passenger|customer|booking)\b.{0,45}\b(?:ho|mile|mil|to|call|contact)\b/i.test(message) ||
+    /\b(?:sawari|passenger|customer|booking)\b.{0,35}\b(?:ho\s+to|mile\s+to|mil\s+jaye|mil\s+jaye\s+to|available|to\s+call)\b/i.test(message);
+  // A real booking request must explicitly ask/require a vehicle. Generic words
+  // such as route, drop, booking, passenger, or sawari do NOT turn an empty-car
+  // advertisement into a duty request.
+  const explicitVehicleRequest =
+    /\b(?:need|needed|required|requirement|looking\s+for|want(?:ed)?|request(?:ed)?|please\s+arrange)\b.{0,70}\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b/i.test(message) ||
+    /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|swift|sedan|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus)\b.{0,35}\b(?:needed|required|chahiye|chahie|zarurat|jarurat)\b/i.test(message) ||
+    /(?:चाहिए|चाहिये|जरूरत|आवश्यकता).{0,35}(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी|वाहन|इनोवा|अर्टिगा|डिजायर)|(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी|वाहन).{0,35}(?:चाहिए|चाहिये|जरूरत|आवश्यकता)/i.test(message);
+  return vehicleWords.test(message) &&
+    (clearAvailabilityPhrase || romanHindiVehicleOffer || askingForPassengerOrBooking) &&
+    !explicitVehicleRequest;
 }
 function cleanWhatsAppPosterName(value) {
   let name = String(value || "").trim();
