@@ -158,6 +158,37 @@ assert(manualPublishRoute.includes("extractIndianMobile(b.contactPhone)"),
   "Manual reviewed duties must accept the contact number entered in Admin");
 console.log("MANUAL PUBLISH — no keyword gate; all required fields and availability guard remain");
 
+const pauseHelperStart=source.indexOf("function isWhatsAppDutyImportEnabled()");
+const pauseHelperEnd=source.indexOf("const pool = new Pool",pauseHelperStart);
+assert(pauseHelperStart>=0&&pauseHelperEnd>pauseHelperStart,
+  "WhatsApp import pause feature flag must exist before API routes");
+const pauseHelper=source.slice(pauseHelperStart,pauseHelperEnd);
+assert(pauseHelper.includes("WHATSAPP_DUTY_IMPORT_ENABLED")&&pauseHelper.includes('"false"'),
+  "WhatsApp import pause must be controlled by the server environment flag");
+
+const adminInboxStart=source.indexOf('app.post("/api/admin/whatsapp-duties",');
+const adminInboxEnd=source.indexOf('app.get("/api/admin/whatsapp-duties"',adminInboxStart);
+assert(adminInboxStart>=0&&adminInboxEnd>adminInboxStart,"Admin WhatsApp inbox route must exist");
+const adminInboxRoute=source.slice(adminInboxStart,adminInboxEnd);
+assert(adminInboxRoute.includes("if (!isWhatsAppDutyImportEnabled())"),
+  "Admin notification import must stop when the pause flag is off");
+assert(adminInboxRoute.indexOf("if (!isWhatsAppDutyImportEnabled())")<adminInboxRoute.indexOf("INSERT INTO admin_whatsapp_duties"),
+  "Paused notifications must be discarded before they are written to the inbox");
+assert(adminInboxRoute.includes("duplicate: true")&&adminInboxRoute.includes("paused: true"),
+  "Paused notifications must be acknowledged quietly so the installed Admin APK does not retry or show HTTP errors");
+
+assert(manualPublishRoute.includes("if (!isWhatsAppDutyImportEnabled())"),
+  "Manual publish API must be disabled while WhatsApp duty import is paused");
+
+const directImportStart=source.indexOf('app.post("/api/duties/import/whatsapp"');
+const directImportEnd=source.indexOf('app.post("/api/duties"',directImportStart);
+assert(directImportStart>=0&&directImportEnd>directImportStart,"Direct WhatsApp duty import route must exist");
+const directImportRoute=source.slice(directImportStart,directImportEnd);
+assert(directImportRoute.includes("if (!isWhatsAppDutyImportEnabled())"),
+  "Direct WhatsApp import API must also be disabled while paused");
+console.log("WHATSAPP IMPORT PAUSE — Admin inbox, auto-publish, manual publish and direct import are blocked");
+
+
 
 
 
