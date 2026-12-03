@@ -2,21 +2,28 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 
 const source = fs.readFileSync("src/server.js", "utf8");
-const start = source.indexOf("function isWhatsAppAvailableVehicleMessage(value) {");
-const end = source.indexOf("\nfunction cleanWhatsAppPosterName", start);
-assert(start >= 0 && end > start, "Availability classifier must exist in server.js");
 
-const normalizeStart = source.indexOf("function normalizeWhatsAppMessageForDedup(value) {");
-const normalizeEnd = source.indexOf("\nfunction createWhatsAppSourceMessageHash", normalizeStart);
-assert(normalizeStart >= 0 && normalizeEnd > normalizeStart, "Production normalizer must exist");
-const classifier = new Function(
-  source.slice(normalizeStart, normalizeEnd) + "\n" +
-  source.slice(start, end) + "\nreturn isWhatsAppAvailableVehicleMessage;"
+function section(startText, endText, label) {
+  const start = source.indexOf(startText);
+  const end = source.indexOf(endText, start);
+  assert(start >= 0 && end > start, label + " must exist in src/server.js");
+  return source.slice(start, end);
+}
+
+const helpers =
+  section("function extractIndianMobile(value) {", "\n\n// Shared canonical message hashing", "Indian mobile helpers") +
+  section("function normalizeWhatsAppMessageForDedup(value) {", "\nfunction createWhatsAppSourceMessageHash", "WhatsApp normalizer") +
+  section("function isWhatsAppAvailableVehicleMessage(value) {", "\nfunction cleanWhatsAppPosterName", "WhatsApp message classifiers") +
+  section("function parseWhatsAppDutyForAutoPublish(raw, senderPhone = \"\") {", "\nasync function autoPublishWhatsAppInboxDuty", "WhatsApp auto parser");
+
+const production = new Function(
+  helpers +
+  "\nreturn {isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,parseWhatsAppDutyForAutoPublish};"
 )();
 
-const cases = [
+const availabilityCases = [
   {
-    label: "Latest false post #1014: vehicle will be available for anyone with a passenger",
+    label: "Vehicle offer #1014: Ertiga available for anyone with a passenger",
     expected: true,
     message: "Khandwa se Indore ke liye Ertiga gadi mil jayegi jiski bhai sawari Ho sampark Karen tatkal 6261086773",
   },
@@ -46,12 +53,12 @@ const cases = [
     message: "ONE-WAY CAB AVAILABLE INDORE TO BHOPAL Vehicle ERTIGA Free and available today at 6 PM. If any one-way booking is available contact 6262526152",
   },
   {
-    label: "Required Innova Crysta is a real duty request",
+    label: "Required Innova Crysta is a genuine request",
     expected: false,
     message: "REQUIRED INNOVA CRYSTA RANTHAMBORE TO DELHI AIRPORT TIME 7:30 AM CONTACT NUMBER 9414212892",
   },
   {
-    label: "Need Small Car is a real duty request",
+    label: "Need Small Car is a genuine request",
     expected: false,
     message: "Need Small Car Mohali Airport To Mandi gobindgarh 10 PM 7973407913",
   },
@@ -67,9 +74,83 @@ const cases = [
   },
 ];
 
-for (const test of cases) {
-  const actual = classifier(test.message);
+for (const test of availabilityCases) {
+  const actual = production.isWhatsAppAvailableVehicleMessage(test.message);
   assert.equal(actual, test.expected, test.label + " (actual=" + actual + ")");
-  console.log((actual ? "BLOCKED" : "ALLOWED") + " — " + test.label);
+  console.log((actual ? "BLOCKED" : "NOT-AVAILABILITY") + " — " + test.label);
 }
-console.log("WhatsApp availability classifier: " + cases.length + " cases passed.");
+
+const completeRequest =
+  "REQUIRED\nINNOVA CRYSTA\nPickup: Ranthambore\nDrop: Delhi Airport\nDate: 04/12/2026\nTime: 7:30 AM\nContact Number: 9414212892";
+const parsedComplete = production.parseWhatsAppDutyForAutoPublish(completeRequest);
+assert.equal(parsedComplete.isDutyRequest, true, "Explicit REQUIRED vehicle request must be recognized");
+assert.equal(parsedComplete.complete, true, "All six required details must auto-publish");
+assert.equal(parsedComplete.pickupCity, "Ranthambore");
+assert.equal(parsedComplete.dropCity, "Delhi Airport");
+assert.equal(parsedComplete.vehicleType, "Innova Crysta");
+assert.equal(parsedComplete.dutyDate, "2026-12-04");
+assert.equal(parsedComplete.dutyTime, "07:30");
+assert.equal(parsedComplete.contactPhone, "9414212892");
+console.log("AUTO-PUBLISH — complete REQUIRED message with pickup/drop/date/time/mobile/vehicle");
+
+const hindiRequest =
+  "गाड़ी चाहिए\nPickup: Jaipur\nDrop: Delhi\nVehicle: Ertiga\nDate: 04/12/2026\nTime: 06:30pm\nMobile: 9876543210";
+assert.equal(production.parseWhatsAppDutyForAutoPublish(hindiRequest).complete, true,
+  "Hindi gadi chahiye message with all details must auto-publish");
+console.log("AUTO-PUBLISH — Hindi गाड़ी चाहिए message with all six details");
+
+const incompleteCases = [
+  {
+    label: "Missing date remains Pending Review",
+    message: "REQUIRED INNOVA CRYSTA\nPickup: Ranthambore\nDrop: Delhi Airport\nTime: 7:30 AM\nContact: 9414212892",
+  },
+  {
+    label: "Missing time remains Pending Review",
+    message: "REQUIRED INNOVA CRYSTA\nPickup: Ranthambore\nDrop: Delhi Airport\nDate: 04/12/2026\nContact: 9414212892",
+  },
+  {
+    label: "Missing mobile remains Pending Review",
+    message: "REQUIRED INNOVA CRYSTA\nPickup: Ranthambore\nDrop: Delhi Airport\nDate: 04/12/2026\nTime: 7:30 AM",
+  },
+  {
+    label: "Missing vehicle type remains Pending Review",
+    message: "DUTY REQUIRED\nPickup: Ranthambore\nDrop: Delhi Airport\nDate: 04/12/2026\nTime: 7:30 AM\nContact: 9414212892",
+  },
+  {
+    label: "Unclear pickup/drop remains Pending Review",
+    message: "VEHICLE REQUIRED Innova Crysta for 04/12/2026 at 7:30 AM Contact 9414212892",
+  },
+  {
+    label: "No explicit duty or vehicle request remains Pending Review",
+    message: "Innova Crysta Ranthambore to Delhi Airport Date 04/12/2026 Time 7:30 AM Contact 9414212892",
+  },
+  {
+    label: "Two possible contact mobiles remain Pending Review",
+    message: "REQUIRED INNOVA CRYSTA\nPickup: Ranthambore\nDrop: Delhi Airport\nDate: 04/12/2026\nTime: 7:30 AM\nContact: 9414212892 / 9001677060",
+  },
+  {
+    label: "Available vehicle remains blocked, not auto-published",
+    message: "Ertiga is available from Jaipur to Delhi, call 9414212892. Need any booking.",
+  },
+];
+
+for (const test of incompleteCases) {
+  const parsed = production.parseWhatsAppDutyForAutoPublish(test.message);
+  assert.equal(parsed.complete, false, test.label);
+  console.log("PENDING REVIEW — " + test.label);
+}
+
+// The existing expiry policy is intentionally unchanged.
+assert(source.includes("((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') <= (now() - INTERVAL '30 minutes')"),
+  "Scheduled duty expiry must remain pickup date/time + 30 minutes");
+assert(source.includes("created_at <= now() - INTERVAL '1 hour'"),
+  "Unscheduled published duties must retain the one-hour auto-book rule");
+assert(source.includes("auto_booked_at=COALESCE(auto_booked_at,now())"),
+  "Auto-book timestamp must remain idempotent");
+assert(source.includes('INSERT INTO admin_notifications(title,body,kind)'),
+  "WhatsApp events must create Admin notifications");
+assert(source.includes('"नई WhatsApp ड्यूटी"'),
+  "Published duties must retain driver push notifications");
+
+console.log("Expiry, Admin notification, and driver push guards verified.");
+console.log("WhatsApp import classifier and strict auto-publish checks passed.");
