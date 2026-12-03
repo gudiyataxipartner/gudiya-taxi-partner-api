@@ -99,6 +99,17 @@ assert.equal(production.parseWhatsAppDutyForAutoPublish(hindiRequest).complete, 
   "Hindi gadi chahiye message with all details must auto-publish");
 console.log("AUTO-PUBLISH — Hindi गाड़ी चाहिए message with all six details");
 
+const abbreviatedSadanRequest =
+  "Req req req sadan Agra to Delhi drop time morning 7 am mobile no 9414212892";
+assert.equal(production.isWhatsAppDutyRequestMessage(abbreviatedSadanRequest), true,
+  "Abbreviated Req + Sadan wording must be recognized as a genuine vehicle request");
+const parsedAbbreviatedSadan = production.parseWhatsAppDutyForAutoPublish(abbreviatedSadanRequest);
+assert.equal(parsedAbbreviatedSadan.isDutyRequest, true);
+assert.equal(parsedAbbreviatedSadan.complete, false,
+  "A recognized abbreviated request without a date must still remain Pending Review");
+console.log("REQUEST CLASSIFIER — abbreviated Req + Sadan request recognized; missing date stays Pending Review");
+
+
 const missingDateRequest =
   "REQUIRED INNOVA CRYSTA\nPickup: Ranthambore\nDrop: Delhi Airport\nTime: 7:30 AM\nContact: 9414212892";
 const parsedMissingDate = production.parseWhatsAppDutyForAutoPublish(missingDateRequest);
