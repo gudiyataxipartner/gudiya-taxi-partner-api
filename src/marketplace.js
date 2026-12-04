@@ -60,8 +60,8 @@ function requireUserAction(pool, action) {
   return async (req,res,next) => {
     try {
       const r=await pool.query(
-        "SELECT restriction_type,reason,expires_at FROM user_account_restrictions WHERE user_id=$1 AND lifted_at IS NULL AND (expires_at IS NULL OR expires_at>now()) ORDER BY created_at DESC LIMIT 1",
-        [req.auth.user_id]
+        "SELECT restriction_type,reason,expires_at FROM user_account_restrictions WHERE user_id=$1 AND lifted_at IS NULL AND (expires_at IS NULL OR expires_at>now()) AND (restriction_type='suspended' OR ($2='post' AND restriction_type='posting_restricted') OR ($2='accept' AND restriction_type='acceptance_restricted') OR ($2='vehicle' AND restriction_type='posting_restricted')) ORDER BY CASE restriction_type WHEN 'suspended' THEN 0 ELSE 1 END,created_at DESC LIMIT 1",
+        [req.auth.user_id,action]
       );
       const restriction=r.rows[0];
       if (!restriction) return next();
@@ -160,8 +160,8 @@ function registerMarketplaceRoutes(deps) {
 
   app.get("/api/account/security-status",requireAuth,async(req,res,next)=>{
     try {
-      const r=await pool.query("SELECT restriction_type,reason,expires_at,created_at FROM user_account_restrictions WHERE user_id=$1 AND lifted_at IS NULL AND (expires_at IS NULL OR expires_at>now()) ORDER BY created_at DESC LIMIT 1",[req.auth.user_id]);
-      res.json({restriction:r.rows[0]||null});
+      const r=await pool.query("SELECT restriction_type,reason,expires_at,created_at FROM user_account_restrictions WHERE user_id=$1 AND lifted_at IS NULL AND (expires_at IS NULL OR expires_at>now()) ORDER BY CASE restriction_type WHEN 'suspended' THEN 0 WHEN 'posting_restricted' THEN 1 WHEN 'acceptance_restricted' THEN 2 ELSE 3 END,created_at DESC LIMIT 20",[req.auth.user_id]);
+      res.json({restriction:r.rows[0]||null,restrictions:r.rows});
     }catch(e){next(e);}
   });
 
@@ -219,18 +219,22 @@ function registerMarketplaceRoutes(deps) {
     try {
       const id=String(req.params.id||""),action=String(req.body.action||""),note=String(req.body.note||"").trim().slice(0,1000),hours=Math.max(0,Math.min(720,Number(req.body.durationHours||0)));
       if(!/^\d+$/.test(id)||!["dismiss","warning","restrict_posting","restrict_acceptance","suspend","restore"].includes(action))return res.status(400).json({error:"कार्रवाई सही नहीं है।"});
-      const rr=await pool.query("SELECT id,reported_user_id FROM member_reports WHERE id=$1",[id]);if(!rr.rowCount)return res.status(404).json({error:"शिकायत नहीं मिली।"});
+      const rr=await pool.query("SELECT id,reported_user_id,status FROM member_reports WHERE id=$1",[id]);if(!rr.rowCount)return res.status(404).json({error:"शिकायत नहीं मिली।"});
+      if (rr.rows[0].status==="awaiting_response" && action!=="dismiss") return res.status(409).json({error:"पहले संबंधित सदस्य को जवाब देने का अवसर दें।"});
       const userId=rr.rows[0].reported_user_id;let restriction=null;
       if(action==="restrict_posting")restriction="posting_restricted";if(action==="restrict_acceptance")restriction="acceptance_restricted";if(action==="suspend")restriction="suspended";
       const c=await pool.connect();
       try {
         await c.query("BEGIN");
         if(restriction){
-          await c.query("UPDATE user_account_restrictions SET lifted_at=now(),lifted_by=$2 WHERE user_id=$1 AND lifted_at IS NULL",[userId,req.admin&&req.admin.username||"admin"]);
-          await c.query("INSERT INTO user_account_restrictions(user_id,restriction_type,reason,expires_at,created_by) VALUES($1,$2,$3,$4,$5)",
-            [userId,restriction,note||action,hours?new Date(Date.now()+hours*3600000).toISOString():null,req.admin&&req.admin.username||"admin"]);
+          await c.query("UPDATE user_account_restrictions SET lifted_at=now(),lifted_by=$2 WHERE user_id=$1 AND report_id=$3 AND lifted_at IS NULL",[userId,req.admin&&req.admin.username||"admin",id]);
+          await c.query("INSERT INTO user_account_restrictions(user_id,report_id,restriction_type,reason,expires_at,created_by) VALUES($1,$2,$3,$4,$5,$6)",
+            [userId,id,restriction,note||action,hours?new Date(Date.now()+hours*3600000).toISOString():null,req.admin&&req.admin.username||"admin"]);
+        } else if(action==="warning") {
+          await c.query("INSERT INTO user_account_restrictions(user_id,report_id,restriction_type,reason,created_by) VALUES($1,$2,'warning',$3,$4)",
+            [userId,id,note||"Admin warning",req.admin&&req.admin.username||"admin"]);
         } else if(action==="dismiss"||action==="restore") {
-          await c.query("UPDATE user_account_restrictions SET lifted_at=now(),lifted_by=$2 WHERE user_id=$1 AND lifted_at IS NULL",[userId,req.admin&&req.admin.username||"admin"]);
+          await c.query("UPDATE user_account_restrictions SET lifted_at=now(),lifted_by=$2 WHERE user_id=$1 AND report_id=$3 AND lifted_at IS NULL",[userId,req.admin&&req.admin.username||"admin",id]);
         }
         const status=action==="dismiss"?"dismissed":"actioned";
         await c.query("UPDATE member_reports SET status=$1,admin_action=$2,admin_note=$3,reviewed_by=$4,reviewed_at=now(),appeal_status=CASE WHEN $2='restore' THEN 'accepted' ELSE appeal_status END,updated_at=now() WHERE id=$5",
