@@ -3290,7 +3290,7 @@ app.get("/api/admin/documents", marketplaceExtensions.permissionMiddleware(requi
       `
       SELECT d.id, d.user_id, d.document_type, d.status,
         d.created_at, d.reviewed_at, d.valid_until,
-        u.name AS user_name, u.phone, u.role_mode, u.agency_name
+        u.name AS user_name, u.phone, u.role_mode, u.agency_name, u.agency_name
       FROM driver_documents d
       JOIN users u ON u.id=d.user_id
       WHERE ($1='all' OR lower(trim(d.status))=lower(trim($1)))
