@@ -298,6 +298,31 @@ function registerMarketplaceRoutes(deps) {
     }catch(e){next(e);}
   });
 
+  app.get("/api/admin/security-alerts",ap("security:read"),async(req,res,next)=>{
+    try {
+      const status=["all","pending","reviewed","dismissed","actioned"].includes(String(req.query.status||""))?String(req.query.status):"pending";
+      const r=await pool.query("SELECT id,alert_type,subject_type,subject_id,details,status,created_at,reviewed_by,reviewed_at FROM security_alerts WHERE ($1='all' OR status=$1) ORDER BY created_at DESC LIMIT 500",[status]);
+      res.json({alerts:r.rows});
+    }catch(e){next(e);}
+  });
+  app.post("/api/admin/security-alerts/:id/review",ap("security:manage"),async(req,res,next)=>{
+    try {
+      const status=String(req.body.status||"");
+      if(!["reviewed","dismissed","actioned"].includes(status))return res.status(400).json({error:"Alert status गलत है।"});
+      const r=await pool.query("UPDATE security_alerts SET status=$1,reviewed_by=$2,reviewed_at=now() WHERE id=$3 RETURNING id,status",[status,req.admin&&req.admin.username||"admin",req.params.id]);
+      if(!r.rowCount)return res.status(404).json({error:"Security alert नहीं मिला।"});
+      await audit(pool,{actorAdmin:req.admin&&req.admin.username||"admin",action:"security_alert_review",subjectType:"security_alert",subjectId:req.params.id,details:{status,note:req.body.note||""}});
+      res.json({ok:true,alert:r.rows[0]});
+    }catch(e){next(e);}
+  });
+
+  app.get("/api/membership/payments/history",requireAuth,async(req,res,next)=>{
+    try {
+      const r=await pool.query("SELECT id,plan_months,amount_rupees,utr,status,created_at,admin_note FROM membership_payment_requests WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100",[req.auth.user_id]);
+      res.json({payments:r.rows});
+    }catch(e){next(e);}
+  });
+
   app.get("/api/admin/permissions",requireAdmin,(req,res)=>{
     const role=req.admin&&req.admin.role||"super_admin";res.json({role,permissions:ROLE_PERMISSIONS[role]||[],roles:Object.keys(ROLE_PERMISSIONS)});
   });
