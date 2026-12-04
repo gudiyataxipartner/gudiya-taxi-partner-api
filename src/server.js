@@ -1408,7 +1408,7 @@ app.post("/api/driver-verification", requireAuth, async (req, res, next) => {
 });
 app.get("/api/driver-verification", requireAuth, async (req, res, next) => {
   try {
-    await pool.query("UPDATE driver_documents SET status='reverification_required' WHERE user_id=$1 AND valid_until IS NOT NULL AND valid_until<CURRENT_DATE AND status='approved'", [req.auth.user_id]);
+    await pool.query("UPDATE driver_documents SET status='reverification_required' WHERE user_id=$1 AND valid_until IS NOT NULL AND valid_until < (now() AT TIME ZONE 'Asia/Kolkata')::date AND status='approved'", [req.auth.user_id]);
     await pool.query("UPDATE users SET driver_verification='reverification_required',updated_at=now() WHERE id=$1 AND EXISTS (SELECT 1 FROM driver_documents WHERE user_id=$1 AND document_type='driving_licence' AND status='reverification_required')", [req.auth.user_id]);
     const r = await pool.query(
       `SELECT document_type,status,reviewer_note,valid_until,created_at,reviewed_at FROM driver_documents
@@ -3327,6 +3327,8 @@ app.get("/api/admin/users/:id", marketplaceExtensions.permissionMiddleware(requi
 
 app.get("/api/admin/documents", marketplaceExtensions.permissionMiddleware(requireAdmin,"verification:read"), async (req, res, next) => {
   try {
+    await pool.query("UPDATE driver_documents SET status='reverification_required' WHERE valid_until IS NOT NULL AND valid_until < (now() AT TIME ZONE 'Asia/Kolkata')::date AND status='approved'");
+    await pool.query("UPDATE users SET driver_verification='reverification_required',updated_at=now() WHERE EXISTS (SELECT 1 FROM driver_documents WHERE user_id=users.id AND document_type='driving_licence' AND status='reverification_required')");
     const status = String(req.query.status || "all");
     const type = String(req.query.type || "all");
 
