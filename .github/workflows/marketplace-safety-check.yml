@@ -3,6 +3,7 @@ name: Marketplace safety branch checks
 on:
   push:
     branches:
+      - main
       - feature/marketplace-safety-dec-2026
       - hotfix/user-app-version-metadata-20261204
       - feature/member-rating-suspicious-review-clean-20261205
@@ -74,6 +75,7 @@ jobs:
           assert 'app.patch("/api/admin/suspicious-numbers/:id"' in market
           assert "ON CONFLICT(duty_id,rater_user_id) DO NOTHING" in market
           assert "report_count" in market
+          assert "तीन या अधिक अलग सदस्यों" in market
           print("Membership, referral, retention, member rating, suspicious-number and WhatsApp-import-off invariants passed.")
           PY
 
