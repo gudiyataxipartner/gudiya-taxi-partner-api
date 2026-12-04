@@ -51,6 +51,8 @@ jobs:
           assert "auto_booked_at=COALESCE(auto_booked_at,now())" in booked_route
           assert "JOIN user_route_alert_preferences p ON p.user_id=u.id" in server, "Route alert preferences must drive duty notifications."
           assert "p.enabled=TRUE" in server
+          assert "LEFT JOIN user_route_alert_preferences p ON p.user_id=u.id" in server
+          assert "p.enabled=FALSE" in server, "Unfiltered members must retain standard duty notifications."
 
           for source in (server, Path("src/marketplace.js").read_text(encoding="utf-8")):
               for retired_route in ("/api/admin/whatsapp", "/api/whatsapp/import", "/api/whatsapp/inbox"):
