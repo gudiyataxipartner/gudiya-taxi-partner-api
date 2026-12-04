@@ -201,12 +201,22 @@ function registerMarketplaceRoutes(deps) {
       const dutyId=req.body.relatedDutyId&&/^\d+$/.test(String(req.body.relatedDutyId))?String(req.body.relatedDutyId):null;
       if(!/^\d+$/.test(target)||target===String(req.auth.user_id))return res.status(400).json({error:"सदस्य ID सही नहीं है।"});
       if(!["fake_identity","fake_number","payment_issue","misconduct","other"].includes(reason))return res.status(400).json({error:"शिकायत का कारण चुनें।"});
-      const u=await pool.query("SELECT id FROM users WHERE id=$1",[target]);if(!u.rowCount)return res.status(404).json({error:"सदस्य नहीं मिला।"});
+      const u=await pool.query("SELECT id,phone FROM users WHERE id=$1 AND account_deleted_at IS NULL",[target]);if(!u.rowCount)return res.status(404).json({error:"सदस्य नहीं मिला।"});
       if(dutyId){const d=await pool.query("SELECT user_id,accepted_by_user_id FROM duties WHERE id=$1",[dutyId]);if(!d.rowCount||![String(d.rows[0].user_id),String(d.rows[0].accepted_by_user_id||"")].includes(target))return res.status(400).json({error:"यह ड्यूटी इस सदस्य से संबंधित नहीं है।"});}
       const r=await pool.query("INSERT INTO member_reports(reporter_user_id,reported_user_id,related_duty_id,reason,details,status) VALUES($1,$2,$3,$4,$5,'awaiting_response') RETURNING id,status,created_at",[req.auth.user_id,target,dutyId,reason,details]);
       await pool.query("INSERT INTO member_report_events(report_id,actor_user_id,event_type,details) VALUES($1,$2,'report_submitted',$3)",[r.rows[0].id,req.auth.user_id,JSON.stringify({reason,relatedDutyId:dutyId})]);
       if(reason==="fake_number"||reason==="fake_identity")await pool.query("INSERT INTO security_alerts(alert_type,subject_type,subject_id,details) VALUES($1,'user',$2,$3)",
         [reason==="fake_number"?"reported_fake_number":"reported_fake_identity",target,JSON.stringify({reportId:r.rows[0].id,reporterUserId:req.auth.user_id})]);
+      if(reason==="fake_number"){
+        const digits=String(u.rows[0].phone||"").replace(/\\D/g,"");
+        const local=digits.length===12&&digits.startsWith("91")?digits.slice(2):digits.length===10?digits:"";
+        if(local){
+          const count=await pool.query("SELECT COUNT(DISTINCT reporter_user_id)::int AS reporters FROM member_reports WHERE reported_user_id=$1 AND reason='fake_number' AND status IN ('awaiting_response','pending','under_review','actioned')",[target]);
+          const reports=Number(count.rows[0].reporters||1),risk=reports>=3?"high":"watch";
+          const reasonText=reports>=3?"तीन या अधिक अलग सदस्यों ने नंबर को संदिग्ध बताया; Admin सत्यापन जरूरी है।":"सदस्य ने नंबर को संदिग्ध बताया; Admin सत्यापन जरूरी है।";
+          await pool.query("INSERT INTO suspicious_phone_numbers(phone_normalized,risk_level,reason,status,source,report_count,last_reported_at,created_by) VALUES($1,$2,$3,'active','member_report',$4,now(),'system') ON CONFLICT(phone_normalized) DO UPDATE SET risk_level=CASE WHEN suspicious_phone_numbers.risk_level='blocked' THEN 'blocked' ELSE EXCLUDED.risk_level END,reason=EXCLUDED.reason,status='active',source='member_report',report_count=EXCLUDED.report_count,last_reported_at=now(),updated_at=now()",["+91"+local,risk,reasonText,reports]);
+        }
+      }
       await audit(pool,{actorUserId:req.auth.user_id,action:"member_report_submitted",subjectType:"member_report",subjectId:r.rows[0].id,details:{target,reason,relatedDutyId:dutyId}});
       void sendPushToUserIds([target],"आपके अकाउंट के संबंध में शिकायत मिली","जवाब देने के लिए ऐप के शिकायत केंद्र में जाएँ।",{type:"member_report_response",reportId:r.rows[0].id});
       res.status(201).json({ok:true,report:r.rows[0],message:"शिकायत दर्ज हुई। संबंधित सदस्य को जवाब देने का अवसर दिया गया है।"});
