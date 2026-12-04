@@ -644,16 +644,26 @@ app.get("/api/admin/backup/export", marketplaceExtensions.permissionMiddleware(r
   try {
     const tables = {};
     const queries = {
-      users: "SELECT id,name,phone,role_mode,driver_verification,vendor_verification,referral_code,referred_by_user_id,referral_qualified_at,created_at FROM users ORDER BY id",
+      users: "SELECT id,name,phone,agency_name,role_mode,driver_verification,vendor_verification,referral_code,referred_by_user_id,referral_qualified_at,created_at FROM users ORDER BY id",
       duties: "SELECT * FROM duties ORDER BY id",
       subscriptions: "SELECT * FROM subscriptions ORDER BY id",
       membership_payment_requests: "SELECT * FROM membership_payment_requests ORDER BY id",
-      driver_documents: "SELECT id,user_id,document_type,status,reviewer_note,created_at,reviewed_at FROM driver_documents ORDER BY id",
+      driver_documents: "SELECT id,user_id,document_type,status,valid_until,reviewed_by,reviewer_note,doc_sha256,created_at,reviewed_at FROM driver_documents ORDER BY id",
       device_sessions: "SELECT id,user_id,device_id,created_at,last_seen_at,revoked_at FROM device_sessions ORDER BY id",
       audit_log: "SELECT * FROM audit_log ORDER BY id",
       referral_reward_events: "SELECT * FROM referral_reward_events ORDER BY id",
       admin_membership_overrides: "SELECT * FROM admin_membership_overrides ORDER BY user_id",
       admin_notifications: "SELECT * FROM admin_notifications ORDER BY id",
+      user_vehicles: "SELECT id,user_id,vehicle_type,vehicle_model,registration_number,seats,rc_expiry_date,rc_status,rc_reviewer_note,reviewed_by,reviewed_at,rc_sha256,created_at,updated_at FROM user_vehicles ORDER BY id",
+      available_vehicles: "SELECT * FROM available_vehicles ORDER BY id",
+      member_reports: "SELECT * FROM member_reports ORDER BY id",
+      member_report_events: "SELECT * FROM member_report_events ORDER BY id",
+      user_account_restrictions: "SELECT * FROM user_account_restrictions ORDER BY id",
+      duty_events: "SELECT * FROM duty_events ORDER BY id",
+      duplicate_duty_alerts: "SELECT * FROM duplicate_duty_alerts ORDER BY id",
+      security_alerts: "SELECT * FROM security_alerts ORDER BY id",
+      privacy_requests: "SELECT * FROM privacy_requests ORDER BY id",
+      admin_accounts: "SELECT id,username,role,is_active,created_by,created_at,updated_at FROM admin_accounts ORDER BY id",
     };
     for (const [table, query] of Object.entries(queries)) {
       const exists = await pool.query("SELECT to_regclass($1) AS name", ["public." + table]);
