@@ -7,6 +7,7 @@ on:
       - feature/marketplace-safety-dec-2026
       - hotfix/user-app-version-metadata-20261204
       - feature/member-rating-suspicious-review-clean-20261205
+      - feature/whatsapp-duty-import-dec-2026
     paths:
       - "src/**"
       - "schema.sql"
@@ -30,6 +31,8 @@ jobs:
         run: |
           node --check src/server.js
           node --check src/marketplace.js
+      - name: Run WhatsApp duty import parser and safety tests
+        run: node scripts/test-whatsapp-availability-filter.js
 
       - name: Verify membership, referral and duty-retention rules
         run: |
@@ -64,8 +67,10 @@ jobs:
           assert "GUDIYA_USER_APP_MINIMUM_SUPPORTED_VERSION" in server
 
           for source in (server, Path("src/marketplace.js").read_text(encoding="utf-8")):
-              for retired_route in ("/api/admin/whatsapp", "/api/whatsapp/import", "/api/whatsapp/inbox"):
+              for retired_route in ('app.post("/api/admin/whatsapp",', 'app.post("/api/whatsapp/import",', 'app.post("/api/whatsapp/inbox",'):
                   assert retired_route not in source, f"Retired WhatsApp import route found: {retired_route}"
+          assert 'app.post("/api/admin/whatsapp-duties"' in server, "Admin WhatsApp import inbox route must be registered."
+          assert 'app.get("/api/admin/whatsapp-duties"' in server, "Admin WhatsApp Pending Review route must be registered."
 
           market = Path("src/marketplace.js").read_text(encoding="utf-8")
           assert 'app.post("/api/duties/:id/rate"' in market
