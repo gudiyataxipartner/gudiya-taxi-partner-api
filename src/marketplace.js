@@ -368,6 +368,67 @@ function registerMarketplaceRoutes(deps) {
     }catch(e){next(e);}
   });
 
+  // Member reliability: only actual participants of a booked duty can rate one another.
+  app.post("/api/duties/:id/rate",requireAuth,async(req,res,next)=>{
+    try {
+      const id=String(req.params.id||""),stars=Number(req.body.stars),comment=String(req.body.comment||"").trim().slice(0,500);
+      if(!/^\\d+$/.test(id)||!Number.isInteger(stars)||stars<1||stars>5)return res.status(400).json({error:"ड्यूटी और 1 से 5 स्टार की रेटिंग चुनें।"});
+      const d=await pool.query("SELECT id,user_id,accepted_by_user_id,status FROM duties WHERE id=$1",[id]);
+      if(!d.rowCount)return res.status(404).json({error:"ड्यूटी नहीं मिली।"});
+      const duty=d.rows[0],owner=String(duty.user_id),driver=String(duty.accepted_by_user_id||""),actor=String(req.auth.user_id);
+      if(String(duty.status).toLowerCase()!=="booked"||!driver)return res.status(409).json({error:"रेटिंग केवल Booked ड्यूटी पूरी होने के बाद दी जा सकती है।"});
+      const target=actor===owner?driver:actor===driver?owner:null;
+      if(!target)return res.status(403).json({error:"इस ड्यूटी के प्रतिभागी ही रेटिंग दे सकते हैं।"});
+      const result=await pool.query("INSERT INTO member_ratings(duty_id,rater_user_id,rated_user_id,stars,comment) VALUES($1,$2,$3,$4,$5) ON CONFLICT(duty_id,rater_user_id) DO NOTHING RETURNING id,duty_id,rated_user_id,stars,comment,created_at",[id,actor,target,stars,comment]);
+      if(!result.rowCount)return res.status(409).json({error:"आप इस ड्यूटी के लिए पहले ही रेटिंग दे चुके हैं।"});
+      await audit(pool,{actorUserId:req.auth.user_id,action:"member_rating_submitted",subjectType:"member",subjectId:target,details:{dutyId:id,stars}});
+      const summary=await pool.query("SELECT ROUND(AVG(stars)::numeric,1) AS average,COUNT(*)::int AS count FROM member_ratings WHERE rated_user_id=$1",[target]);
+      res.status(201).json({ok:true,rating:result.rows[0],reputation:summary.rows[0]});
+    }catch(e){next(e);}
+  });
+
+  app.get("/api/members/:id/reputation",requireAuth,async(req,res,next)=>{
+    try {
+      const id=String(req.params.id||"");if(!/^\\d+$/.test(id))return res.status(400).json({error:"Member ID सही नहीं है।"});
+      const exists=await pool.query("SELECT id FROM users WHERE id=$1 AND account_deleted_at IS NULL",[id]);
+      if(!exists.rowCount)return res.status(404).json({error:"सदस्य नहीं मिला।"});
+      const r=await pool.query("SELECT ROUND(AVG(stars)::numeric,1) AS average,COUNT(*)::int AS count,COUNT(*) FILTER(WHERE stars=5)::int AS five_star,COUNT(*) FILTER(WHERE stars=4)::int AS four_star,COUNT(*) FILTER(WHERE stars=3)::int AS three_star,COUNT(*) FILTER(WHERE stars=2)::int AS two_star,COUNT(*) FILTER(WHERE stars=1)::int AS one_star FROM member_ratings WHERE rated_user_id=$1",[id]);
+      const x=r.rows[0],average=Number(x.average||0),count=Number(x.count||0);
+      const label=count<3?"नई प्रोफाइल":average>=4.5?"बेहतरीन भरोसेमंद":average>=4?"अच्छी विश्वसनीयता":average>=3?"सामान्य रेटिंग":"कम रेटिंग — ड्यूटी विवरण जाँचें";
+      res.set("Cache-Control","no-store");res.json({memberId:id,average,count,distribution:{5:x.five_star,4:x.four_star,3:x.three_star,2:x.two_star,1:x.one_star},label});
+    }catch(e){next(e);}
+  });
+
+  // Suspicious-number registry is an Admin review aid, not an automatic ban.
+  app.get("/api/admin/suspicious-numbers",ap("security:read"),async(req,res,next)=>{
+    try {
+      const status=["all","active","reviewed","cleared"].includes(String(req.query.status||""))?String(req.query.status):"active";
+      const r=await pool.query("SELECT id,phone_normalized,risk_level,reason,status,source,created_by,created_at,updated_at,reviewed_by,reviewed_at FROM suspicious_phone_numbers WHERE ($1='all' OR status=$1) ORDER BY CASE risk_level WHEN 'blocked' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,updated_at DESC LIMIT 500",[status]);
+      res.set("Cache-Control","no-store");res.json({numbers:r.rows});
+    }catch(e){next(e);}
+  });
+  app.post("/api/admin/suspicious-numbers",ap("security:manage"),async(req,res,next)=>{
+    try {
+      const digits=String(req.body.phone||"").replace(/\\D/g,"");
+      const local=digits.length===12&&digits.startsWith("91")?digits.slice(2):digits.length===10?digits:"";
+      const phone=local?"+91"+local:"",risk=String(req.body.riskLevel||"watch"),reason=String(req.body.reason||"").trim().slice(0,500);
+      if(!/^\\+91[6-9]\\d{9}$/.test(phone)||!["watch","high","blocked"].includes(risk)||!reason)return res.status(400).json({error:"सही भारतीय मोबाइल नंबर, Risk Level और कारण भरें।"});
+      const r=await pool.query("INSERT INTO suspicious_phone_numbers(phone_normalized,risk_level,reason,status,source,created_by) VALUES($1,$2,$3,'active','admin',$4) ON CONFLICT(phone_normalized) DO UPDATE SET risk_level=EXCLUDED.risk_level,reason=EXCLUDED.reason,status='active',updated_at=now(),reviewed_by=NULL,reviewed_at=NULL RETURNING id,phone_normalized,risk_level,reason,status,source,created_at,updated_at",[phone,risk,reason,req.admin&&req.admin.username||"admin"]);
+      await audit(pool,{actorAdmin:req.admin&&req.admin.username||"admin",action:"suspicious_phone_flagged",subjectType:"phone_number",subjectId:r.rows[0].id,details:{riskLevel:risk,source:"admin"}});
+      res.status(201).json({ok:true,number:r.rows[0],message:"नंबर को Admin समीक्षा सूची में जोड़ा गया। इससे अपने-आप किसी सदस्य का अकाउंट बंद नहीं होगा।"});
+    }catch(e){next(e);}
+  });
+  app.patch("/api/admin/suspicious-numbers/:id",ap("security:manage"),async(req,res,next)=>{
+    try {
+      const id=String(req.params.id||""),status=String(req.body.status||""),risk=req.body.riskLevel==null?null:String(req.body.riskLevel),reason=req.body.reason==null?null:String(req.body.reason).trim().slice(0,500);
+      if(!/^\\d+$/.test(id)||!["active","reviewed","cleared"].includes(status)||(risk!==null&&!["watch","high","blocked"].includes(risk)))return res.status(400).json({error:"नंबर की समीक्षा स्थिति सही नहीं है।"});
+      const r=await pool.query("UPDATE suspicious_phone_numbers SET status=$1,risk_level=COALESCE($2,risk_level),reason=COALESCE($3,reason),updated_at=now(),reviewed_by=$4,reviewed_at=now() WHERE id=$5 RETURNING id,phone_normalized,risk_level,reason,status,source,updated_at,reviewed_by,reviewed_at",[status,risk,reason,req.admin&&req.admin.username||"admin",id]);
+      if(!r.rowCount)return res.status(404).json({error:"नंबर रिकॉर्ड नहीं मिला।"});
+      await audit(pool,{actorAdmin:req.admin&&req.admin.username||"admin",action:"suspicious_phone_reviewed",subjectType:"phone_number",subjectId:id,details:{status,riskLevel:risk}});
+      res.json({ok:true,number:r.rows[0]});
+    }catch(e){next(e);}
+  });
+
   app.get("/api/membership/payments/history",requireAuth,async(req,res,next)=>{
     try {
       const r=await pool.query("SELECT id,plan_months,amount_rupees,utr,status,created_at,admin_note FROM membership_payment_requests WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100",[req.auth.user_id]);
