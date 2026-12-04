@@ -1248,6 +1248,8 @@ app.post("/api/driver-verification", requireAuth, async (req, res, next) => {
       });
     if (!["driver", "vendor", "both"].includes(category))
       return res.status(400).json({ error: "सत्यापन का प्रकार सही नहीं है" });
+    const agencyName = String(req.body.agencyName || "").trim().slice(0, 160);
+    if (["vendor","both"].includes(category) && !agencyName) return res.status(400).json({ error: "Travel Agency का नाम भरें।" });
     const docs = Array.isArray(req.body.documents) ? req.body.documents : [];
     if (!docs.length || docs.length > 4)
       return res
@@ -1348,6 +1350,8 @@ app.post("/api/driver-verification", requireAuth, async (req, res, next) => {
           [req.auth.user_id, d.type, ref, encrypted, d.validUntil, d.sha256]
         );
       }
+      if (["vendor","both"].includes(category))
+        await client.query("UPDATE users SET agency_name=$1,updated_at=now() WHERE id=$2",[agencyName,req.auth.user_id]);
       if (category === "both")
         await client.query(
           "UPDATE users SET driver_verification='pending',vendor_verification='pending',updated_at=now() WHERE id=$1",
