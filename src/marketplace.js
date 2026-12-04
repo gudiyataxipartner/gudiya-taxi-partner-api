@@ -270,7 +270,7 @@ function registerMarketplaceRoutes(deps) {
       const id=String(req.params.id||"");const d=await pool.query("SELECT id,user_id,accepted_by_user_id FROM duties WHERE id=$1",[id]);
       if(!d.rowCount)return res.status(404).json({error:"ड्यूटी नहीं मिली।"});
       if(![String(d.rows[0].user_id),String(d.rows[0].accepted_by_user_id||"")].includes(String(req.auth.user_id)))return res.status(403).json({error:"यह ड्यूटी इतिहास देखने की अनुमति नहीं है।"});
-      const r=await pool.query("SELECT id,event_type,old_values,new_values,created_at FROM duty_events WHERE duty_id=$1 ORDER BY created_at,id LIMIT 300",[id]);
+      const r=await pool.query("SELECT id,event_type,actor_user_id,old_values,new_values,created_at FROM duty_events WHERE duty_id=$1 ORDER BY created_at,id LIMIT 300",[id]);
       res.set("Cache-Control","no-store");res.json({dutyId:id,history:r.rows});
     }catch(e){next(e);}
   });
