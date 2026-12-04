@@ -445,8 +445,8 @@ function requireAuth(req, res, next) {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     pool
       .query(
-        `SELECT s.id, s.user_id, s.device_id, s.revoked_at, u.phone, u.name, u.role_mode, u.driver_verification, u.vendor_verification
-      FROM device_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=$1`,
+        `SELECT s.id, s.user_id, s.device_id, s.revoked_at, u.phone, u.name, u.role_mode, u.driver_verification, u.vendor_verification, u.account_deleted_at
+      FROM device_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=$1 AND u.account_deleted_at IS NULL`,
         [decoded.sid]
       )
       .then((r) => {
@@ -3049,7 +3049,7 @@ app.get("/api/admin/users", marketplaceExtensions.permissionMiddleware(requireAd
         CASE WHEN EXISTS(SELECT 1 FROM device_sessions ds WHERE ds.user_id=u.id AND ds.revoked_at IS NULL
           AND ds.last_seen_at>now()-interval '30 days') THEN 'active' ELSE 'inactive' END AS login_status
       FROM users u LEFT JOIN admin_membership_overrides o ON o.user_id=u.id
-      WHERE ($1::text='' OR u.name::text ILIKE '%'||$1::text||'%' OR u.phone::text ILIKE '%'||$1::text||'%' OR u.id::text=$1::text)
+      WHERE u.account_deleted_at IS NULL AND ($1::text='' OR u.name::text ILIKE '%'||$1::text||'%' OR u.phone::text ILIKE '%'||$1::text||'%' OR u.id::text=$1::text)
         AND ($2::text='all' OR u.role_mode::text=$2::text)
         AND (
           $3::text='all'
@@ -3182,62 +3182,69 @@ app.post(
 
 app.delete("/api/admin/users/:id", marketplaceExtensions.permissionMiddleware(requireAdmin,"security:manage"), async (req, res, next) => {
   const id = String(req.params.id || "").trim();
-
-  if (!/^\d+$/.test(id) || Number(id) < 1) {
-    return res.status(400).json({ error: "Invalid user ID" });
-  }
-
-  const client = await pool.connect();
-
+  if (!/^\\d+$/.test(id) || Number(id) < 1) return res.status(400).json({ error: "Invalid user ID" });
   try {
-    await client.query("BEGIN");
-
-    const found = await client.query(
-      "SELECT id, name, phone FROM users WHERE id=$1 FOR UPDATE",
-      [id]
-    );
-
-    if (!found.rowCount) {
-      await client.query("ROLLBACK");
-      return res.status(404).json({ error: "User not found" });
-    }
-
-    const user = found.rows[0];
-
-    await client.query(
-      "INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES($1,$2,$3,$4)",
-      [
-        "admin_user_deleted",
-        "user",
-        String(user.id),
-        JSON.stringify({
-          name: user.name,
-          phone: user.phone,
-          admin: req.admin?.username || "admin-api-key",
-        }),
-      ]
-    );
-
-    await client.query("DELETE FROM users WHERE id=$1", [id]);
-    await client.query("COMMIT");
-
-    res.set("Cache-Control", "no-store");
-    return res.json({ ok: true, deletedUser: user });
-  } catch (e) {
+    await ensureReferralCodeAliasSchema();
+    const client = await pool.connect();
     try {
-      await client.query("ROLLBACK");
-    } catch (_) {}
+      await client.query("BEGIN");
+      const found = await client.query("SELECT id,account_deleted_at FROM users WHERE id=$1 FOR UPDATE", [id]);
+      if (!found.rowCount) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "User not found" });
+      }
+      const userId = String(found.rows[0].id);
+      if (found.rows[0].account_deleted_at) {
+        await client.query("COMMIT");
+        return res.json({ ok: true, alreadyAnonymized: true, userId, message: "यह अकाउंट पहले ही anonymize किया जा चुका है।" });
+      }
 
-    if (e.code === "23503") {
-      return res.status(409).json({
-        error:
-          "User-related data has a foreign-key dependency that is not configured for cascade deletion.",
+      // Remove direct identifiers, identity documents, private RCs and active device credentials.
+      await client.query("DELETE FROM driver_documents WHERE user_id=$1", [userId]);
+      await client.query("DELETE FROM user_vehicles WHERE user_id=$1", [userId]);
+      await client.query("DELETE FROM available_vehicles WHERE user_id=$1", [userId]);
+      await client.query("DELETE FROM device_sessions WHERE user_id=$1", [userId]);
+      await client.query("DELETE FROM push_tokens WHERE user_id=$1", [userId]);
+      await client.query("DELETE FROM user_favorite_duties WHERE user_id=$1", [userId]);
+      await client.query("DELETE FROM user_route_alert_preferences WHERE user_id=$1", [userId]);
+      await client.query("DELETE FROM referral_code_aliases WHERE user_id=$1", [userId]);
+
+      const syntheticPhone = "D" + crypto.randomBytes(8).toString("hex").slice(0, 9);
+      await client.query(
+        `UPDATE users
+            SET phone=$1,name='Deleted User',agency_name=NULL,password_hash=NULL,
+                referral_code=NULL,driver_verification='not_submitted',
+                vendor_verification='not_submitted',account_deleted_at=now(),updated_at=now()
+          WHERE id=$2`,
+        [syntheticPhone, userId]
+      );
+      await client.query(
+        "INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES($1,$2,$3,$4)",
+        ["admin_user_anonymized","user",userId,JSON.stringify({
+          admin:req.admin?.username || "admin-api-key",
+          personalIdentifiersRemoved:true,
+          identityDocumentsRemoved:true,
+          sessionsRevoked:true,
+          financialDutyAndDisputeHistoryRetained:true
+        })]
+      );
+      await client.query("COMMIT");
+      res.set("Cache-Control", "no-store");
+      return res.json({
+        ok:true,
+        anonymized:true,
+        userId,
+        message:"अकाउंट बंद और anonymize कर दिया गया है। Login, personal contact, documents और device sessions हटाए गए हैं; Duty, payment, complaint और audit history सुरक्षित रखी गई है।"
       });
+    } catch (e) {
+      await client.query("ROLLBACK").catch(()=>{});
+      if (e.code === "23503") return res.status(409).json({error:"Account के किसी related record को सुरक्षित रूप से anonymize नहीं किया जा सका। कोई data delete नहीं किया गया।"});
+      return next(e);
+    } finally {
+      client.release();
     }
-
-    next(e);
-  } finally {
-    client.release();
+  } catch (e) {
+    return next(e);
   }
 });
 
