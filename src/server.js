@@ -1097,18 +1097,23 @@ app.post(
   }
 );
 
-app.get("/api/me", requireAuth, (req, res) =>
-  res.json({
-    user: {
-      id: req.auth.user_id,
-      phone: req.auth.phone,
-      name: req.auth.name,
-      roleMode: req.auth.role_mode,
-      driverVerification: req.auth.driver_verification,
-      vendorVerification: req.auth.vendor_verification,
-    },
-  })
-);
+app.get("/api/me", requireAuth, async (req, res, next) => {
+  try {
+    const result = await pool.query(
+      "SELECT id,phone,name,role_mode,driver_verification,vendor_verification,agency_name FROM users WHERE id=$1",
+      [req.auth.user_id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: "User account नहीं मिला।" });
+    const u = result.rows[0];
+    res.set("Cache-Control", "no-store");
+    return res.json({ user: {
+      id: u.id, phone: u.phone, name: u.name, roleMode: u.role_mode,
+      driverVerification: u.driver_verification,
+      vendorVerification: u.vendor_verification,
+      agencyName: u.agency_name || ""
+    }});
+  } catch (error) { next(error); }
+});
 app.patch("/api/me", requireAuth, async (req, res, next) => {
   try {
     const name = String(req.body.name || "")
@@ -1119,7 +1124,7 @@ app.patch("/api/me", requireAuth, async (req, res, next) => {
       return res.status(400).json({ error: "Invalid role mode" });
     const r = await pool.query(
       `UPDATE users SET name=$1, role_mode=$2, updated_at=now() WHERE id=$3
-      RETURNING id,phone,name,role_mode,driver_verification,vendor_verification`,
+      RETURNING id,phone,name,role_mode,driver_verification,vendor_verification,agency_name`,
       [name, role, req.auth.user_id]
     );
     res.json({ user: r.rows[0] });
