@@ -71,7 +71,11 @@ async function ensureWhatsAppDutySchema() {
         await client.query("ALTER TABLE duties ADD COLUMN IF NOT EXISTS source_group TEXT");
         await client.query("ALTER TABLE duties ADD COLUMN IF NOT EXISTS source_poster_name TEXT");
         await client.query("ALTER TABLE duties ADD COLUMN IF NOT EXISTS source_poster_phone TEXT");
+        await client.query("ALTER TABLE duties ADD COLUMN IF NOT EXISTS source_identity_key TEXT");
+        await client.query("CREATE UNIQUE INDEX IF NOT EXISTS duties_source_identity_key_unique ON duties(source_identity_key) WHERE source_identity_key IS NOT NULL");
         await client.query("CREATE INDEX IF NOT EXISTS duties_whatsapp_missing_date_autobook_idx ON duties(created_at,id) WHERE source_type='whatsapp' AND duty_date IS NULL AND status IN ('open','accepted')");
+        await client.query("CREATE TABLE IF NOT EXISTS admin_whatsapp_duties (id BIGSERIAL PRIMARY KEY,source_message_hash TEXT NOT NULL UNIQUE,group_name TEXT NOT NULL,sender_name TEXT NOT NULL DEFAULT '',sender_phone TEXT NOT NULL DEFAULT '',package_name TEXT NOT NULL DEFAULT '',raw_message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'received' CHECK(status IN ('received','pending_review','published','ignored','failed')),parsed_data JSONB NOT NULL DEFAULT '{}'::jsonb,review_reason TEXT NOT NULL DEFAULT '',attempt_count INTEGER NOT NULL DEFAULT 0,duty_id BIGINT REFERENCES duties(id) ON DELETE SET NULL,received_at TIMESTAMPTZ NOT NULL DEFAULT now(),last_attempt_at TIMESTAMPTZ,last_error TEXT NOT NULL DEFAULT '',published_at TIMESTAMPTZ,created_at TIMESTAMPTZ NOT NULL DEFAULT now(),updated_at TIMESTAMPTZ NOT NULL DEFAULT now())");
+        await client.query("CREATE INDEX IF NOT EXISTS admin_whatsapp_duties_pending_idx ON admin_whatsapp_duties(status,received_at,id) WHERE status IN ('received','pending_review','failed')");
         await client.query("COMMIT");
       } catch (error) {
         try { await client.query("ROLLBACK"); } catch (_) {}
