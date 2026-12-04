@@ -388,9 +388,9 @@ async function getPublishedAdminAppVersionInfo() {
   // The Admin repository is private. This version floor keeps Admin updates
   // discoverable even when Render still has older environment metadata.
   const minimumRelease = {
-    latestVersion: "1.1.25",
-    apkUrl: "https://github.com/gudiyataxipartner/gudiya-taxi-partner-admin/releases/download/admin-v1.1.25/Gudiya-Taxi-Partner-Admin-release.apk",
-    releaseUrl: "https://github.com/gudiyataxipartner/gudiya-taxi-partner-admin/releases/tag/admin-v1.1.25",
+    latestVersion: "1.1.26",
+    apkUrl: "https://github.com/gudiyataxipartner/gudiya-taxi-partner-admin/releases/download/admin-v1.1.26/Gudiya-Taxi-Partner-Admin-release.apk",
+    releaseUrl: "https://github.com/gudiyataxipartner/gudiya-taxi-partner-admin/releases/tag/admin-v1.1.26",
   };
   const configuredVersion = String(process.env.GUDIYA_ADMIN_APP_LATEST_VERSION || "").trim();
   const configuredApkUrl = String(process.env.GUDIYA_ADMIN_APP_APK_URL || "").trim();
