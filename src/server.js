@@ -843,7 +843,7 @@ async function qualifyReferralIfEligible(client, userId) {
     total >= 50
       ? [
           { milestone: 15, months: 1 },
-          { milestone: 50, months: 2 },
+          { milestone: 50, months: 3 },
         ]
       : total >= 15
       ? [{ milestone: 15, months: 1 }]
@@ -2111,7 +2111,7 @@ app.get("/api/referrals", requireAuth, async (req, res, next) => {
 });
 
 // Direct UPI payments: a submitted UTR stays pending until an admin verifies the money in the bank.
-const UPI_PLANS = { 1: 51, 3: 151, 6: 301 };
+const UPI_PLANS = { 1: 51 };
 app.post(
   "/api/membership/payments",
   requireAuth,
@@ -2231,8 +2231,6 @@ app.get("/api/membership", requireAuth, async (req, res, next) => {
       plan: "Gudiya Taxi Partner सदस्यता",
       plans: [
         { months: 1, amountRupees: 51 },
-        { months: 3, amountRupees: 151 },
-        { months: 6, amountRupees: 301 },
       ],
       autopayOnly: false,
       paymentAvailable: true,
@@ -3252,7 +3250,8 @@ app.get(
       if (!bytes.length)
         return res.status(404).json({ error: "Document file is empty" });
       const filename = String(decoded.filename || "document").replace(
-        /[\\r\\n"\\\\]/g, "_" ); res.set("Content-Type", decoded.mime || "application/octet-stream"); res.set("Content-Disposition", `inline; filename="${filename}"`); res.set("Cache-Control", "no-store"); return res.send(bytes); } catch (e) { next(e); } } ); app.post( "/api/admin/documents/:id/review", requireAdmin, async (req, res, next) => { const id = String(req.params.id || ""); const status = String(req.body?.status || "") .toLowerCase() .trim(); if (!/^\d+$/.test(id)) return res.status(400).json({ error: "Invalid document ID" }); if (!["approved", "rejected"].includes(status)) { return res .status(400) .json({ error: "status must be approved or rejected" }); } const client = await pool.connect(); try { await client.query("BEGIN"); const updated = await client.query( `UPDATE driver_documents SET status=$1, reviewer_note=$2, reviewed_at=now() WHERE id=$3 AND lower(trim(status))='pending' RETURNING user_id, document_type`, [status, String(req.body?.note || "").slice(0, 500), id] ); if (!updated.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Pending document not found" }); } const { user_id: userId, document_type: documentType } = updated.rows[0]; const category = String(documentType).startsWith("vendor_") ? "vendor" : "driver"; const requiredTypes = category === "vendor" ? ["vendor_aadhaar"] : ["aadhaar", "driving_licence", "vehicle_rc"]; const counts = await client.query( `SELECT count(*) FILTER (WHERE lower(trim(status))='pending')::int AS pending, count(*) FILTER (WHERE lower(trim(status))='rejected')::int AS rejected, count(*) FILTER (WHERE lower(trim(status))='approved')::int AS approved FROM driver_documents WHERE user_id=$1 AND document_type = ANY($2::text[])`, [userId, requiredTypes] ); const c = counts.rows[0]; let verification = "pending"; if (Number(c.rejected) > 0) verification = "rejected"; else if ( Number(c.pending) === 0 && Number(c.approved) >= (category === "vendor" ? 1 : 3) ) { verification = "approved"; } const verificationColumn = category === "vendor" ? "vendor_verification" : "driver_verification"; await client.query( `UPDATE users SET ${verificationColumn}=$1, updated_at=now() WHERE id=$2`, [verification, userId] ); await client.query( `INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES($1,$2,$3,$4)`, [ category + "_document_review", "driver_document", id, JSON.stringify({ status, verification }), ] ); await client.query("COMMIT"); void sendPushToUserIds( [userId], status === "approved" ? "दस्तावेज़ स्वीकृत हुए" : "दस्तावेज़ में सुधार आवश्यक", status === "approved" ? "आपके दस्तावेज़ स्वीकृत कर दिए गए हैं।" : "आपके दस्तावेज़ अस्वीकृत हुए हैं। कृपया ऐप में स्थिति देखें।", { type: "document_status", status, category } ); return res.json({ ok: true, category, verification }); } catch (e) { await client.query("ROLLBACK").catch(() => {}); next(e); } finally { client.release(); } } ); app.get("/api/admin/duties", requireAdmin, async (req, res, next) => {
+        /[\\r\\n"\\\\]/g, "_" ); res.set("Content-Type", decoded.mime || "application/octet-stream"); res.set("Content-Disposition", `inline; filename="${filename}"`); res.set("Cache-Control", "no-store"); return res.send(bytes); } catch (e) { next(e); } } ); app.post( "/api/admin/documents/:id/review", requireAdmin, async (req, res, next) => { const id = String(req.params.id || ""); const status = String(req.body?.status || "") .toLowerCase() .trim(); if (!/^\d+$/.test(id)) return res.status(400).json({ error: "Invalid document ID" }); if (!["approved", "rejected"].includes(status)) { return res .status(400) .json({ error: "status must be approved or rejected" }); } const client = await pool.connect(); try { await client.query("BEGIN"); const updated = await client.query( `UPDATE driver_documents SET status=$1, reviewer_note=$2, reviewed_at=now() WHERE id=$3 AND lower(trim(status))='pending' RETURNING user_id, document_type`, [status, String(req.body?.note || "").slice(0, 500), id] ); if (!updated.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Pending document not found" }); } const { user_id: userId, document_type: documentType } = updated.rows[0]; const category = String(documentType).startsWith("vendor_") ? "vendor" : "driver"; const requiredTypes = category === "vendor" ? ["vendor_aadhaar"] : ["aadhaar", "driving_licence", "vehicle_rc"]; const counts = await client.query( `SELECT count(*) FILTER (WHERE lower(trim(status))='pending')::int AS pending, count(*) FILTER (WHERE lower(trim(status))='rejected')::int AS rejected, count(*) FILTER (WHERE lower(trim(status))='approved')::int AS approved FROM driver_documents WHERE user_id=$1 AND document_type = ANY($2::text[])`, [userId, requiredTypes] ); const c = counts.rows[0]; let verification = "pending"; if (Number(c.rejected) > 0) verification = "rejected"; else if ( Number(c.pending) === 0 && Number(c.approved) >= (category === "vendor" ? 1 : 3) ) { verification = "approved"; } const verificationColumn = category === "vendor" ? "vendor_verification" : "driver_verification"; await client.query( `UPDATE users SET ${verificationColumn}=$1, updated_at=now() WHERE id=$2`, [verification, userId] );
+ if (status === "approved") await qualifyReferralIfEligible(client, userId); await client.query( `INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES($1,$2,$3,$4)`, [ category + "_document_review", "driver_document", id, JSON.stringify({ status, verification }), ] ); await client.query("COMMIT"); void sendPushToUserIds( [userId], status === "approved" ? "दस्तावेज़ स्वीकृत हुए" : "दस्तावेज़ में सुधार आवश्यक", status === "approved" ? "आपके दस्तावेज़ स्वीकृत कर दिए गए हैं।" : "आपके दस्तावेज़ अस्वीकृत हुए हैं। कृपया ऐप में स्थिति देखें।", { type: "document_status", status, category } ); return res.json({ ok: true, category, verification }); } catch (e) { await client.query("ROLLBACK").catch(() => {}); next(e); } finally { client.release(); } } ); app.get("/api/admin/duties", requireAdmin, async (req, res, next) => {
   try {
     await ensureExpiredDutiesBooked();
     // Admin duty lists must always show the latest status, including auto-booked entries.
