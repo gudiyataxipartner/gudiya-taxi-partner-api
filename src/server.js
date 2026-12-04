@@ -1460,14 +1460,17 @@ app.post("/api/duties", requireAuth, marketplaceExtensions.requireUserAction(poo
       error: "इसी जानकारी वाली ड्यूटी आपने अभी हाल में पोस्ट की है। दोबारा पोस्ट करने से पहले My Duties जाँचें।"
     });
     const similarMatches = await pool.query(
-      "SELECT d.id,d.pickup_city,d.drop_city,d.vehicle_type,d.trip_type,d.duty_date,d.duty_time,u.phone AS poster_phone FROM duties d JOIN users u ON u.id=d.user_id WHERE d.status IN ('open','accepted') AND d.user_id<>$1 AND lower(trim(d.pickup_city))=lower(trim($2)) AND lower(trim(d.drop_city))=lower(trim($3)) AND d.duty_date IS NOT DISTINCT FROM $4::date AND (lower(trim(d.vehicle_type))=lower(trim($5)) OR d.trip_type=$6 OR u.phone=$7) AND d.created_at>now()-INTERVAL '24 hours' ORDER BY d.created_at DESC LIMIT 5",
-      [req.auth.user_id,pickup,drop,req.body.dutyDate||null,vehicle,tripType,req.auth.phone]
+      "SELECT d.id,d.pickup_city,d.drop_city,d.vehicle_type,d.trip_type,d.duty_date,d.duty_time,u.phone AS poster_phone, " +
+      "CASE WHEN lower(trim(d.vehicle_type))=lower(trim($5)) AND d.trip_type=$6 AND d.duty_time IS NOT DISTINCT FROM $8::time THEN 'exact' ELSE 'similar' END AS match_type, " +
+      "CASE WHEN lower(trim(d.vehicle_type))=lower(trim($5)) AND d.trip_type=$6 AND d.duty_time IS NOT DISTINCT FROM $8::time THEN 100 ELSE 75 END AS match_score " +
+      "FROM duties d JOIN users u ON u.id=d.user_id WHERE d.status IN ('open','accepted') AND d.user_id<>$1 AND lower(trim(d.pickup_city))=lower(trim($2)) AND lower(trim(d.drop_city))=lower(trim($3)) AND d.duty_date IS NOT DISTINCT FROM $4::date AND (lower(trim(d.vehicle_type))=lower(trim($5)) OR d.trip_type=$6 OR u.phone=$7) AND d.created_at>now()-INTERVAL '24 hours' ORDER BY d.created_at DESC LIMIT 5",
+      [req.auth.user_id,pickup,drop,req.body.dutyDate||null,vehicle,tripType,req.auth.phone,req.body.dutyTime||null]
     );
     const duplicateWarnings = [];
     for (const match of similarMatches.rows) {
       const alert = await pool.query(
-        "INSERT INTO duplicate_duty_alerts(user_id,matched_duty_id,alert_type,similarity_score,candidate_data) VALUES($1,$2,'similar',75,$3) RETURNING id",
-        [req.auth.user_id,match.id,JSON.stringify({pickupCity:pickup,dropCity:drop,vehicleType:vehicle,tripType,dutyDate:req.body.dutyDate||null,dutyTime:req.body.dutyTime||null})]
+        "INSERT INTO duplicate_duty_alerts(user_id,matched_duty_id,alert_type,similarity_score,candidate_data) VALUES($1,$2,$3,$4,$5) RETURNING id",
+        [req.auth.user_id,match.id,match.match_type,match.match_score,JSON.stringify({pickupCity:pickup,dropCity:drop,vehicleType:vehicle,tripType,dutyDate:req.body.dutyDate||null,dutyTime:req.body.dutyTime||null})]
       );
       duplicateWarnings.push({alertId:alert.rows[0].id,matchedDutyId:match.id,pickupCity:match.pickup_city,dropCity:match.drop_city});
     }
