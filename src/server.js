@@ -1772,6 +1772,7 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
         contactLocked: false,
         canAccept,
         sourceType: d.source_type,
+        posterUserId: d.user_id,
         posterName: d.source_type === "whatsapp" ? (cleanWhatsAppPosterName(d.poster_name) || d.poster_name || "WhatsApp ड्यूटी") : d.poster_name,
         posterPhone: d.poster_phone || (d.source_type === "whatsapp" ? extractIndianMobile(d.notes_private) : null),
         pickupAddress: d.pickup_address_private,
