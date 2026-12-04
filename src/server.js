@@ -935,6 +935,153 @@ function extractIndianMobile(value) {
   return null;
 }
 
+// Shared canonical message hashing
+function normalizeWhatsAppMessageForDedup(value) {
+  return String(value || "").normalize("NFKC").toLowerCase()
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/[ \t]+/g, " ").replace(/\r\n?/g, "\n")
+    .split("\n").map(line => line.trim()).filter(Boolean).join("\n").trim();
+}
+function createWhatsAppSourceMessageHash(groupName, senderName, message) {
+  return crypto.createHash("sha256")
+    .update([String(groupName || "").trim().toLowerCase(), String(senderName || "").trim().toLowerCase(), normalizeWhatsAppMessageForDedup(message)].join("|"))
+    .digest("hex");
+}
+function isWhatsAppAvailableVehicleMessage(value) {
+  const text = String(value || "").toLowerCase();
+  if (/\bduty\s+(?:available|uplabdh)\b|ड्यूटी\s+(?:उपलब्ध|मिलेगी)/i.test(text)) return false;
+  return [
+    /\b(?:vehicle|car|cab|gadi|gaadi|गाड़ी)\s+(?:is\s+)?available\b/i,
+    /\bavailable\s+available\b/i,
+    /\b(?:gadi|gaadi|car|vehicle)\s+(?:khali|empty)\b/i,
+    /\bkhali\s+(?:ja\s+r(?:ah|h)i|coming|going|a\s+r(?:ah|h)i)\b/i,
+    /\b(?:koi|any)\s+(?:booking|sawari|passenger|ride)\b/i,
+    /\b(?:booking|sawari|passenger)\s+(?:ho|available|chahiye)\b/i,
+    /\b(?:gadi|gaadi)\s+mil\s+jayegi\b/i,
+    /गाड़ी\s*(?:खाली|उपलब्ध)\s*(?:जा रही|है|मिल जाएगी)/i,
+    /कोई\s*(?:बुकिंग|सवारी)\s*(?:हो|है)/i
+  ].some(re => re.test(text));
+}
+function isWhatsAppDutyRequestMessage(value) {
+  const text = String(value || "").trim();
+  if (!text || isWhatsAppAvailableVehicleMessage(text)) return false;
+  if (/\b(?:required|req(?:uired)?|need(?:ed)?|gadi\s+chahiye|gaadi\s+chahiye|car\s+required|vehicle\s+required|booking\s*booking|premium\s+cab\s+duty|duty\s+(?:available|uplabdh))\b/i.test(text)) return true;
+  if (/गाड़ी\s*चाहिए|ड्यूटी\s*(?:चाहिए|उपलब्ध)|वाहन\s*चाहिए/i.test(text)) return true;
+  const hasRoute = /(?:\bto\b|से|→|➜)/i.test(text);
+  const hasContact = Boolean(extractIndianMobile(text));
+  const hasSchedule = /\b(?:\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}|\d{1,2}:\d{2}|\d{1,2}\.\d{2}\s*(?:am|pm)?|\d{1,2}\s*(?:am|pm|baje|बजे))\b/i.test(text);
+  return hasRoute && hasContact && hasSchedule;
+}
+function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {
+  const shifted = new Date(now.getTime() + (330 + Number(offsetMinutes || 0)) * 60000);
+  return { dutyDate: shifted.toISOString().slice(0, 10), dutyTime: shifted.toISOString().slice(11, 16) };
+}
+function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()) {
+  const message = String(raw || "").replace(/\u200B/g, "").trim();
+  const result = {
+    isDutyRequest: isWhatsAppDutyRequestMessage(message),
+    isUrgentRequest: /\burgent\b|gadi\s+abhi\s+chahiye|gaadi\s+abhi\s+chahiye|अभी\s+गाड़ी\s+चाहिए/i.test(message),
+    pickupCity: "", dropCity: "", vehicleType: "Not Specified",
+    tripType: "one_way", dutyDate: "", dutyTime: "",
+    contactPhone: "", ambiguousContacts: false, complete: false,
+    missingFields: [], reason: ""
+  };
+  if (!result.isDutyRequest || isWhatsAppAvailableVehicleMessage(message)) {
+    result.reason = "यह स्पष्ट duty request नहीं है या यह available-vehicle विज्ञापन है।";
+    return result;
+  }
+  const lines = message.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  const firstValue = regex => {
+    for (const line of lines) {
+      const match = line.match(regex);
+      if (match && match[1]) return match[1].trim().replace(/[;,|]+$/, "").trim();
+    }
+    return "";
+  };
+  result.pickupCity = firstValue(/^(?:pickup|pick\s*up|from|starting\s*from|pickup\s*city)\s*[:=-]\s*(.+)$/i);
+  result.dropCity = firstValue(/^(?:drop|drop\s*to|destination|drop\s*city|to)\s*[:=-]\s*(.+)$/i);
+  if (!result.pickupCity || !result.dropCity) {
+    for (const line of lines) {
+      const clean = line.replace(/(?:\+?91[\s-]?)?[6-9]\d{9}/g, " ")
+        .replace(/\b(?:date|time|reporting|contact|call|mobile|phone)\b.*$/i, " ").trim();
+      const route = clean.match(/(?:^|[\s:])(?:from\s+)?(.+?)\s*(?:\bto\b|से|→|➜)\s*(.+)$/i);
+      if (!route) continue;
+      let pickup = route[1].replace(/^(?:required|req|need|booking\s*booking|vehicle\s+required|gadi\s+chahiye|gaadi\s+chahiye|need\s+small\s+car)\s+/i, "").trim();
+      let drop = route[2].trim();
+      drop = drop.replace(/\b(?:innova(?:\s*crysta)?|crysta|ertiga|swift\s*dzire|dzire|sedan|hatchback|suv|tempo(?:\s*traveller)?|bus|tavera|xylo)\b.*$/i, "").trim();
+      drop = drop.replace(/\b(?:one\s*way|round\s*trip|local|urgent|date|time|reporting|contact|call|mobile|phone)\b.*$/i, "").trim();
+      pickup = pickup.replace(/^[\s:.,-]+|[\s:.,-]+$/g, "");
+      drop = drop.replace(/^[\s:.,-]+|[\s:.,-]+$/g, "");
+      if (pickup && drop) { result.pickupCity ||= pickup.slice(0, 120); result.dropCity ||= drop.slice(0, 120); break; }
+    }
+  }
+  result.pickupCity = result.pickupCity.replace(/\b(?:innova|ertiga|dzire|sedan|suv|vehicle|car)\b.*$/i, "").trim();
+  result.dropCity = result.dropCity.replace(/\b(?:date|time|reporting|contact|call|mobile|phone)\b.*$/i, "").trim();
+  const vehicles = [
+    [/\binnova\s*crysta\b/i, "Innova Crysta"], [/\binnova\b/i, "Innova"],
+    [/\bertiga\b/i, "Ertiga"], [/\bswift\s*dzire|\bdzire\b/i, "Dzire"],
+    [/\bsedan\b/i, "Sedan"], [/\bhatchback\b/i, "Hatchback"],
+    [/\btempo\s*travell?er|\btempo\b/i, "Tempo Traveller"], [/\bbus\b/i, "Bus"],
+    [/\bsuv\b/i, "SUV"], [/\bxylo\b/i, "Xylo"], [/\btavera\b/i, "Tavera"]
+  ];
+  const vehicle = vehicles.find(([regex]) => regex.test(message));
+  if (vehicle) result.vehicleType = vehicle[1];
+  if (/round\s*trip|दोनों तरफ|आना\s*जाना/i.test(message)) result.tripType = "round_trip";
+  else if (/\blocal(?:\s+booking)?\b|स्थानीय/i.test(message)) result.tripType = "local_booking";
+  const dateMatch = message.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\b/);
+  if (dateMatch) {
+    const day = Number(dateMatch[1]), month = Number(dateMatch[2]);
+    const year = Number(dateMatch[3].length === 2 ? "20" + dateMatch[3] : dateMatch[3]);
+    const check = new Date(Date.UTC(year, month - 1, day));
+    if (year >= 2020 && year <= 2040 && check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 && check.getUTCDate() === day) {
+      result.dutyDate = year + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+    }
+  }
+  if (!result.dutyDate) {
+    const months = {jan:1,january:1,feb:2,february:2,mar:3,march:3,apr:4,april:4,may:5,jun:6,june:6,jul:7,july:7,aug:8,august:8,sep:9,sept:9,september:9,oct:10,october:10,nov:11,november:11,dec:12,december:12};
+    const m = message.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s+(20\d{2}))?\b/i);
+    if (m) {
+      const day = Number(m[1]), month = months[m[2].toLowerCase()], year = Number(m[3] || now.getUTCFullYear());
+      const check = new Date(Date.UTC(year, month - 1, day));
+      if (month && check.getUTCMonth() === month - 1 && check.getUTCDate() === day) result.dutyDate = year + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+    }
+  }
+  if (!result.dutyDate && /\btoday\b|आज/i.test(message)) result.dutyDate = getIndiaDutyTimeDefaults(now, 0).dutyDate;
+  if (!result.dutyDate && /\btomorrow\b|कल/i.test(message)) {
+    const parts = getIndiaDutyTimeDefaults(now, 0).dutyDate.split("-").map(Number);
+    result.dutyDate = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + 1)).toISOString().slice(0, 10);
+  }
+  const timeMatch = message.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\b/i);
+  if (timeMatch && !/\b(?:date|mobile|phone|contact)\b/i.test(message.slice(Math.max(0, timeMatch.index - 10), timeMatch.index))) {
+    let hour = Number(timeMatch[1]), minute = Number(timeMatch[2] || 0);
+    const suffix = String(timeMatch[3] || "").toLowerCase();
+    const vicinity = message.slice(Math.max(0, timeMatch.index - 25), timeMatch.index + timeMatch[0].length + 35).toLowerCase();
+    if (hour >= 1 && hour <= 12 && minute < 60) {
+      if (suffix === "pm" || (!suffix && /रात|शाम|evening|night|afternoon/.test(vicinity) && hour < 12)) hour = hour === 12 ? 12 : hour + 12;
+      else if (suffix === "am" || (!suffix && /सुबह|प्रातः|morning/.test(vicinity)) || (!suffix && hour === 12)) hour = hour === 12 ? 0 : hour;
+      result.dutyTime = String(hour).padStart(2, "0") + ":" + String(minute).padStart(2, "0");
+    }
+  }
+  const phones = [...new Set((message.match(/(?:\+?91[\s-]?)?[6-9]\d{9}(?!\d)/g) || [])
+    .map(value => value.replace(/\D/g, "").slice(-10)).filter(value => /^[6-9]\d{9}$/.test(value)))];
+  result.ambiguousContacts = phones.length > 1;
+  result.contactPhone = phones.length === 1 ? phones[0] : "";
+  if (result.isUrgentRequest && result.pickupCity && result.dropCity && result.contactPhone && !result.ambiguousContacts) {
+    const defaults = getIndiaDutyTimeDefaults(now, 30);
+    if (!result.dutyDate) result.dutyDate = defaults.dutyDate;
+    if (!result.dutyTime) result.dutyTime = defaults.dutyTime;
+  }
+  result.missingFields = [
+    !result.pickupCity && "Pickup", !result.dropCity && "Drop",
+    !result.dutyDate && "Date", !result.dutyTime && "Time",
+    !result.contactPhone && "Contact Number"
+  ].filter(Boolean);
+  result.complete = result.isDutyRequest && !result.ambiguousContacts && result.missingFields.length === 0;
+  result.reason = result.ambiguousContacts ? "एक से अधिक मोबाइल नंबर मिले; Admin को सही Contact Number चुनना होगा।" :
+    result.missingFields.length ? "इन जानकारियों की कमी है: " + result.missingFields.join(", ") : "";
+  return result;
+}
+
 function cleanWhatsAppPosterName(value) {
   let name = String(value || "").trim();
   if (!name) return null;
