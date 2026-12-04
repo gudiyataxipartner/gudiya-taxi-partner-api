@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Check API JavaScript syntax
         run: |
           node --check src/server.js
@@ -83,7 +83,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Install API dependencies
         run: npm install --ignore-scripts --no-audit --no-fund
       - name: Run complete startup schema twice on disposable PostgreSQL
@@ -159,7 +159,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Resolve production dependency tree without changing repository files
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Collect npm security advisories
