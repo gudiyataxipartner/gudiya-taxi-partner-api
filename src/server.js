@@ -1503,6 +1503,9 @@ app.post("/api/duties/:id/report",requireAuth,async(req,res,next)=>{try{if(!/^\d
 app.get("/api/vehicles/available", requireAuth, async (req, res, next) => {
   try {
     const city = String(req.query.city || "").trim().slice(0, 120);
+    const vehicleType = String(req.query.vehicleType || "").trim().slice(0, 80);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.availableDate || "")) ? String(req.query.availableDate) : "";
+    const time = /^\d{2}:\d{2}$/.test(String(req.query.availableTime || "")) ? String(req.query.availableTime) : "";
     const result = await pool.query(
       "SELECT v.id,v.user_id,v.vehicle_type,v.vehicle_model,v.registration_number," +
       "v.city,v.seats,v.available_from,v.available_until,v.notes,v.created_at," +
@@ -1511,8 +1514,13 @@ app.get("/api/vehicles/available", requireAuth, async (req, res, next) => {
       "WHERE v.status='available' AND v.available_from <= now() " +
       "AND (v.available_until IS NULL OR v.available_until > now()) " +
       "AND ($1='' OR v.city ILIKE '%' || $1 || '%') " +
+      "AND ($3='' OR v.vehicle_type ILIKE '%' || $3 || '%') " +
+      "AND ($4='' OR (($5='' AND v.available_from < ((($4::date + 1)::timestamp) AT TIME ZONE 'Asia/Kolkata') " +
+      "AND COALESCE(v.available_until,'infinity'::timestamptz) > (($4::date::timestamp) AT TIME ZONE 'Asia/Kolkata')) " +
+      "OR ($5<>'' AND v.available_from <= (($4::date + $5::time) AT TIME ZONE 'Asia/Kolkata') " +
+      "AND COALESCE(v.available_until,'infinity'::timestamptz) > (($4::date + $5::time) AT TIME ZONE 'Asia/Kolkata')))) " +
       "ORDER BY v.created_at DESC LIMIT 200",
-      [city, req.auth.user_id]
+      [city, req.auth.user_id, vehicleType, date, time]
     );
     return res.json({ vehicles: result.rows });
   } catch (error) {
@@ -1524,7 +1532,8 @@ app.get("/api/vehicles/available/mine", requireAuth, async (req, res, next) => {
   try {
     const result = await pool.query(
       "SELECT id,vehicle_type,vehicle_model,registration_number,city,seats," +
-      "available_from,available_until,notes,status,created_at,updated_at " +
+      "available_from,available_until,notes,status,created_at,updated_at," +
+      "(available_until IS NOT NULL AND available_until<=now()) AS is_expired " +
       "FROM available_vehicles WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100",
       [req.auth.user_id]
     );
@@ -1545,6 +1554,11 @@ app.post("/api/vehicles/available", requireAuth, async (req, res, next) => {
     const notes = String(req.body.notes || "").trim().slice(0, 800);
     const availableFrom = req.body.availableFrom ? new Date(req.body.availableFrom) : new Date();
     const availableUntil = req.body.availableUntil ? new Date(req.body.availableUntil) : null;
+    const userVehicleId = req.body.userVehicleId && /^\d+$/.test(String(req.body.userVehicleId)) ? String(req.body.userVehicleId) : null;
+    if (userVehicleId) {
+      const registered = await pool.query("SELECT id,vehicle_type,vehicle_model,registration_number,seats FROM user_vehicles WHERE id=$1 AND user_id=$2", [userVehicleId, req.auth.user_id]);
+      if (!registered.rowCount) return res.status(404).json({ error: "आपकी registered गाड़ी नहीं मिली।" });
+    }
 
     if (!vehicleType || !city) {
       return res.status(400).json({ error: "गाड़ी का प्रकार और शहर जरूरी हैं।" });
@@ -1560,13 +1574,31 @@ app.post("/api/vehicles/available", requireAuth, async (req, res, next) => {
       return res.status(400).json({ error: "उपलब्धता समाप्ति का समय, शुरू होने के समय के बाद होना चाहिए।" });
     }
 
+    if (userVehicleId) {
+      const registered = await pool.query("SELECT vehicle_type,vehicle_model,registration_number,seats FROM user_vehicles WHERE id=$1 AND user_id=$2", [userVehicleId,req.auth.user_id]);
+      vehicleType = registered.rows[0].vehicle_type;
+      vehicleModel = registered.rows[0].vehicle_model;
+      registrationNumber = registered.rows[0].registration_number;
+      seats = registered.rows[0].seats;
+    }
+    const overlap = await pool.query(
+      "SELECT id,city,available_from,available_until FROM available_vehicles WHERE user_id=$1 AND status='available' " +
+      "AND (($2::bigint IS NOT NULL AND user_vehicle_id=$2::bigint) OR ($2::bigint IS NULL AND $3<>'' AND upper(regexp_replace(registration_number,'\\s','','g'))=upper(regexp_replace($3,'\\s','','g')))) " +
+      "AND available_from < COALESCE($5::timestamptz,'infinity'::timestamptz) " +
+      "AND COALESCE(available_until,'infinity'::timestamptz) > $4::timestamptz LIMIT 5",
+      [req.auth.user_id,userVehicleId,registrationNumber,availableFrom.toISOString(),availableUntil ? availableUntil.toISOString() : null]
+    );
+    if (overlap.rowCount && req.body.allowOverlap !== true) {
+      return res.status(409).json({ availabilityConflict: true, conflicts: overlap.rows,
+        message: "इस गाड़ी की उपलब्धता पहले से इसी समय दर्ज है। क्या फिर भी नई उपलब्धता जोड़नी है?" });
+    }
     const result = await pool.query(
-      "INSERT INTO available_vehicles(user_id,vehicle_type,vehicle_model,registration_number," +
+      "INSERT INTO available_vehicles(user_id,user_vehicle_id,vehicle_type,vehicle_model,registration_number," +
       "city,seats,available_from,available_until,notes,status) " +
-      "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'available') " +
-      "RETURNING id,vehicle_type,vehicle_model,registration_number,city,seats," +
+      "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'available') " +
+      "RETURNING id,user_vehicle_id,vehicle_type,vehicle_model,registration_number,city,seats," +
       "available_from,available_until,notes,status,created_at",
-      [req.auth.user_id,vehicleType,vehicleModel,registrationNumber,city,seats,
+      [req.auth.user_id,userVehicleId,vehicleType,vehicleModel,registrationNumber,city,seats,
        availableFrom.toISOString(),availableUntil ? availableUntil.toISOString() : null,notes]
     );
     return res.status(201).json({ vehicle: result.rows[0], message: "आपकी गाड़ी उपलब्ध गाड़ियों में पोस्ट हो गई।" });
