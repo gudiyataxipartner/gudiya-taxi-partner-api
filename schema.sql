@@ -158,7 +158,7 @@ CREATE TABLE IF NOT EXISTS referral_reward_events (
   id BIGSERIAL PRIMARY KEY,
   referrer_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   milestone INTEGER NOT NULL CHECK (milestone IN (15,50)),
-  months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,2)),
+  months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,3)),
   subscription_id BIGINT REFERENCES subscriptions(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE(referrer_user_id,milestone)
