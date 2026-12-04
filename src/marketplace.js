@@ -332,10 +332,20 @@ function registerMarketplaceRoutes(deps) {
   });
   app.post("/api/admin/privacy/requests/:id/review",ap("security:manage"),async(req,res,next)=>{
     try {
-      const status=String(req.body.status||"");if(!["reviewing","completed","rejected"].includes(status))return res.status(400).json({error:"Privacy request status गलत है।"});
-      const r=await pool.query("UPDATE privacy_requests SET status=$1,admin_note=$2,reviewed_by=$3,reviewed_at=now() WHERE id=$4 RETURNING id,status",[status,String(req.body.note||"").slice(0,1000),req.admin&&req.admin.username||"admin",req.params.id]);
+      const id=String(req.params.id||""),status=String(req.body.status||"");
+      if(!/^\\d+$/.test(id))return res.status(400).json({error:"Privacy request ID गलत है।"});
+      if(!["reviewing","completed","rejected"].includes(status))return res.status(400).json({error:"Privacy request status गलत है।"});
+      const request=await pool.query("SELECT id,user_id,request_type FROM privacy_requests WHERE id=$1",[id]);
+      if(!request.rowCount)return res.status(404).json({error:"Privacy request नहीं मिली।"});
+      if(status==="completed"&&request.rows[0].request_type==="delete"){
+        const account=await pool.query("SELECT account_deleted_at FROM users WHERE id=$1",[request.rows[0].user_id]);
+        if(!account.rowCount||!account.rows[0].account_deleted_at){
+          return res.status(409).json({error:"Delete Request को Completed करने से पहले Admin Users से अकाउंट Anonymize करें। इससे व्यक्तिगत पहचान/दस्तावेज हटेंगे और जरूरी Duty, Payment व Audit History सुरक्षित रहेगी।"});
+        }
+      }
+      const r=await pool.query("UPDATE privacy_requests SET status=$1,admin_note=$2,reviewed_by=$3,reviewed_at=now() WHERE id=$4 RETURNING id,status,request_type",[status,String(req.body.note||"").slice(0,1000),req.admin&&req.admin.username||"admin",id]);
       if(!r.rowCount)return res.status(404).json({error:"Privacy request नहीं मिली।"});
-      await audit(pool,{actorAdmin:req.admin&&req.admin.username||"admin",action:"privacy_request_review",subjectType:"privacy_request",subjectId:req.params.id,details:{status,note:req.body.note||""}});
+      await audit(pool,{actorAdmin:req.admin&&req.admin.username||"admin",action:"privacy_request_review",subjectType:"privacy_request",subjectId:id,details:{status,note:req.body.note||"",requestType:request.rows[0].request_type}});
       res.json({ok:true,request:r.rows[0]});
     }catch(e){next(e);}
   });
