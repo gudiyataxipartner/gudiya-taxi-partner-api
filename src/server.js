@@ -953,6 +953,7 @@ function isWhatsAppAvailableVehicleMessage(value) {
   return [
     /\b(?:vehicle|car|cab|gadi|gaadi|गाड़ी)\s+(?:is\s+)?available\b/i,
     /\b(?:gadi|gaadi)\s+(?:uplabdh|available)\b/i,
+    /\b(?:koi|any)\s+bookings?\b/i,
     /\bavailable\s+available\b/i,
     /\b(?:gadi|gaadi|car|vehicle)\s+(?:khali|empty)\b/i,
     /\bkhali\s+(?:ja\s+r(?:ah|h)i|coming|going|a\s+r(?:ah|h)i)\b/i,
@@ -966,7 +967,7 @@ function isWhatsAppAvailableVehicleMessage(value) {
 function isWhatsAppDutyRequestMessage(value) {
   const text = String(value || "").trim();
   if (!text || isWhatsAppAvailableVehicleMessage(text)) return false;
-  if (/\b(?:required|req(?:uired)?|need(?:ed)?|gadi\s+chahiye|gaadi\s+chahiye|car\s+required|vehicle\s+required|booking\s*booking|premium\s+cab\s+duty|duty\s+(?:available|uplabdh))\b/i.test(text)) return true;
+  if (/\b(?:required|req(?:uired)?|need(?:ed)?|gadi\s+(?:abhi\s+)?chahi(?:ye|e)|gaadi\s+(?:abhi\s+)?chahi(?:ye|e)|car\s+required|vehicle\s+required|booking\s*booking|premium\s+cab\s+duty|duty\s+(?:available|uplabdh))\b/i.test(text)) return true;
   if (/गाड़ी\s*चाहिए|ड्यूटी\s*(?:चाहिए|उपलब्ध)|वाहन\s*चाहिए/i.test(text)) return true;
   const hasRoute = /(?:\bto\b|से|→|➜)/i.test(text);
   const hasContact = Boolean(extractIndianMobile(text));
@@ -1013,7 +1014,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
       drop = drop.replace(/\b(?:one\s*way|round\s*trip|local|urgent|date|time|reporting|contact|call|mobile|phone)\b.*$/i, "").trim();
       pickup = pickup.replace(/^[\s:.,-]+|[\s:.,-]+$/g, "");
       drop = drop.replace(/^[\s:.,-]+|[\s:.,-]+$/g, "");
-      if (pickup && drop) { result.pickupCity ||= pickup.slice(0, 120); result.dropCity ||= drop.slice(0, 120); break; }
+      if (pickup && drop) { pickup = pickup.replace(/^(?:duty\s+(?:available|uplabdh)|premium\s+cab\s+duty)\s+/i, "").trim();
+      result.pickupCity ||= pickup.slice(0, 120); result.dropCity ||= drop.slice(0, 120); break; }
     }
   }
   result.pickupCity = result.pickupCity.replace(/\b(?:innova|ertiga|dzire|sedan|suv|vehicle|car)\b.*$/i, "").trim();
