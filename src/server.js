@@ -1408,6 +1408,8 @@ app.get("/api/driver-verification", requireAuth, async (req, res, next) => {
 });
 
 
+marketplaceExtensions.registerDutyEventMiddleware(app, pool);
+
 // Distance is only accepted from a trusted routing backend in a future integration.
 // The server deliberately labels any manually supplied estimate as approximate.
 app.post("/api/duties", requireAuth, async (req, res, next) => {
@@ -3431,6 +3433,11 @@ app.get(
 app.get("/api/admin/duty-reports",requireAdmin,async(req,res,next)=>{try{const status=["pending","reviewed","dismissed","actioned"].includes(String(req.query.status||""))?String(req.query.status):"pending";const r=await pool.query(`SELECT r.id,r.duty_id,r.reason,r.details,r.status,r.created_at,u.name AS reporter_name,u.phone AS reporter_phone,d.pickup_city,d.drop_city,d.user_id AS poster_user_id FROM duty_reports r JOIN users u ON u.id=r.reporter_user_id JOIN duties d ON d.id=r.duty_id WHERE r.status=$1 ORDER BY r.created_at DESC LIMIT 300`,[status]);res.json({reports:r.rows});}catch(e){next(e);}});
 app.post("/api/admin/duty-reports/:id/review",requireAdmin,async(req,res,next)=>{try{if(!/^\d+$/.test(String(req.params.id)))return res.status(400).json({error:"Invalid report ID"});const status=String(req.body.status||"");if(!["reviewed","dismissed","actioned"].includes(status))return res.status(400).json({error:"Invalid report status"});const r=await pool.query("UPDATE duty_reports SET status=$1,admin_note=$2,reviewed_at=now(),reviewed_by=$3 WHERE id=$4 RETURNING id,status",[status,String(req.body.note||"").slice(0,1000),req.admin?.username||"admin",req.params.id]);if(!r.rowCount)return res.status(404).json({error:"Report not found"});res.json({ok:true,report:r.rows[0]});}catch(e){next(e);}});
 app.post("/api/admin/duties/:id/featured",requireAdmin,async(req,res,next)=>{try{if(!/^\d+$/.test(String(req.params.id)))return res.status(400).json({error:"Invalid duty ID"});const r=await pool.query("UPDATE duties SET is_featured=$1 WHERE id=$2 RETURNING id,is_featured",[req.body.featured===true,req.params.id]);if(!r.rowCount)return res.status(404).json({error:"Duty not found"});broadcastDutyUpdate();res.json({ok:true,duty:r.rows[0]});}catch(e){next(e);}});
+
+marketplaceExtensions.registerMarketplaceRoutes({
+  app, pool, requireAuth, requireAdmin, encryptDocument, decryptDocument,
+  sendPushToUserIds, hasActiveMembership
+});
 
 app.use((err, req, res, _next) => {
   const status = Number(err.status) || 500;
