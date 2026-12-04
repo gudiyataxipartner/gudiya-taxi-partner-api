@@ -1096,8 +1096,6 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   return result;
 }
 
-async function autoPublishWhatsAppInboxDutyImpl(id) { return autoPublishWhatsAppInboxDutyImpl(id); }
-
 function cleanWhatsAppPosterName(value) {
   let name = String(value || "").trim();
   if (!name) return null;
@@ -1635,7 +1633,7 @@ async function ensureWhatsAppImportUser(client) {
   const found = await client.query("SELECT id FROM users WHERE phone=$1 LIMIT 1", [phone]);
   if (found.rowCount) return found.rows[0].id;
   const inserted = await client.query(
-    "INSERT INTO users(phone,name,role_mode,account_deleted_at) VALUES($1,'Gudiya WhatsApp Import','vendor',now()) RETURNING id",
+    "INSERT INTO users(phone,name,role_mode) VALUES($1,'Gudiya Taxi Partner WhatsApp Import','vendor') RETURNING id",
     [phone]
   );
   return inserted.rows[0].id;
