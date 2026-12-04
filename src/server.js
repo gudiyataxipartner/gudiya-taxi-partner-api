@@ -1551,10 +1551,12 @@ app.get("/api/vehicles/available", requireAuth, async (req, res, next) => {
     const vehicleType = String(req.query.vehicleType || "").trim().slice(0, 80);
     const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.availableDate || "")) ? String(req.query.availableDate) : "";
     const time = /^\d{2}:\d{2}$/.test(String(req.query.availableTime || "")) ? String(req.query.availableTime) : "";
+    const activeMembership = await hasActiveMembership(req.auth.user_id);
     const result = await pool.query(
       "SELECT v.id,v.user_id,v.vehicle_type,v.vehicle_model,v.registration_number," +
       "v.city,v.seats,v.available_from,v.available_until,v.notes,v.created_at," +
-      "u.name AS owner_name,u.phone AS owner_phone,(v.user_id=$2) AS is_owner " +
+      "u.name AS owner_name,CASE WHEN v.user_id=$2 OR $6::boolean THEN u.phone ELSE NULL END AS owner_phone," +
+      "(v.user_id=$2) AS is_owner,(v.user_id<>$2 AND NOT $6::boolean) AS contact_locked " +
       "FROM available_vehicles v JOIN users u ON u.id=v.user_id " +
       "WHERE v.status='available' AND (($4<>'' OR v.available_from<=now())) " +
       "AND (v.available_until IS NULL OR v.available_until > now()) " +
@@ -1565,7 +1567,7 @@ app.get("/api/vehicles/available", requireAuth, async (req, res, next) => {
       "OR ($5<>'' AND v.available_from <= (($4::date + $5::time) AT TIME ZONE 'Asia/Kolkata') " +
       "AND COALESCE(v.available_until,'infinity'::timestamptz) > (($4::date + $5::time) AT TIME ZONE 'Asia/Kolkata')))) " +
       "ORDER BY v.created_at DESC LIMIT 200",
-      [city, req.auth.user_id, vehicleType, date, time]
+      [city, req.auth.user_id, vehicleType, date, time, activeMembership]
     );
     return res.json({ vehicles: result.rows });
   } catch (error) {
