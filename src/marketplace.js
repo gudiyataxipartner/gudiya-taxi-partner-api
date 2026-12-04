@@ -201,7 +201,7 @@ function registerMarketplaceRoutes(deps) {
   app.post("/api/member-reports/:id/appeal",requireAuth,async(req,res,next)=>{
     try {
       const appeal=String(req.body.appeal||"").trim().slice(0,1500);if(!appeal)return res.status(400).json({error:"अपील का कारण लिखें।"});
-      const r=await pool.query("UPDATE member_reports SET appeal_text=$1,appeal_status='pending',status='appeal_pending',updated_at=now() WHERE id=$2 AND reported_user_id=$3 AND status='actioned' RETURNING id,status,appeal_status",[appeal,req.params.id,req.auth.user_id]);
+      const r=await pool.query("UPDATE member_reports SET appeal_text=$1,appeal_status='pending',status='appeal_pending',updated_at=now() WHERE id=$2 AND reported_user_id=$3 AND status IN ('actioned','dismissed') RETURNING id,status,appeal_status",[appeal,req.params.id,req.auth.user_id]);
       if(!r.rowCount)return res.status(404).json({error:"इस शिकायत पर अपील उपलब्ध नहीं है।"});
       await pool.query("INSERT INTO member_report_events(report_id,actor_user_id,event_type,details) VALUES($1,$2,'appeal_submitted',$3)",[req.params.id,req.auth.user_id,JSON.stringify({appeal})]);
       await audit(pool,{actorUserId:req.auth.user_id,action:"member_report_appeal",subjectType:"member_report",subjectId:req.params.id});
