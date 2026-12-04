@@ -1810,6 +1810,8 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
       d.duty_date,d.duty_time,d.payout_paise,d.notes_private,d.distance_km,d.distance_label,d.created_at,
       to_char(d.created_at AT TIME ZONE 'Asia/Kolkata', 'DD/MM/YYYY HH12:MI AM') AS created_at_ist,
       d.status,d.source_type,
+      (now() >= d.created_at + INTERVAL '10 minutes') AS free_window_elapsed,
+      GREATEST(0,CEIL(EXTRACT(EPOCH FROM (d.created_at + INTERVAL '10 minutes' - now()))))::int AS free_window_seconds_remaining,
       (d.user_id=$3) AS is_owner, (d.accepted_by_user_id=$3) AS accepted_by_me, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_name ELSE u.name END AS poster_name, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_phone ELSE u.phone END AS poster_phone, d.source_poster_name AS source_poster_name, d.is_featured, u.driver_verification, u.vendor_verification
       FROM duties d JOIN users u ON u.id=d.user_id WHERE d.status='open'
        AND (
@@ -1836,7 +1838,7 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
       // address, payout, poster identity, notes or other private fields.
       const isOwner = d.is_owner === true || String(d.user_id) === String(req.auth.user_id);
       const isImporter = d.source_type === "whatsapp" && String(d.user_id) === String(req.auth.user_id);
-      const contactLocked = !isOwner && !isImporter && !active;
+      const contactLocked = !isOwner && !isImporter && !active && d.free_window_elapsed !== true;
       if (contactLocked) {
         return {
           id: d.id,
@@ -1847,6 +1849,7 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
           dutyTime: d.duty_time,
           detailsAvailable: false,
           contactLocked: true,
+          freeWindowSecondsRemaining: Number(d.free_window_seconds_remaining||0),
           canAccept: false,
         };
       }
@@ -1857,6 +1860,7 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
         isOwner,
         detailsAvailable: true,
         contactLocked: false,
+        freeWindowSecondsRemaining: 0,
         canAccept,
         sourceType: d.source_type,
         posterUserId: d.user_id,
@@ -2156,6 +2160,8 @@ app.get("/api/duties/accepted", requireAuth, async (req, res, next) => {
     const r = await pool.query(
       `SELECT d.id,d.user_id,d.role_posted_as,d.pickup_city,d.pickup_address_private,d.drop_city,d.drop_address_private,
       d.vehicle_type,d.trip_type,d.duty_date,d.duty_time,d.payout_paise,d.notes_private,d.distance_km,d.distance_label,d.created_at,d.status,d.source_type,
+      (now() >= d.created_at + INTERVAL '10 minutes') AS free_window_elapsed,
+      GREATEST(0,CEIL(EXTRACT(EPOCH FROM (d.created_at + INTERVAL '10 minutes' - now()))))::int AS free_window_seconds_remaining,
       EXISTS(SELECT 1 FROM member_ratings mr WHERE mr.duty_id=d.id AND mr.rater_user_id=$1) AS rating_submitted,
       (d.user_id=$1) AS is_owner, (d.accepted_by_user_id=$1) AS accepted_by_me, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_name ELSE u.name END AS poster_name, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_phone ELSE u.phone END AS poster_phone, d.source_poster_name AS source_poster_name
       FROM duties d JOIN users u ON u.id=d.user_id WHERE d.accepted_by_user_id=$1 AND ((d.duty_date IS NOT NULL AND d.duty_time IS NOT NULL AND ((d.duty_date + d.duty_time) AT TIME ZONE 'Asia/Kolkata') > now() - INTERVAL '48 hours') OR ((d.duty_date IS NULL OR d.duty_time IS NULL) AND COALESCE(d.auto_booked_at, d.created_at + CASE
@@ -2167,7 +2173,7 @@ app.get("/api/duties/accepted", requireAuth, async (req, res, next) => {
     const active = await hasActiveMembership(req.auth.user_id);
     res.json({
       duties: r.rows.map((d) => {
-        const contactLocked = d.is_owner !== true && !active;
+        const contactLocked = d.is_owner !== true && !active && d.free_window_elapsed !== true;
         if (contactLocked) {
           return {
             id: d.id,
@@ -2178,6 +2184,7 @@ app.get("/api/duties/accepted", requireAuth, async (req, res, next) => {
             dutyTime: d.duty_time,
             detailsAvailable: false,
             contactLocked: true,
+            freeWindowSecondsRemaining: Number(d.free_window_seconds_remaining||0),
             canAccept: false,
           };
         }
@@ -2185,6 +2192,7 @@ app.get("/api/duties/accepted", requireAuth, async (req, res, next) => {
           ...privateDuty(d),
           isOwner: d.is_owner === true,
           contactLocked: false,
+          freeWindowSecondsRemaining: 0,
           canAccept: false,
           posterName: d.source_type === "whatsapp" ? (cleanWhatsAppPosterName(d.source_poster_name) || "WhatsApp ड्यूटी") : d.poster_name,
           posterPhone: d.source_type === "whatsapp" ? (d.poster_phone || extractIndianMobile(d.notes_private)) : d.poster_phone,
