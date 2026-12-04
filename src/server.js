@@ -952,6 +952,7 @@ function isWhatsAppAvailableVehicleMessage(value) {
   if (/\bduty\s+(?:available|uplabdh)\b|ड्यूटी\s+(?:उपलब्ध|मिलेगी)/i.test(text)) return false;
   return [
     /\b(?:vehicle|car|cab|gadi|gaadi|गाड़ी)\s+(?:is\s+)?available\b/i,
+    /\b(?:gadi|gaadi)\s+(?:uplabdh|available)\b/i,
     /\bavailable\s+available\b/i,
     /\b(?:gadi|gaadi|car|vehicle)\s+(?:khali|empty)\b/i,
     /\bkhali\s+(?:ja\s+r(?:ah|h)i|coming|going|a\s+r(?:ah|h)i)\b/i,
@@ -1051,17 +1052,28 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     const parts = getIndiaDutyTimeDefaults(now, 0).dutyDate.split("-").map(Number);
     result.dutyDate = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + 1)).toISOString().slice(0, 10);
   }
-  const timeMatch = message.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\b/i);
-  if (timeMatch && !/\b(?:date|mobile|phone|contact)\b/i.test(message.slice(Math.max(0, timeMatch.index - 10), timeMatch.index))) {
-    let hour = Number(timeMatch[1]), minute = Number(timeMatch[2] || 0);
-    const suffix = String(timeMatch[3] || "").toLowerCase();
-    const vicinity = message.slice(Math.max(0, timeMatch.index - 25), timeMatch.index + timeMatch[0].length + 35).toLowerCase();
-    if (hour >= 1 && hour <= 12 && minute < 60) {
-      if (suffix === "pm" || (!suffix && /रात|शाम|evening|night|afternoon/.test(vicinity) && hour < 12)) hour = hour === 12 ? 12 : hour + 12;
-      else if (suffix === "am" || (!suffix && /सुबह|प्रातः|morning/.test(vicinity)) || (!suffix && hour === 12)) hour = hour === 12 ? 0 : hour;
-      result.dutyTime = String(hour).padStart(2, "0") + ":" + String(minute).padStart(2, "0");
+  let parsedTime = "";
+  const timeLines = message.split(/\r?\n/);
+  for (const line of timeLines) {
+    let candidateLine = line
+      .replace(/\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b/g, " ")
+      .replace(/(?:\+?91[\s-]?)?[6-9]\d{9}(?!\d)/g, " ");
+    if (/\b(?:contact|mobile|phone|call)\b/i.test(candidateLine) && !/\b(?:time|reporting)\b/i.test(candidateLine)) continue;
+    const pattern = /\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\b/ig;
+    for (const match of candidateLine.matchAll(pattern)) {
+      let hour = Number(match[1]), minute = Number(match[2] || 0);
+      const suffix = String(match[3] || "").toLowerCase();
+      const vicinity = candidateLine.toLowerCase();
+      const looksLikeTime = Boolean(suffix || match[2] || /\btime\b|\breporting\b|\bbaje\b|\bkl\b|सुबह|प्रातः|रात|शाम|बजे|morning|evening|night|afternoon/i.test(vicinity));
+      if (!looksLikeTime || hour < 1 || hour > 12 || minute >= 60) continue;
+      if (suffix === "pm" || (!suffix && /रात|शाम|evening|night|afternoon/i.test(vicinity) && hour < 12)) hour = hour === 12 ? 12 : hour + 12;
+      else if (suffix === "am" || (!suffix && /सुबह|प्रातः|morning/i.test(vicinity)) || (!suffix && hour === 12)) hour = hour === 12 ? 0 : hour;
+      parsedTime = String(hour).padStart(2, "0") + ":" + String(minute).padStart(2, "0");
+      break;
     }
+    if (parsedTime) break;
   }
+  if (parsedTime) result.dutyTime = parsedTime;
   const phones = [...new Set((message.match(/(?:\+?91[\s-]?)?[6-9]\d{9}(?!\d)/g) || [])
     .map(value => value.replace(/\D/g, "").slice(-10)).filter(value => /^[6-9]\d{9}$/.test(value)))];
   result.ambiguousContacts = phones.length > 1;
