@@ -38,6 +38,7 @@ jobs:
 
           assert "{ milestone: 50, months: 2 }" in server, "50 referrals must grant 2 additional months."
           assert '50: "3 months total free (2 additional months at 50)"' in server
+          assert "referral_50_legacy_two_to_three_month_upgrade_v1" in server, "Legacy referral upgrade must run once only."
           assert "months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,2,3))" in server
           assert "months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,2,3))" in schema
 
