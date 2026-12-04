@@ -413,7 +413,7 @@ function registerMarketplaceRoutes(deps) {
   app.get("/api/admin/suspicious-numbers",ap("security:read"),async(req,res,next)=>{
     try {
       const status=["all","active","reviewed","cleared"].includes(String(req.query.status||""))?String(req.query.status):"active";
-      const r=await pool.query("SELECT id,phone_normalized,risk_level,reason,status,source,created_by,created_at,updated_at,reviewed_by,reviewed_at FROM suspicious_phone_numbers WHERE ($1='all' OR status=$1) ORDER BY CASE risk_level WHEN 'blocked' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,updated_at DESC LIMIT 500",[status]);
+      const r=await pool.query("SELECT id,phone_normalized,risk_level,reason,status,source,report_count,last_reported_at,created_by,created_at,updated_at,reviewed_by,reviewed_at FROM suspicious_phone_numbers WHERE ($1='all' OR status=$1) ORDER BY CASE risk_level WHEN 'blocked' THEN 0 WHEN 'high' THEN 1 ELSE 2 END,updated_at DESC LIMIT 500",[status]);
       res.set("Cache-Control","no-store");res.json({numbers:r.rows});
     }catch(e){next(e);}
   });
