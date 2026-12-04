@@ -42,10 +42,8 @@ CREATE TABLE IF NOT EXISTS duties (
   source_type TEXT,
   source_group TEXT,
   source_poster_name TEXT,
-  source_poster_phone TEXT,
-  source_message_hash TEXT
+  source_poster_phone TEXT
 );
-CREATE UNIQUE INDEX IF NOT EXISTS duties_source_message_hash_unique ON duties(source_message_hash) WHERE source_message_hash IS NOT NULL;
 CREATE INDEX IF NOT EXISTS duties_open_created ON duties(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS duties_auto_booked_cleanup_idx ON duties(auto_booked_at, id) WHERE auto_booked_at IS NOT NULL;
 CREATE TABLE IF NOT EXISTS subscriptions (
