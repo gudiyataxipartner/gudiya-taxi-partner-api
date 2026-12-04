@@ -128,7 +128,7 @@ function registerMarketplaceRoutes(deps) {
   app.get("/api/admin/vehicles",ap("vehicles:read"),async(req,res,next)=>{
     try {
       const status=["all","pending","approved","rejected","reverification_required"].includes(String(req.query.status||""))?String(req.query.status):"all";
-      const r=await pool.query("SELECT v.id,v.user_id,v.vehicle_type,v.vehicle_model,v.registration_number,v.seats,v.rc_expiry_date,v.rc_status,v.rc_reviewer_note,v.created_at,v.reviewed_at,u.name AS user_name,u.phone,u.role_mode FROM user_vehicles v JOIN users u ON u.id=v.user_id WHERE ($1='all' OR v.rc_status=$1) ORDER BY CASE WHEN v.rc_status='pending' THEN 0 ELSE 1 END,v.created_at ASC LIMIT 500",[status]);
+      const r=await pool.query("SELECT v.id,v.user_id,v.vehicle_type,v.vehicle_model,v.registration_number,v.seats,v.rc_expiry_date,v.rc_status,v.rc_reviewer_note,v.created_at,v.reviewed_at,u.name AS user_name,u.phone,u.role_mode,u.agency_name FROM user_vehicles v JOIN users u ON u.id=v.user_id WHERE ($1='all' OR v.rc_status=$1) ORDER BY CASE WHEN v.rc_status='pending' THEN 0 ELSE 1 END,v.created_at ASC LIMIT 500",[status]);
       res.json({vehicles:r.rows});
     }catch(e){next(e);}
   });
