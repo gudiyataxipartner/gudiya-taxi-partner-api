@@ -61,3 +61,89 @@ jobs:
 
           print("Membership, referral reward, duty retention, and WhatsApp-import-off invariants passed.")
           PY
+
+  schema-bootstrap-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gudiya_test
+          POSTGRES_PASSWORD: gudiya_test_password
+          POSTGRES_DB: gudiya_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gudiya_test -d gudiya_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install API dependencies
+        run: npm ci --ignore-scripts
+      - name: Run complete startup schema twice on disposable PostgreSQL
+        env:
+          DATABASE_URL: postgresql://gudiya_test:gudiya_test_password@127.0.0.1:5432/gudiya_test
+          DATABASE_SSL: "false"
+          JWT_SECRET: gudiya-test-secret-that-is-long-enough-for-ci-only-2026
+          PORT: "8080"
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pass in 1 2; do
+            log="/tmp/gudiya-api-startup-$pass.log"
+            node src/server.js >"$log" 2>&1 &
+            pid=$!
+            ready=false
+            for attempt in $(seq 1 60); do
+              if grep -Fq "Database initialization completed. API is ready." "$log"; then
+                ready=true
+                break
+              fi
+              if ! kill -0 "$pid" 2>/dev/null; then
+                cat "$log"
+                exit 1
+              fi
+              sleep 1
+            done
+            if [ "$ready" != true ]; then
+              cat "$log"
+              echo "Database schema startup did not complete on pass $pass."
+              kill "$pid" 2>/dev/null || true
+              exit 1
+            fi
+            curl --fail --silent --show-error http://127.0.0.1:8080/health | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const x=JSON.parse(s);if(x.ok!==true)process.exit(1)})"
+            kill "$pid"
+            wait "$pid" 2>/dev/null || true
+          done
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema='public' AND table_name='users' AND column_name='account_deleted_at'
+            ) THEN
+              RAISE EXCEPTION 'users.account_deleted_at missing after API startup';
+            END IF;
+            IF to_regclass('public.member_reports') IS NULL
+               OR to_regclass('public.privacy_requests') IS NULL
+               OR to_regclass('public.security_alerts') IS NULL
+               OR to_regclass('public.duplicate_duty_alerts') IS NULL
+               OR to_regclass('public.user_vehicles') IS NULL THEN
+              RAISE EXCEPTION 'Marketplace safety table missing after API startup';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_constraint
+              WHERE conname='referral_reward_events_months_awarded_check'
+                AND pg_get_constraintdef(oid) LIKE '%3%'
+            ) THEN
+              RAISE EXCEPTION 'Referral reward constraint does not allow the 3-month total milestone';
+            END IF;
+          END $$;
+          SQL
+          echo "Disposable PostgreSQL startup and repeat-migration checks passed."
