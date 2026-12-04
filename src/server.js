@@ -15,6 +15,7 @@ const fs = require("fs");
 const path = require("path");
 const { Pool } = require("pg");
 const bcrypt = require("bcryptjs");
+const marketplaceExtensions = require("./marketplace");
 const firebaseAdmin = require("firebase-admin");
 
 const port = Number(process.env.PORT || 8080);
@@ -444,8 +445,8 @@ function requireAuth(req, res, next) {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     pool
       .query(
-        `SELECT s.id, s.user_id, s.device_id, s.revoked_at, u.phone, u.name, u.role_mode, u.driver_verification, u.vendor_verification
-      FROM device_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=$1`,
+        `SELECT s.id, s.user_id, s.device_id, s.revoked_at, u.phone, u.name, u.role_mode, u.driver_verification, u.vendor_verification, u.account_deleted_at
+      FROM device_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=$1 AND u.account_deleted_at IS NULL`,
         [decoded.sid]
       )
       .then((r) => {
@@ -506,37 +507,29 @@ app.post("/api/admin/auth/login", adminLoginLimiter, async (req, res) => {
     const configuredUsername = process.env.ADMIN_USERNAME || "";
     const configuredPassword = process.env.ADMIN_PASSWORD || "";
     const jwtSecret = process.env.JWT_SECRET || "";
-    const username = String(req.body?.username || "");
+    const username = String(req.body?.username || "").trim();
     const password = String(req.body?.password || "");
-
     const safeEqual = (a, b) => {
       const aa = Buffer.from(String(a));
       const bb = Buffer.from(String(b));
-      return (
-        aa.length === bb.length &&
-        aa.length > 0 &&
-        crypto.timingSafeEqual(aa, bb)
-      );
+      return aa.length === bb.length && aa.length > 0 && crypto.timingSafeEqual(aa, bb);
     };
-
-    if (
-      configuredUsername.length < 3 ||
-      configuredPassword.length < 12 ||
-      jwtSecret.length < 32
-    ) {
-      return res
-        .status(503)
-        .json({ error: "Admin login is not configured on the server." });
+    if (jwtSecret.length < 32) return res.status(503).json({ error: "Admin login is not configured on the server." });
+    let loginRole = null;
+    let loginUsername = username;
+    if (configuredUsername.length >= 3 && configuredPassword.length >= 12 && safeEqual(username, configuredUsername) && safeEqual(password, configuredPassword)) {
+      loginRole = "super_admin";
+      loginUsername = configuredUsername;
+    } else {
+      const account = await pool.query("SELECT username,password_hash,role,is_active FROM admin_accounts WHERE lower(username)=lower($1) LIMIT 1", [username]);
+      if (account.rowCount && account.rows[0].is_active === true && await bcrypt.compare(password, account.rows[0].password_hash)) {
+        loginRole = account.rows[0].role;
+        loginUsername = account.rows[0].username;
+      }
     }
-    if (
-      !safeEqual(username, configuredUsername) ||
-      !safeEqual(password, configuredPassword)
-    ) {
-      return res.status(401).json({ error: "Username या Password गलत है।" });
-    }
-
+    if (!loginRole) return res.status(401).json({ error: "Username या Password गलत है।" });
     const token = jwt.sign(
-      { admin: true, purpose: "admin-session", username: configuredUsername },
+      { admin: true, purpose: "admin-session", username: loginUsername, role: loginRole },
       jwtSecret,
       { expiresIn: "12h", issuer: "gudiya-taxi-partner-admin" }
     );
@@ -545,7 +538,7 @@ app.post("/api/admin/auth/login", adminLoginLimiter, async (req, res) => {
         `INSERT INTO audit_log(action,subject_type,subject_id,details)
        VALUES('admin_login','admin',$1,$2)`,
         [
-          configuredUsername,
+          loginUsername,
           JSON.stringify({
             ip: String(
               req.headers["x-forwarded-for"] || req.socket.remoteAddress || ""
@@ -557,7 +550,7 @@ app.post("/api/admin/auth/login", adminLoginLimiter, async (req, res) => {
       .catch((error) =>
         console.error("Could not record admin login:", error.message)
       );
-    return res.json({ token, expiresIn: 43200, username: configuredUsername });
+    return res.json({ token, expiresIn: 43200, username: loginUsername, role: loginRole });
   } catch (error) {
     console.error("Admin login failed:", error.message);
     return res
@@ -579,7 +572,7 @@ function requireAdmin(req, res, next) {
         decoded?.purpose === "admin-session" &&
         decoded?.username
       ) {
-        req.admin = { username: decoded.username };
+        req.admin = { username: decoded.username, role: decoded.role || "super_admin" };
         return next();
       }
     } catch (_) {
@@ -598,6 +591,7 @@ function requireAdmin(req, res, next) {
   ) {
     return res.status(403).json({ error: "Admin access denied" });
   }
+  req.admin = { username: "admin-api-key", role: "super_admin" };
   next();
 }
 
@@ -619,11 +613,11 @@ function adminSendCsv(res, filename, headers, rows) {
   res.send("\uFEFF" + lines.join("\r\n"));
 }
 
-app.get("/api/admin/activity", requireAdmin, async (req, res, next) => {
+app.get("/api/admin/activity", marketplaceExtensions.permissionMiddleware(requireAdmin,"security:read"), async (req, res, next) => {
   try {
     const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
     const result = await pool.query(
-      "SELECT id,action,subject_type,subject_id,details,created_at " +
+      "SELECT id,actor_type,actor_user_id,actor_admin,action,subject_type,subject_id,details,created_at " +
       "FROM audit_log ORDER BY created_at DESC LIMIT $1",
       [limit]
     );
@@ -633,7 +627,7 @@ app.get("/api/admin/activity", requireAdmin, async (req, res, next) => {
   }
 });
 
-app.get("/api/admin/security/sessions", requireAdmin, async (_req, res, next) => {
+app.get("/api/admin/security/sessions", marketplaceExtensions.permissionMiddleware(requireAdmin,"security:read"), async (_req, res, next) => {
   try {
     const result = await pool.query(
       "SELECT ds.user_id,u.name,u.phone,ds.device_id,ds.created_at,ds.last_seen_at,ds.revoked_at " +
@@ -646,20 +640,30 @@ app.get("/api/admin/security/sessions", requireAdmin, async (_req, res, next) =>
   }
 });
 
-app.get("/api/admin/backup/export", requireAdmin, async (_req, res, next) => {
+app.get("/api/admin/backup/export", marketplaceExtensions.permissionMiddleware(requireAdmin,"security:manage"), async (_req, res, next) => {
   try {
     const tables = {};
     const queries = {
-      users: "SELECT id,name,phone,role_mode,driver_verification,vendor_verification,referral_code,referred_by_user_id,referral_qualified_at,created_at FROM users ORDER BY id",
+      users: "SELECT id,name,phone,agency_name,role_mode,driver_verification,vendor_verification,referral_code,referred_by_user_id,referral_qualified_at,created_at FROM users ORDER BY id",
       duties: "SELECT * FROM duties ORDER BY id",
       subscriptions: "SELECT * FROM subscriptions ORDER BY id",
       membership_payment_requests: "SELECT * FROM membership_payment_requests ORDER BY id",
-      driver_documents: "SELECT id,user_id,document_type,status,reviewer_note,created_at,reviewed_at FROM driver_documents ORDER BY id",
+      driver_documents: "SELECT id,user_id,document_type,status,valid_until,reviewed_by,reviewer_note,doc_sha256,created_at,reviewed_at FROM driver_documents ORDER BY id",
       device_sessions: "SELECT id,user_id,device_id,created_at,last_seen_at,revoked_at FROM device_sessions ORDER BY id",
       audit_log: "SELECT * FROM audit_log ORDER BY id",
       referral_reward_events: "SELECT * FROM referral_reward_events ORDER BY id",
       admin_membership_overrides: "SELECT * FROM admin_membership_overrides ORDER BY user_id",
       admin_notifications: "SELECT * FROM admin_notifications ORDER BY id",
+      user_vehicles: "SELECT id,user_id,vehicle_type,vehicle_model,registration_number,seats,rc_expiry_date,rc_status,rc_reviewer_note,reviewed_by,reviewed_at,rc_sha256,created_at,updated_at FROM user_vehicles ORDER BY id",
+      available_vehicles: "SELECT * FROM available_vehicles ORDER BY id",
+      member_reports: "SELECT * FROM member_reports ORDER BY id",
+      member_report_events: "SELECT * FROM member_report_events ORDER BY id",
+      user_account_restrictions: "SELECT * FROM user_account_restrictions ORDER BY id",
+      duty_events: "SELECT * FROM duty_events ORDER BY id",
+      duplicate_duty_alerts: "SELECT * FROM duplicate_duty_alerts ORDER BY id",
+      security_alerts: "SELECT * FROM security_alerts ORDER BY id",
+      privacy_requests: "SELECT * FROM privacy_requests ORDER BY id",
+      admin_accounts: "SELECT id,username,role,is_active,created_by,created_at,updated_at FROM admin_accounts ORDER BY id",
     };
     for (const [table, query] of Object.entries(queries)) {
       const exists = await pool.query("SELECT to_regclass($1) AS name", ["public." + table]);
@@ -682,10 +686,10 @@ app.get("/api/admin/backup/export", requireAdmin, async (_req, res, next) => {
   }
 });
 
-app.get("/api/admin/export/users.csv", requireAdmin, async (_req, res, next) => {
+app.get("/api/admin/export/users.csv", marketplaceExtensions.permissionMiddleware(requireAdmin,"users:read"), async (_req, res, next) => {
   try {
     const result = await pool.query(
-      "SELECT u.id,u.name,u.phone,u.role_mode,u.driver_verification,u.vendor_verification,u.created_at, " +
+      "SELECT u.id,u.name,u.phone,u.role_mode,u.agency_name,u.driver_verification,u.vendor_verification,u.created_at, " +
       "COALESCE(o.status,CASE WHEN EXISTS(SELECT 1 FROM subscriptions s WHERE s.user_id=u.id " +
       "AND s.status='active' AND s.current_period_end>now() " +
       "AND (s.provider IN ('referral_reward','admin_extension','admin_paid_as_admin') OR " +
@@ -702,7 +706,7 @@ app.get("/api/admin/export/users.csv", requireAdmin, async (_req, res, next) => 
   }
 });
 
-app.get("/api/admin/export/duties.csv", requireAdmin, async (_req, res, next) => {
+app.get("/api/admin/export/duties.csv", marketplaceExtensions.permissionMiddleware(requireAdmin,"marketplace:read"), async (_req, res, next) => {
   try {
     const result = await pool.query(
       "SELECT d.id,d.pickup_city,d.drop_city,d.vehicle_type,d.trip_type,d.duty_date,d.duty_time, " +
@@ -717,7 +721,7 @@ app.get("/api/admin/export/duties.csv", requireAdmin, async (_req, res, next) =>
   }
 });
 
-app.get("/api/admin/export/referrals.csv", requireAdmin, async (_req, res, next) => {
+app.get("/api/admin/export/referrals.csv", marketplaceExtensions.permissionMiddleware(requireAdmin,"referrals:read"), async (_req, res, next) => {
   try {
     const result = await pool.query(
       "SELECT r.id AS referred_user_id,r.name AS referred_name,r.phone AS referred_phone, " +
@@ -736,7 +740,7 @@ app.get("/api/admin/export/referrals.csv", requireAdmin, async (_req, res, next)
   }
 });
 
-app.get("/api/admin/export/activity.csv", requireAdmin, async (_req, res, next) => {
+app.get("/api/admin/export/activity.csv", marketplaceExtensions.permissionMiddleware(requireAdmin,"security:read"), async (_req, res, next) => {
   try {
     const result = await pool.query(
       "SELECT action,subject_type,subject_id,details,created_at " +
@@ -1103,18 +1107,23 @@ app.post(
   }
 );
 
-app.get("/api/me", requireAuth, (req, res) =>
-  res.json({
-    user: {
-      id: req.auth.user_id,
-      phone: req.auth.phone,
-      name: req.auth.name,
-      roleMode: req.auth.role_mode,
-      driverVerification: req.auth.driver_verification,
-      vendorVerification: req.auth.vendor_verification,
-    },
-  })
-);
+app.get("/api/me", requireAuth, async (req, res, next) => {
+  try {
+    const result = await pool.query(
+      "SELECT id,phone,name,role_mode,driver_verification,vendor_verification,agency_name FROM users WHERE id=$1",
+      [req.auth.user_id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: "User account नहीं मिला।" });
+    const u = result.rows[0];
+    res.set("Cache-Control", "no-store");
+    return res.json({ user: {
+      id: u.id, phone: u.phone, name: u.name, roleMode: u.role_mode,
+      driverVerification: u.driver_verification,
+      vendorVerification: u.vendor_verification,
+      agencyName: u.agency_name || ""
+    }});
+  } catch (error) { next(error); }
+});
 app.patch("/api/me", requireAuth, async (req, res, next) => {
   try {
     const name = String(req.body.name || "")
@@ -1125,7 +1134,7 @@ app.patch("/api/me", requireAuth, async (req, res, next) => {
       return res.status(400).json({ error: "Invalid role mode" });
     const r = await pool.query(
       `UPDATE users SET name=$1, role_mode=$2, updated_at=now() WHERE id=$3
-      RETURNING id,phone,name,role_mode,driver_verification,vendor_verification`,
+      RETURNING id,phone,name,role_mode,driver_verification,vendor_verification,agency_name`,
       [name, role, req.auth.user_id]
     );
     res.json({ user: r.rows[0] });
@@ -1254,6 +1263,8 @@ app.post("/api/driver-verification", requireAuth, async (req, res, next) => {
       });
     if (!["driver", "vendor", "both"].includes(category))
       return res.status(400).json({ error: "सत्यापन का प्रकार सही नहीं है" });
+    const agencyName = String(req.body.agencyName || "").trim().slice(0, 160);
+    if (["vendor","both"].includes(category) && !agencyName) return res.status(400).json({ error: "Travel Agency का नाम भरें।" });
     const docs = Array.isArray(req.body.documents) ? req.body.documents : [];
     if (!docs.length || docs.length > 4)
       return res
@@ -1295,22 +1306,26 @@ app.post("/api/driver-verification", requireAuth, async (req, res, next) => {
           .status(400)
           .json({ error: "हर दस्तावेज़ 4 MB से छोटा और सही फाइल होना चाहिए" });
       seen.add(type);
+      const validUntil = d.validUntil ? String(d.validUntil).slice(0, 10) : null;
+      if (type === "driving_licence" && !validUntil) return res.status(400).json({ error: "Driving Licence की Expiry Date भरना जरूरी है।" });
+      if (validUntil && !/^\d{4}-\d{2}-\d{2}$/.test(validUntil))
+        return res.status(400).json({ error: "दस्तावेज़ की वैधता तारीख सही नहीं है।" });
       normalized.push({
         type,
         mime,
         filename,
         dataBase64: raw.toString("base64"),
+        validUntil,
+        sha256: crypto.createHash("sha256").update(raw).digest("hex"),
       });
     }
     if (
       category === "driver" &&
-      (!seen.has("aadhaar") ||
-        !seen.has("driving_licence") ||
-        !seen.has("vehicle_rc"))
+      (!seen.has("aadhaar") || !seen.has("driving_licence"))
     )
       return res.status(400).json({
         error:
-          "ड्राइवर के लिए Aadhaar, ड्राइविंग लाइसेंस और वाहन RC तीनों जमा करना जरूरी है",
+          "ड्राइवर के लिए Aadhaar और Driving Licence जरूरी हैं। RC अलग वाहन के साथ जमा करें।",
       });
     if (category === "vendor" && !seen.has("vendor_aadhaar"))
       return res
@@ -1320,27 +1335,38 @@ app.post("/api/driver-verification", requireAuth, async (req, res, next) => {
       category === "both" &&
       (!seen.has("aadhaar") ||
         !seen.has("driving_licence") ||
-        !seen.has("vehicle_rc") ||
         !seen.has("vendor_aadhaar"))
     )
       return res.status(400).json({
         error:
-          "ड्राइवर + वेंडर के लिए दोनों Aadhaar, ड्राइविंग लाइसेंस और वाहन RC जमा करना जरूरी है",
+          "ड्राइवर + वेंडर के लिए Driver Aadhaar, Driving Licence और Agency Owner Aadhaar जरूरी हैं। RC अलग वाहन के साथ जमा करें।",
       });
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
       for (const d of normalized) {
+        const matching = await client.query(
+          "SELECT id,user_id,document_type FROM driver_documents WHERE doc_sha256=$1 AND document_type=$3 AND user_id<>$2 LIMIT 10",
+          [d.sha256, req.auth.user_id, d.type]
+        );
+        if (matching.rowCount) {
+          await client.query(
+            "INSERT INTO security_alerts(alert_type,subject_type,subject_id,details) VALUES('matching_document_fingerprint','user',$1,$2)",
+            [String(req.auth.user_id), JSON.stringify({ documentType: d.type, matchingDocumentIds: matching.rows.map(x => x.id), severity: "review_required" })]
+          );
+        }
         const encrypted = encryptDocument(d);
         const ref = "encrypted-db:" + crypto.randomUUID();
         await client.query(
-          `INSERT INTO driver_documents(user_id,document_type,secure_object_key,status,encrypted_payload)
-          VALUES($1,$2,$3,'pending',$4)
+          `INSERT INTO driver_documents(user_id,document_type,secure_object_key,status,encrypted_payload,valid_until,doc_sha256)
+          VALUES($1,$2,$3,'pending',$4,$5,$6)
           ON CONFLICT(user_id,document_type) DO UPDATE SET secure_object_key=EXCLUDED.secure_object_key,
-          status='pending',encrypted_payload=EXCLUDED.encrypted_payload,reviewer_note=NULL,created_at=now(),reviewed_at=NULL`,
-          [req.auth.user_id, d.type, ref, encrypted]
+          status='pending',encrypted_payload=EXCLUDED.encrypted_payload,valid_until=EXCLUDED.valid_until,doc_sha256=EXCLUDED.doc_sha256,reviewer_note=NULL,created_at=now(),reviewed_at=NULL,reviewed_by=NULL`,
+          [req.auth.user_id, d.type, ref, encrypted, d.validUntil, d.sha256]
         );
       }
+      if (["vendor","both"].includes(category))
+        await client.query("UPDATE users SET agency_name=$1,updated_at=now() WHERE id=$2",[agencyName,req.auth.user_id]);
       if (category === "both")
         await client.query(
           "UPDATE users SET driver_verification='pending',vendor_verification='pending',updated_at=now() WHERE id=$1",
@@ -1382,8 +1408,10 @@ app.post("/api/driver-verification", requireAuth, async (req, res, next) => {
 });
 app.get("/api/driver-verification", requireAuth, async (req, res, next) => {
   try {
+    await pool.query("UPDATE driver_documents SET status='reverification_required' WHERE user_id=$1 AND valid_until IS NOT NULL AND valid_until < (now() AT TIME ZONE 'Asia/Kolkata')::date AND status='approved'", [req.auth.user_id]);
+    await pool.query("UPDATE users SET driver_verification='reverification_required',updated_at=now() WHERE id=$1 AND EXISTS (SELECT 1 FROM driver_documents WHERE user_id=$1 AND document_type='driving_licence' AND status='reverification_required')", [req.auth.user_id]);
     const r = await pool.query(
-      `SELECT document_type,status,reviewer_note,created_at,reviewed_at FROM driver_documents
+      `SELECT document_type,status,reviewer_note,valid_until,created_at,reviewed_at FROM driver_documents
       WHERE user_id=$1 ORDER BY document_type`,
       [req.auth.user_id]
     );
@@ -1402,9 +1430,11 @@ app.get("/api/driver-verification", requireAuth, async (req, res, next) => {
 });
 
 
+marketplaceExtensions.registerDutyEventMiddleware(app, pool);
+
 // Distance is only accepted from a trusted routing backend in a future integration.
 // The server deliberately labels any manually supplied estimate as approximate.
-app.post("/api/duties", requireAuth, async (req, res, next) => {
+app.post("/api/duties", requireAuth, marketplaceExtensions.requireUserAction(pool, "post"), async (req, res, next) => {
   try {
     const pickup = String(req.body.pickupCity || "")
       .trim()
@@ -1427,6 +1457,38 @@ app.post("/api/duties", requireAuth, async (req, res, next) => {
       return res.status(400).json({ error: "Invalid role" });
     if (req.auth.role_mode !== "both" && req.auth.role_mode !== role)
       return res.status(403).json({ error: "इस भूमिका की अनुमति नहीं है" });
+
+    const clientRequestId = String(req.body.clientRequestId || "").trim().slice(0, 80) || null;
+    if (clientRequestId) {
+      const replay = await pool.query(
+        "SELECT id,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,status,created_at FROM duties WHERE user_id=$1 AND client_request_id=$2 LIMIT 1",
+        [req.auth.user_id, clientRequestId]
+      );
+      if (replay.rowCount) return res.status(200).json({ duty: replay.rows[0], idempotentReplay: true, message: "यह अनुरोध पहले ही सेव हो चुका है।" });
+    }
+    const exactDuplicate = await pool.query(
+      "SELECT id,status,created_at FROM duties WHERE user_id=$1 AND lower(trim(pickup_city))=lower(trim($2)) AND lower(trim(drop_city))=lower(trim($3)) AND lower(trim(vehicle_type))=lower(trim($4)) AND trip_type=$5 AND duty_date IS NOT DISTINCT FROM $6::date AND duty_time IS NOT DISTINCT FROM $7::time AND status IN ('open','accepted') AND created_at>now()-INTERVAL '5 minutes' ORDER BY created_at DESC LIMIT 1",
+      [req.auth.user_id,pickup,drop,vehicle,tripType,req.body.dutyDate||null,req.body.dutyTime||null]
+    );
+    if (exactDuplicate.rowCount) return res.status(409).json({
+      duplicateDuty: true, existingDutyId: exactDuplicate.rows[0].id,
+      error: "इसी जानकारी वाली ड्यूटी आपने अभी हाल में पोस्ट की है। दोबारा पोस्ट करने से पहले My Duties जाँचें।"
+    });
+    const similarMatches = await pool.query(
+      "SELECT d.id,d.pickup_city,d.drop_city,d.vehicle_type,d.trip_type,d.duty_date,d.duty_time,u.phone AS poster_phone, " +
+      "CASE WHEN lower(trim(d.vehicle_type))=lower(trim($5)) AND d.trip_type=$6 AND d.duty_time IS NOT DISTINCT FROM $8::time THEN 'exact' ELSE 'similar' END AS match_type, " +
+      "CASE WHEN lower(trim(d.vehicle_type))=lower(trim($5)) AND d.trip_type=$6 AND d.duty_time IS NOT DISTINCT FROM $8::time THEN 100 ELSE 75 END AS match_score " +
+      "FROM duties d JOIN users u ON u.id=d.user_id WHERE d.status IN ('open','accepted') AND d.user_id<>$1 AND lower(trim(d.pickup_city))=lower(trim($2)) AND lower(trim(d.drop_city))=lower(trim($3)) AND d.duty_date IS NOT DISTINCT FROM $4::date AND (lower(trim(d.vehicle_type))=lower(trim($5)) OR d.trip_type=$6 OR u.phone=$7) AND d.created_at>now()-INTERVAL '24 hours' ORDER BY d.created_at DESC LIMIT 5",
+      [req.auth.user_id,pickup,drop,req.body.dutyDate||null,vehicle,tripType,req.auth.phone,req.body.dutyTime||null]
+    );
+    const duplicateWarnings = [];
+    for (const match of similarMatches.rows) {
+      const alert = await pool.query(
+        "INSERT INTO duplicate_duty_alerts(user_id,matched_duty_id,alert_type,similarity_score,candidate_data) VALUES($1,$2,$3,$4,$5) RETURNING id",
+        [req.auth.user_id,match.id,match.match_type,match.match_score,JSON.stringify({pickupCity:pickup,dropCity:drop,vehicleType:vehicle,tripType,dutyDate:req.body.dutyDate||null,dutyTime:req.body.dutyTime||null})]
+      );
+      duplicateWarnings.push({alertId:alert.rows[0].id,matchedDutyId:match.id,pickupCity:match.pickup_city,dropCity:match.drop_city});
+    }
     const payout =
       req.body.payoutRupees == null || req.body.payoutRupees === ""
         ? null
@@ -1438,8 +1500,9 @@ app.post("/api/duties", requireAuth, async (req, res, next) => {
       return res.status(400).json({ error: "Invalid payout" });
     const r = await pool.query(
       `INSERT INTO duties(user_id,role_posted_as,pickup_city,pickup_address_private,drop_city,drop_address_private,
-      vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_km,distance_label)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULL,'लगभग दूरी')
+      vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_km,distance_label,client_request_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULL,'लगभग दूरी',$13)
+      ON CONFLICT (user_id,client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING
       RETURNING id,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,distance_km,distance_label,created_at,status`,
       [
         req.auth.user_id,
@@ -1454,14 +1517,35 @@ app.post("/api/duties", requireAuth, async (req, res, next) => {
         req.body.dutyTime || null,
         payout,
         String(req.body.notes || "").slice(0, 1000),
+        clientRequestId,
       ]
     );
+    if (!r.rowCount) {
+      const replay = await pool.query(
+        "SELECT id,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,distance_km,distance_label,created_at,status FROM duties WHERE user_id=$1 AND client_request_id=$2 LIMIT 1",
+        [req.auth.user_id, clientRequestId]
+      );
+      if (replay.rowCount) return res.status(200).json({ duty: replay.rows[0], idempotentReplay: true, message: "यह ड्यूटी पहले ही सेव हो चुकी है।" });
+      return res.status(409).json({ error: "ड्यूटी दोबारा पोस्ट नहीं हुई। My Duties जाँचकर फिर प्रयास करें।" });
+    }
     broadcastDutyUpdate();
     const targetRole = role === "vendor" ? "driver" : "vendor";
     pool
       .query(
-        "SELECT id FROM users WHERE id<>$1 AND (role_mode=$2 OR role_mode='both')",
-        [req.auth.user_id, targetRole]
+        `SELECT u.id FROM users u
+         LEFT JOIN user_route_alert_preferences p ON p.user_id=u.id
+         WHERE u.id<>$1
+           AND (u.role_mode=$2 OR u.role_mode='both')
+           AND (
+             p.user_id IS NULL
+             OR p.enabled=FALSE
+             OR (
+               p.enabled=TRUE
+               AND (NULLIF(trim(p.pickup_city),'') IS NULL OR lower(trim(p.pickup_city))=lower(trim($3)))
+               AND (NULLIF(trim(p.drop_city),'') IS NULL OR lower(trim(p.drop_city))=lower(trim($4)))
+             )
+           )`,
+        [req.auth.user_id, targetRole, pickup, drop]
       )
       .then((rows) =>
         sendPushToUserIds(
@@ -1474,7 +1558,7 @@ app.post("/api/duties", requireAuth, async (req, res, next) => {
       .catch((error) =>
         console.error("Could not find push recipients:", error.message)
       );
-    res.status(201).json({ duty: r.rows[0] });
+    res.status(201).json({ duty: r.rows[0], duplicateWarnings });
   } catch (e) {
     next(e);
   }
@@ -1495,18 +1579,40 @@ app.post("/api/duties/:id/report",requireAuth,async(req,res,next)=>{try{if(!/^\d
 app.get("/api/vehicles/available", requireAuth, async (req, res, next) => {
   try {
     const city = String(req.query.city || "").trim().slice(0, 120);
+    const vehicleType = String(req.query.vehicleType || "").trim().slice(0, 80);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.availableDate || "")) ? String(req.query.availableDate) : "";
+    const time = /^\d{2}:\d{2}$/.test(String(req.query.availableTime || "")) ? String(req.query.availableTime) : "";
+    const activeMembership = await hasActiveMembership(req.auth.user_id);
     const result = await pool.query(
       "SELECT v.id,v.user_id,v.vehicle_type,v.vehicle_model,v.registration_number," +
       "v.city,v.seats,v.available_from,v.available_until,v.notes,v.created_at," +
-      "u.name AS owner_name,u.phone AS owner_phone,(v.user_id=$2) AS is_owner " +
+      "u.name AS owner_name,CASE WHEN v.user_id=$2 OR $6::boolean THEN u.phone ELSE NULL END AS owner_phone," +
+      "(v.user_id=$2) AS is_owner,(v.user_id<>$2 AND NOT $6::boolean) AS contact_locked " +
       "FROM available_vehicles v JOIN users u ON u.id=v.user_id " +
-      "WHERE v.status='available' AND v.available_from <= now() " +
+      "WHERE v.status='available' AND (($4<>'' OR v.available_from<=now())) " +
       "AND (v.available_until IS NULL OR v.available_until > now()) " +
       "AND ($1='' OR v.city ILIKE '%' || $1 || '%') " +
+      "AND ($3='' OR v.vehicle_type ILIKE '%' || $3 || '%') " +
+      "AND ($4='' OR (($5='' AND v.available_from < ((($4::date + 1)::timestamp) AT TIME ZONE 'Asia/Kolkata') " +
+      "AND COALESCE(v.available_until,'infinity'::timestamptz) > (($4::date::timestamp) AT TIME ZONE 'Asia/Kolkata')) " +
+      "OR ($5<>'' AND v.available_from <= (($4::date + $5::time) AT TIME ZONE 'Asia/Kolkata') " +
+      "AND COALESCE(v.available_until,'infinity'::timestamptz) > (($4::date + $5::time) AT TIME ZONE 'Asia/Kolkata')))) " +
       "ORDER BY v.created_at DESC LIMIT 200",
-      [city, req.auth.user_id]
+      [city, req.auth.user_id, vehicleType, date, time, activeMembership]
     );
-    return res.json({ vehicles: result.rows });
+    const vehicles = result.rows.map(vehicle => {
+      const canContact = vehicle.is_owner === true || activeMembership;
+      return {
+        ...vehicle,
+        owner_name: canContact ? vehicle.owner_name : null,
+        owner_phone: canContact ? vehicle.owner_phone : null,
+        registration_number: canContact ? vehicle.registration_number : null,
+        notes: canContact ? vehicle.notes : null,
+        contactLocked: !canContact
+      };
+    });
+    res.set("Cache-Control", "no-store");
+    return res.json({ vehicles, membershipActive: activeMembership });
   } catch (error) {
     next(error);
   }
@@ -1516,7 +1622,8 @@ app.get("/api/vehicles/available/mine", requireAuth, async (req, res, next) => {
   try {
     const result = await pool.query(
       "SELECT id,vehicle_type,vehicle_model,registration_number,city,seats," +
-      "available_from,available_until,notes,status,created_at,updated_at " +
+      "available_from,available_until,notes,status,created_at,updated_at," +
+      "(available_until IS NOT NULL AND available_until<=now()) AS is_expired " +
       "FROM available_vehicles WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100",
       [req.auth.user_id]
     );
@@ -1526,20 +1633,28 @@ app.get("/api/vehicles/available/mine", requireAuth, async (req, res, next) => {
   }
 });
 
-app.post("/api/vehicles/available", requireAuth, async (req, res, next) => {
+app.post("/api/vehicles/available", requireAuth, marketplaceExtensions.requireUserAction(pool, "vehicle"), async (req, res, next) => {
   try {
-    const vehicleType = String(req.body.vehicleType || "").trim().slice(0, 80);
-    const vehicleModel = String(req.body.vehicleModel || "").trim().slice(0, 120);
-    const registrationNumber = String(req.body.registrationNumber || "")
+    let vehicleType = String(req.body.vehicleType || "").trim().slice(0, 80);
+    let vehicleModel = String(req.body.vehicleModel || "").trim().slice(0, 120);
+    let registrationNumber = String(req.body.registrationNumber || "")
       .trim().toUpperCase().replace(/\s+/g, " ").slice(0, 24);
     const city = String(req.body.city || "").trim().slice(0, 120);
-    const seats = req.body.seats == null || req.body.seats === "" ? 4 : Number(req.body.seats);
+    let seats = req.body.seats == null || req.body.seats === "" ? 4 : Number(req.body.seats);
     const notes = String(req.body.notes || "").trim().slice(0, 800);
     const availableFrom = req.body.availableFrom ? new Date(req.body.availableFrom) : new Date();
     const availableUntil = req.body.availableUntil ? new Date(req.body.availableUntil) : null;
+    const userVehicleId = req.body.userVehicleId && /^\d+$/.test(String(req.body.userVehicleId)) ? String(req.body.userVehicleId) : null;
+    if (userVehicleId) {
+      const registered = await pool.query("SELECT id,vehicle_type,vehicle_model,registration_number,seats FROM user_vehicles WHERE id=$1 AND user_id=$2", [userVehicleId, req.auth.user_id]);
+      if (!registered.rowCount) return res.status(404).json({ error: "आपकी registered गाड़ी नहीं मिली।" });
+    }
 
     if (!vehicleType || !city) {
       return res.status(400).json({ error: "गाड़ी का प्रकार और शहर जरूरी हैं।" });
+    }
+    if (!userVehicleId && !registrationNumber) {
+      return res.status(400).json({ error: "उपलब्धता दर्ज करने के लिए गाड़ी का रजिस्ट्रेशन नंबर या Registered Vehicle चुनें।" });
     }
     if (!Number.isInteger(seats) || seats < 1 || seats > 50) {
       return res.status(400).json({ error: "सीटों की संख्या 1 से 50 के बीच लिखें।" });
@@ -1552,13 +1667,31 @@ app.post("/api/vehicles/available", requireAuth, async (req, res, next) => {
       return res.status(400).json({ error: "उपलब्धता समाप्ति का समय, शुरू होने के समय के बाद होना चाहिए।" });
     }
 
+    if (userVehicleId) {
+      const registered = await pool.query("SELECT vehicle_type,vehicle_model,registration_number,seats FROM user_vehicles WHERE id=$1 AND user_id=$2", [userVehicleId,req.auth.user_id]);
+      vehicleType = registered.rows[0].vehicle_type;
+      vehicleModel = registered.rows[0].vehicle_model;
+      registrationNumber = registered.rows[0].registration_number;
+      seats = registered.rows[0].seats;
+    }
+    const overlap = await pool.query(
+      "SELECT id,city,available_from,available_until FROM available_vehicles WHERE user_id=$1 AND status='available' " +
+      "AND (($2::bigint IS NOT NULL AND user_vehicle_id=$2::bigint) OR ($2::bigint IS NULL AND $3<>'' AND upper(regexp_replace(registration_number,'\\s','','g'))=upper(regexp_replace($3,'\\s','','g')))) " +
+      "AND available_from < COALESCE($5::timestamptz,'infinity'::timestamptz) " +
+      "AND COALESCE(available_until,'infinity'::timestamptz) > $4::timestamptz LIMIT 5",
+      [req.auth.user_id,userVehicleId,registrationNumber,availableFrom.toISOString(),availableUntil ? availableUntil.toISOString() : null]
+    );
+    if (overlap.rowCount && req.body.allowOverlap !== true) {
+      return res.status(409).json({ availabilityConflict: true, conflicts: overlap.rows,
+        message: "इस गाड़ी की उपलब्धता पहले से इसी समय दर्ज है। क्या फिर भी नई उपलब्धता जोड़नी है?" });
+    }
     const result = await pool.query(
-      "INSERT INTO available_vehicles(user_id,vehicle_type,vehicle_model,registration_number," +
+      "INSERT INTO available_vehicles(user_id,user_vehicle_id,vehicle_type,vehicle_model,registration_number," +
       "city,seats,available_from,available_until,notes,status) " +
-      "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'available') " +
-      "RETURNING id,vehicle_type,vehicle_model,registration_number,city,seats," +
+      "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'available') " +
+      "RETURNING id,user_vehicle_id,vehicle_type,vehicle_model,registration_number,city,seats," +
       "available_from,available_until,notes,status,created_at",
-      [req.auth.user_id,vehicleType,vehicleModel,registrationNumber,city,seats,
+      [req.auth.user_id,userVehicleId,vehicleType,vehicleModel,registrationNumber,city,seats,
        availableFrom.toISOString(),availableUntil ? availableUntil.toISOString() : null,notes]
     );
     return res.status(201).json({ vehicle: result.rows[0], message: "आपकी गाड़ी उपलब्ध गाड़ियों में पोस्ट हो गई।" });
@@ -1699,6 +1832,10 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
         contactLocked: false,
         canAccept,
         sourceType: d.source_type,
+        posterUserId: d.user_id,
+        acceptedByMe: d.accepted_by_me === true,
+        driverVerified: String(d.driver_verification || "").toLowerCase() === "approved",
+        agencyVerified: String(d.vendor_verification || "").toLowerCase() === "approved",
         posterName: d.source_type === "whatsapp" ? (cleanWhatsAppPosterName(d.poster_name) || d.poster_name || "WhatsApp ड्यूटी") : d.poster_name,
         posterPhone: d.poster_phone || (d.source_type === "whatsapp" ? extractIndianMobile(d.notes_private) : null),
         pickupAddress: d.pickup_address_private,
@@ -1839,7 +1976,7 @@ app.post("/api/duties/:id/cancel", requireAuth, async (req, res, next) => {
     next(e);
   }
 });
-app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
+app.post("/api/duties/:id/accept", requireAuth, marketplaceExtensions.requireUserAction(pool, "accept"), async (req, res, next) => {
   try {
     const id = String(req.params.id || "");
     if (!/^\d+$/.test(id))
@@ -1947,7 +2084,7 @@ app.post("/api/duties/:id/booked", requireAuth, async (req, res, next) => {
     if (!/^\d+$/.test(id))
       return res.status(400).json({ error: "ड्यूटी ID सही नहीं है" });
     const r = await pool.query(
-      `UPDATE duties SET status='booked'
+      `UPDATE duties SET status='booked', auto_booked_at=COALESCE(auto_booked_at,now())
       WHERE id=$1 AND user_id=$2 AND status IN ('open','accepted')
       RETURNING id,pickup_city,drop_city,status,accepted_by_user_id`,
       [id, req.auth.user_id]
@@ -2111,7 +2248,7 @@ app.get("/api/referrals", requireAuth, async (req, res, next) => {
 });
 
 // Direct UPI payments: a submitted UTR stays pending until an admin verifies the money in the bank.
-const UPI_PLANS = { 1: 51, 3: 151, 6: 301 };
+const UPI_PLANS = { 1: 51 };
 app.post(
   "/api/membership/payments",
   requireAuth,
@@ -2231,8 +2368,6 @@ app.get("/api/membership", requireAuth, async (req, res, next) => {
       plan: "Gudiya Taxi Partner सदस्यता",
       plans: [
         { months: 1, amountRupees: 51 },
-        { months: 3, amountRupees: 151 },
-        { months: 6, amountRupees: 301 },
       ],
       autopayOnly: false,
       paymentAvailable: true,
@@ -2303,7 +2438,7 @@ async function review(id,status){if(status==='approved'&&!confirm('क्या 
 });
 
 // Admin can explicitly override a user's paid category without collecting payment.
-app.get("/api/admin/membership/user", requireAdmin, async (req, res, next) => {
+app.get("/api/admin/membership/user", marketplaceExtensions.permissionMiddleware(requireAdmin,"finance:read"), async (req, res, next) => {
   try {
     const phone = String(req.query.phone || "").trim();
     if (!/^\d{10}$/.test(phone))
@@ -2343,7 +2478,7 @@ app.get("/api/admin/membership/user", requireAdmin, async (req, res, next) => {
 
 app.post(
   "/api/admin/users/:id/membership-override",
-  requireAdmin,
+  marketplaceExtensions.permissionMiddleware(requireAdmin,"finance:review"),
   async (req, res, next) => {
     const userId = String(req.params.id || "");
     const status = String(req.body.status || "");
@@ -2434,7 +2569,7 @@ app.post(
 
 // Grant a distinct PAID AS ADMIN membership to one regular user.
 // This grants membership access only; it never grants Admin authentication or permissions.
-app.post("/api/admin/users/:id/paid-as-admin", requireAdmin, async (req, res, next) => {
+app.post("/api/admin/users/:id/paid-as-admin", marketplaceExtensions.permissionMiddleware(requireAdmin,"finance:review"), async (req, res, next) => {
   const userId = String(req.params.id || "").trim();
   const note = String(req.body?.note || "PAID AS ADMIN by Admin").slice(0, 500);
   if (!/^\d+$/.test(userId) || Number(userId) < 1) {
@@ -2498,7 +2633,7 @@ app.post("/api/admin/users/:id/paid-as-admin", requireAdmin, async (req, res, ne
 });
 
 // Admin can immediately move every account to Unpaid without deleting user data.
-app.post("/api/admin/membership/unpaid-all", requireAdmin, async (req, res, next) => {
+app.post("/api/admin/membership/unpaid-all", marketplaceExtensions.permissionMiddleware(requireAdmin,"finance:review"), async (req, res, next) => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -2557,7 +2692,7 @@ app.post("/api/admin/membership/unpaid-all", requireAdmin, async (req, res, next
 
 // Admin can grant a time-bounded membership to every existing account.
 // This is the inverse of UNPAID ALL and never alters users, duties, or documents.
-app.post("/api/admin/membership/paid-all", requireAdmin, async (req, res, next) => {
+app.post("/api/admin/membership/paid-all", marketplaceExtensions.permissionMiddleware(requireAdmin,"finance:review"), async (req, res, next) => {
   const months = Number(req.body?.months);
   if (!Number.isInteger(months) || ![1, 3, 6].includes(months)) {
     return res.status(400).json({ error: "PAID ALL के लिए 1, 3 या 6 महीने चुनें।" });
@@ -2617,7 +2752,7 @@ app.post("/api/admin/membership/paid-all", requireAdmin, async (req, res, next) 
 
 app.get(
   "/api/admin/membership/payments/pending",
-  requireAdmin,
+  marketplaceExtensions.permissionMiddleware(requireAdmin,"finance:read"),
   async (_req, res, next) => {
     try {
       const r = await pool.query(
@@ -2634,7 +2769,7 @@ app.get(
 
 app.post(
   "/api/admin/membership/payments/:id/review",
-  requireAdmin,
+  marketplaceExtensions.permissionMiddleware(requireAdmin,"finance:review"),
   async (req, res, next) => {
     const status = String(req.body.status || "");
     if (
@@ -2713,7 +2848,7 @@ app.post(
 
 // GUDIYA TAXI PARTNER ADMIN API ROUTES
 
-app.get("/api/admin/referrals", requireAdmin, async (_req, res, next) => {
+app.get("/api/admin/referrals", marketplaceExtensions.permissionMiddleware(requireAdmin,"referrals:read"), async (_req, res, next) => {
   try {
     const [summary, referrers, recent] = await Promise.all([
       pool.query(
@@ -2740,7 +2875,7 @@ app.get("/api/admin/referrals", requireAdmin, async (_req, res, next) => {
   }
 });
 
-app.get("/api/admin/dashboard", requireAdmin, async (_req, res, next) => {
+app.get("/api/admin/dashboard", marketplaceExtensions.permissionMiddleware(requireAdmin,"dashboard:read"), async (_req, res, next) => {
   try {
     res.set("Cache-Control", "no-store, max-age=0");
     await ensureExpiredDutiesBooked();
@@ -2810,7 +2945,7 @@ app.get("/api/admin/dashboard", requireAdmin, async (_req, res, next) => {
   }
 });
 
-app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
+app.get("/api/admin/users", marketplaceExtensions.permissionMiddleware(requireAdmin,"users:read"), async (req, res, next) => {
   try {
     const q = String(req.query.q || "")
       .trim()
@@ -2926,7 +3061,7 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
         CASE WHEN EXISTS(SELECT 1 FROM device_sessions ds WHERE ds.user_id=u.id AND ds.revoked_at IS NULL
           AND ds.last_seen_at>now()-interval '30 days') THEN 'active' ELSE 'inactive' END AS login_status
       FROM users u LEFT JOIN admin_membership_overrides o ON o.user_id=u.id
-      WHERE ($1::text='' OR u.name::text ILIKE '%'||$1::text||'%' OR u.phone::text ILIKE '%'||$1::text||'%' OR u.id::text=$1::text)
+      WHERE u.account_deleted_at IS NULL AND ($1::text='' OR u.name::text ILIKE '%'||$1::text||'%' OR u.phone::text ILIKE '%'||$1::text||'%' OR u.id::text=$1::text)
         AND ($2::text='all' OR u.role_mode::text=$2::text)
         AND (
           $3::text='all'
@@ -2980,7 +3115,7 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
 // passwords are stored as bcrypt hashes and old device sessions are revoked.
 app.post(
   "/api/admin/users/:id/reset-password",
-  requireAdmin,
+  marketplaceExtensions.permissionMiddleware(requireAdmin,"users:manage"),
   async (req, res, next) => {
     try {
       const id = String(req.params.id || "").trim();
@@ -3057,68 +3192,75 @@ app.post(
   }
 );
 
-app.delete("/api/admin/users/:id", requireAdmin, async (req, res, next) => {
+app.delete("/api/admin/users/:id", marketplaceExtensions.permissionMiddleware(requireAdmin,"security:manage"), async (req, res, next) => {
   const id = String(req.params.id || "").trim();
-
-  if (!/^\d+$/.test(id) || Number(id) < 1) {
-    return res.status(400).json({ error: "Invalid user ID" });
-  }
-
-  const client = await pool.connect();
-
+  if (!/^\d+$/.test(id) || Number(id) < 1) return res.status(400).json({ error: "Invalid user ID" });
   try {
-    await client.query("BEGIN");
-
-    const found = await client.query(
-      "SELECT id, name, phone FROM users WHERE id=$1 FOR UPDATE",
-      [id]
-    );
-
-    if (!found.rowCount) {
-      await client.query("ROLLBACK");
-      return res.status(404).json({ error: "User not found" });
-    }
-
-    const user = found.rows[0];
-
-    await client.query(
-      "INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES($1,$2,$3,$4)",
-      [
-        "admin_user_deleted",
-        "user",
-        String(user.id),
-        JSON.stringify({
-          name: user.name,
-          phone: user.phone,
-          admin: req.admin?.username || "admin-api-key",
-        }),
-      ]
-    );
-
-    await client.query("DELETE FROM users WHERE id=$1", [id]);
-    await client.query("COMMIT");
-
-    res.set("Cache-Control", "no-store");
-    return res.json({ ok: true, deletedUser: user });
-  } catch (e) {
+    await ensureReferralCodeAliasSchema();
+    const client = await pool.connect();
     try {
-      await client.query("ROLLBACK");
-    } catch (_) {}
+      await client.query("BEGIN");
+      const found = await client.query("SELECT id,account_deleted_at FROM users WHERE id=$1 FOR UPDATE", [id]);
+      if (!found.rowCount) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({ error: "User not found" });
+      }
+      const userId = String(found.rows[0].id);
+      if (found.rows[0].account_deleted_at) {
+        await client.query("COMMIT");
+        return res.json({ ok: true, alreadyAnonymized: true, userId, message: "यह अकाउंट पहले ही anonymize किया जा चुका है।" });
+      }
 
-    if (e.code === "23503") {
-      return res.status(409).json({
-        error:
-          "User-related data has a foreign-key dependency that is not configured for cascade deletion.",
+      // Remove direct identifiers, identity documents, private RCs and active device credentials.
+      await client.query("DELETE FROM driver_documents WHERE user_id=$1", [userId]);
+      await client.query("DELETE FROM user_vehicles WHERE user_id=$1", [userId]);
+      await client.query("DELETE FROM available_vehicles WHERE user_id=$1", [userId]);
+      await client.query("DELETE FROM device_sessions WHERE user_id=$1", [userId]);
+      await client.query("DELETE FROM push_tokens WHERE user_id=$1", [userId]);
+      await client.query("DELETE FROM user_favorite_duties WHERE user_id=$1", [userId]);
+      await client.query("DELETE FROM user_route_alert_preferences WHERE user_id=$1", [userId]);
+      await client.query("DELETE FROM referral_code_aliases WHERE user_id=$1", [userId]);
+
+      const syntheticPhone = "D" + crypto.randomBytes(8).toString("hex").slice(0, 9);
+      await client.query(
+        `UPDATE users
+            SET phone=$1,name='Deleted User',agency_name=NULL,password_hash=NULL,
+                referral_code=NULL,driver_verification='not_submitted',
+                vendor_verification='not_submitted',account_deleted_at=now(),updated_at=now()
+          WHERE id=$2`,
+        [syntheticPhone, userId]
+      );
+      await client.query(
+        "INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES($1,$2,$3,$4)",
+        ["admin_user_anonymized","user",userId,JSON.stringify({
+          admin:req.admin?.username || "admin-api-key",
+          personalIdentifiersRemoved:true,
+          identityDocumentsRemoved:true,
+          sessionsRevoked:true,
+          financialDutyAndDisputeHistoryRetained:true
+        })]
+      );
+      await client.query("COMMIT");
+      res.set("Cache-Control", "no-store");
+      return res.json({
+        ok:true,
+        anonymized:true,
+        userId,
+        message:"अकाउंट बंद और anonymize कर दिया गया है। Login, personal contact, documents और device sessions हटाए गए हैं; Duty, payment, complaint और audit history सुरक्षित रखी गई है।"
       });
+    } catch (e) {
+      await client.query("ROLLBACK").catch(()=>{});
+      if (e.code === "23503") return res.status(409).json({error:"Account के किसी related record को सुरक्षित रूप से anonymize नहीं किया जा सका। कोई data delete नहीं किया गया।"});
+      return next(e);
+    } finally {
+      client.release();
     }
-
-    next(e);
-  } finally {
-    client.release();
+  } catch (e) {
+    return next(e);
   }
 });
 
-app.get("/api/admin/users/:id", requireAdmin, async (req, res, next) => {
+app.get("/api/admin/users/:id", marketplaceExtensions.permissionMiddleware(requireAdmin,"users:read"), async (req, res, next) => {
   try {
     if (!/^\d+$/.test(String(req.params.id))) {
       return res.status(400).json({ error: "Invalid user ID" });
@@ -3126,7 +3268,7 @@ app.get("/api/admin/users/:id", requireAdmin, async (req, res, next) => {
 
     const found = await pool.query(
       `
-      SELECT u.id, u.name, u.phone, u.role_mode,
+      SELECT u.id, u.name, u.phone, u.role_mode, u.agency_name,
         u.driver_verification, u.vendor_verification, u.created_at,
         CASE
           WHEN o.status IS NOT NULL THEN o.status
@@ -3163,7 +3305,7 @@ app.get("/api/admin/users/:id", requireAdmin, async (req, res, next) => {
     const [docs, duties, sessions] = await Promise.all([
       pool.query(
         `
-        SELECT id, document_type, status, created_at, reviewed_at
+        SELECT id, document_type, status, valid_until, created_at, reviewed_at
         FROM driver_documents
         WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50
       `,
@@ -3200,16 +3342,18 @@ app.get("/api/admin/users/:id", requireAdmin, async (req, res, next) => {
   }
 });
 
-app.get("/api/admin/documents", requireAdmin, async (req, res, next) => {
+app.get("/api/admin/documents", marketplaceExtensions.permissionMiddleware(requireAdmin,"verification:read"), async (req, res, next) => {
   try {
+    await pool.query("UPDATE driver_documents SET status='reverification_required' WHERE valid_until IS NOT NULL AND valid_until < (now() AT TIME ZONE 'Asia/Kolkata')::date AND status='approved'");
+    await pool.query("UPDATE users SET driver_verification='reverification_required',updated_at=now() WHERE EXISTS (SELECT 1 FROM driver_documents WHERE user_id=users.id AND document_type='driving_licence' AND status='reverification_required')");
     const status = String(req.query.status || "all");
     const type = String(req.query.type || "all");
 
     const result = await pool.query(
       `
       SELECT d.id, d.user_id, d.document_type, d.status,
-        d.created_at, d.reviewed_at,
-        u.name AS user_name, u.phone, u.role_mode
+        d.created_at, d.reviewed_at, d.valid_until,
+        u.name AS user_name, u.phone, u.role_mode, u.agency_name
       FROM driver_documents d
       JOIN users u ON u.id=d.user_id
       WHERE ($1='all' OR lower(trim(d.status))=lower(trim($1)))
@@ -3229,7 +3373,7 @@ app.get("/api/admin/documents", requireAdmin, async (req, res, next) => {
 // Admin document content and review endpoints used by the Admin Android app.
 app.get(
   "/api/admin/documents/:id/content",
-  requireAdmin,
+  marketplaceExtensions.permissionMiddleware(requireAdmin,"verification:read"),
   async (req, res, next) => {
     try {
       const id = String(req.params.id || "");
@@ -3252,7 +3396,46 @@ app.get(
       if (!bytes.length)
         return res.status(404).json({ error: "Document file is empty" });
       const filename = String(decoded.filename || "document").replace(
-        /[\\r\\n"\\\\]/g, "_" ); res.set("Content-Type", decoded.mime || "application/octet-stream"); res.set("Content-Disposition", `inline; filename="${filename}"`); res.set("Cache-Control", "no-store"); return res.send(bytes); } catch (e) { next(e); } } ); app.post( "/api/admin/documents/:id/review", requireAdmin, async (req, res, next) => { const id = String(req.params.id || ""); const status = String(req.body?.status || "") .toLowerCase() .trim(); if (!/^\d+$/.test(id)) return res.status(400).json({ error: "Invalid document ID" }); if (!["approved", "rejected"].includes(status)) { return res .status(400) .json({ error: "status must be approved or rejected" }); } const client = await pool.connect(); try { await client.query("BEGIN"); const updated = await client.query( `UPDATE driver_documents SET status=$1, reviewer_note=$2, reviewed_at=now() WHERE id=$3 AND lower(trim(status))='pending' RETURNING user_id, document_type`, [status, String(req.body?.note || "").slice(0, 500), id] ); if (!updated.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Pending document not found" }); } const { user_id: userId, document_type: documentType } = updated.rows[0]; const category = String(documentType).startsWith("vendor_") ? "vendor" : "driver"; const requiredTypes = category === "vendor" ? ["vendor_aadhaar"] : ["aadhaar", "driving_licence", "vehicle_rc"]; const counts = await client.query( `SELECT count(*) FILTER (WHERE lower(trim(status))='pending')::int AS pending, count(*) FILTER (WHERE lower(trim(status))='rejected')::int AS rejected, count(*) FILTER (WHERE lower(trim(status))='approved')::int AS approved FROM driver_documents WHERE user_id=$1 AND document_type = ANY($2::text[])`, [userId, requiredTypes] ); const c = counts.rows[0]; let verification = "pending"; if (Number(c.rejected) > 0) verification = "rejected"; else if ( Number(c.pending) === 0 && Number(c.approved) >= (category === "vendor" ? 1 : 3) ) { verification = "approved"; } const verificationColumn = category === "vendor" ? "vendor_verification" : "driver_verification"; await client.query( `UPDATE users SET ${verificationColumn}=$1, updated_at=now() WHERE id=$2`, [verification, userId] ); await client.query( `INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES($1,$2,$3,$4)`, [ category + "_document_review", "driver_document", id, JSON.stringify({ status, verification }), ] ); await client.query("COMMIT"); void sendPushToUserIds( [userId], status === "approved" ? "दस्तावेज़ स्वीकृत हुए" : "दस्तावेज़ में सुधार आवश्यक", status === "approved" ? "आपके दस्तावेज़ स्वीकृत कर दिए गए हैं।" : "आपके दस्तावेज़ अस्वीकृत हुए हैं। कृपया ऐप में स्थिति देखें।", { type: "document_status", status, category } ); return res.json({ ok: true, category, verification }); } catch (e) { await client.query("ROLLBACK").catch(() => {}); next(e); } finally { client.release(); } } ); app.get("/api/admin/duties", requireAdmin, async (req, res, next) => {
+        /[\\r\\n"\\\\]/g, "_" ); res.set("Content-Type", decoded.mime || "application/octet-stream"); res.set("Content-Disposition", `inline; filename="${filename}"`); res.set("Cache-Control", "no-store"); return res.send(bytes); } catch (e) { next(e); } } ); app.post("/api/admin/documents/:id/review", marketplaceExtensions.permissionMiddleware(requireAdmin,"verification:review"), async (req,res,next) => {
+  const id=String(req.params.id||"");
+  const status=String(req.body?.status||"").toLowerCase().trim();
+  if(!/^\d+$/.test(id))return res.status(400).json({error:"Invalid document ID"});
+  if(!["approved","rejected"].includes(status))return res.status(400).json({error:"status must be approved or rejected"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const updated=await client.query(
+      "UPDATE driver_documents SET status=CASE WHEN $1='approved' AND valid_until IS NOT NULL AND valid_until < (now() AT TIME ZONE 'Asia/Kolkata')::date THEN 'reverification_required' ELSE $1 END,reviewer_note=$2,reviewed_at=now(),reviewed_by=$3 WHERE id=$4 AND lower(trim(status)) IN ('pending','reverification_required') RETURNING user_id,document_type,status,valid_until",
+      [status,String(req.body?.note||"").slice(0,500),req.admin?.username||"admin",id]
+    );
+    if(!updated.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Pending document not found"});}
+    const {user_id:userId,document_type:documentType}=updated.rows[0];
+    const docStatus=updated.rows[0].status;
+    const category=String(documentType).startsWith("vendor_")?"vendor":"driver";
+    const requiredTypes=category==="vendor"?["vendor_aadhaar"]:["aadhaar","driving_licence"];
+    const counts=await client.query(
+      "SELECT count(*) FILTER (WHERE lower(trim(status))='pending')::int AS pending,count(*) FILTER (WHERE lower(trim(status))='rejected')::int AS rejected,count(*) FILTER (WHERE lower(trim(status))='approved')::int AS approved,count(*) FILTER (WHERE lower(trim(status))='reverification_required')::int AS reverification FROM driver_documents WHERE user_id=$1 AND document_type=ANY($2::text[])",
+      [userId,requiredTypes]
+    );
+    const c=counts.rows[0];
+    let verification="pending";
+    if(Number(c.rejected)>0)verification="rejected";
+    else if(Number(c.reverification)>0)verification="reverification_required";
+    else if(Number(c.pending)===0&&Number(c.approved)>=(category==="vendor"?1:2))verification="approved";
+    const verificationColumn=category==="vendor"?"vendor_verification":"driver_verification";
+    await client.query("UPDATE users SET "+verificationColumn+"=$1,updated_at=now() WHERE id=$2",[verification,userId]);
+    await qualifyReferralIfEligible(client,userId);
+    await client.query("INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES($1,$2,$3,$4)",
+      [category+"_document_review","driver_document",id,JSON.stringify({status:docStatus,verification,admin:req.admin?.username||"admin"})]);
+    await client.query("COMMIT");
+    const title=verification==="approved"?"दस्तावेज़ सत्यापित हुए":verification==="reverification_required"?"दस्तावेज़ की नई वैधता जरूरी":"दस्तावेज़ समीक्षा अपडेट";
+    const body=verification==="approved"?"आपकी सभी जरूरी पहचान जाँच पूरी हो गई है।":verification==="reverification_required"?"दस्तावेज़ की वैधता समाप्त है। नई वैधता वाला दस्तावेज़ जमा करें।":docStatus==="rejected"?"दस्तावेज़ अस्वीकार हुआ है। ऐप में Admin का कारण देखें।":"दस्तावेज़ की जाँच अभी जारी है।";
+    void sendPushToUserIds([userId],title,body,{type:"document_status",status:docStatus,verification,category});
+    return res.json({ok:true,category,documentStatus:docStatus,verification});
+  }catch(e){await client.query("ROLLBACK").catch(()=>{});next(e);}
+  finally{client.release();}
+});
+app.get("/api/admin/duties", marketplaceExtensions.permissionMiddleware(requireAdmin,"marketplace:read"), async (req, res, next) => {
   try {
     await ensureExpiredDutiesBooked();
     // Admin duty lists must always show the latest status, including auto-booked entries.
@@ -3300,10 +3483,10 @@ app.get(
   }
 });
 // Admin membership extension, audit trail, security view, in-app notifications and CSV exports.
-app.post( "/api/admin/users/:id/membership-extend", requireAdmin, async (req, res, next) => { const userId = String(req.params.id || ""), months = Number(req.body.months), note = String(req.body.note || "").slice(0, 500); if (!/^\d+$/.test(userId) || ![1, 3, 6, 12].includes(months)) return res .status(400) .json({ error: "User ID या अवधि सही नहीं है (1, 3, 6, 12 महीने)।" }); const client = await pool.connect(); try { await client.query("BEGIN"); const user = await client.query( "SELECT id FROM users WHERE id=$1 FOR UPDATE", [userId] ); if (!user.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "User नहीं मिला" }); } const sub = await client.query( `INSERT INTO subscriptions(user_id,provider,plan_months,amount_rupees,status,current_period_end) VALUES($1,'admin_extension',$2,NULL,'active',GREATEST(now(),COALESCE((SELECT MAX(current_period_end) FROM subscriptions WHERE user_id=$1 AND status='active' AND current_period_end>now()),now()))+($2::integer * interval '1 month')) RETURNING id,current_period_end`, [userId, months] ); await client.query( "DELETE FROM admin_membership_overrides WHERE user_id=$1", [userId] ); await client.query( `INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES('admin_membership_extended','user',$1,$2)`, [ userId, JSON.stringify({ months, note, admin: req.admin?.username || "admin-api-key", }), ] ); await client.query("COMMIT"); void sendPushToUserIds( [userId], "Membership बढ़ाई गई", `आपकी सदस्यता ${months} महीने बढ़ा दी गई है।`, { type: "membership_extended", months } ); res.json({ ok: true, months, expiresAt: sub.rows[0].current_period_end, message: "Membership अवधि बढ़ा दी गई।", }); } catch (e) { await client.query("ROLLBACK").catch(() => {}); next(e); } finally { client.release(); } } ); app.get("/api/admin/activity", requireAdmin, async (req, res, next) => { try { const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100)); const r = await pool.query( "SELECT id,action,subject_type,subject_id,details,created_at FROM audit_log ORDER BY created_at DESC LIMIT $1", [limit] ); res.json({ activities: r.rows, events: r.rows }); } catch (e) { next(e); } }); app.get("/api/admin/security", requireAdmin, async (_req, res, next) => { try { const [sessions, events] = await Promise.all([ pool.query(`SELECT ds.id,ds.user_id,u.name,u.phone,ds.device_id,ds.created_at,ds.last_seen_at,ds.revoked_at FROM device_sessions ds JOIN users u ON u.id=ds.user_id ORDER BY ds.last_seen_at DESC LIMIT 300`), pool.query(`SELECT id,action,subject_id,details,created_at FROM audit_log WHERE action IN ('admin_login','admin_password_reset','admin_membership_override_paid','admin_membership_override_unpaid') ORDER BY created_at DESC LIMIT 200`), ]); res.json({ sessions: sessions.rows, adminEvents: events.rows }); } catch (e) { next(e); } }); // Compatibility endpoints used by the Admin App's 8-feature update.
+app.post( "/api/admin/users/:id/membership-extend", marketplaceExtensions.permissionMiddleware(requireAdmin,"finance:review"), async (req, res, next) => { const userId = String(req.params.id || ""), months = Number(req.body.months), note = String(req.body.note || "").slice(0, 500); if (!/^\d+$/.test(userId) || ![1, 3, 6, 12].includes(months)) return res .status(400) .json({ error: "User ID या अवधि सही नहीं है (1, 3, 6, 12 महीने)।" }); const client = await pool.connect(); try { await client.query("BEGIN"); const user = await client.query( "SELECT id FROM users WHERE id=$1 FOR UPDATE", [userId] ); if (!user.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "User नहीं मिला" }); } const sub = await client.query( `INSERT INTO subscriptions(user_id,provider,plan_months,amount_rupees,status,current_period_end) VALUES($1,'admin_extension',$2,NULL,'active',GREATEST(now(),COALESCE((SELECT MAX(current_period_end) FROM subscriptions WHERE user_id=$1 AND status='active' AND current_period_end>now()),now()))+($2::integer * interval '1 month')) RETURNING id,current_period_end`, [userId, months] ); await client.query( "DELETE FROM admin_membership_overrides WHERE user_id=$1", [userId] ); await client.query( `INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES('admin_membership_extended','user',$1,$2)`, [ userId, JSON.stringify({ months, note, admin: req.admin?.username || "admin-api-key", }), ] ); await client.query("COMMIT"); void sendPushToUserIds( [userId], "Membership बढ़ाई गई", `आपकी सदस्यता ${months} महीने बढ़ा दी गई है।`, { type: "membership_extended", months } ); res.json({ ok: true, months, expiresAt: sub.rows[0].current_period_end, message: "Membership अवधि बढ़ा दी गई।", }); } catch (e) { await client.query("ROLLBACK").catch(() => {}); next(e); } finally { client.release(); } } ); app.get("/api/admin/activity", marketplaceExtensions.permissionMiddleware(requireAdmin,"security:read"), async (req, res, next) => { try { const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100)); const r = await pool.query( "SELECT id,action,subject_type,subject_id,details,created_at FROM audit_log ORDER BY created_at DESC LIMIT $1", [limit] ); res.json({ activities: r.rows, events: r.rows }); } catch (e) { next(e); } }); app.get("/api/admin/security", marketplaceExtensions.permissionMiddleware(requireAdmin,"security:read"), async (_req, res, next) => { try { const [sessions, events] = await Promise.all([ pool.query(`SELECT ds.id,ds.user_id,u.name,u.phone,ds.device_id,ds.created_at,ds.last_seen_at,ds.revoked_at FROM device_sessions ds JOIN users u ON u.id=ds.user_id ORDER BY ds.last_seen_at DESC LIMIT 300`), pool.query(`SELECT id,action,subject_id,details,created_at FROM audit_log WHERE action IN ('admin_login','admin_password_reset','admin_membership_override_paid','admin_membership_override_unpaid') ORDER BY created_at DESC LIMIT 200`), ]); res.json({ sessions: sessions.rows, adminEvents: events.rows }); } catch (e) { next(e); } }); // Compatibility endpoints used by the Admin App's 8-feature update.
 // All routes remain protected by requireAdmin and only read existing production tables.
-app.get("/api/admin/analytics", requireAdmin, async (_req, res, next) => { try { const periods = await pool.query(` SELECT period, (SELECT COUNT(*)::int FROM users u WHERE u.created_at >= now() - p.period_window) AS registrations, (SELECT COUNT(*)::int FROM duties d WHERE d.created_at >= now() - p.period_window) AS duties_posted, (SELECT COUNT(*)::int FROM duties d WHERE d.created_at >= now() - p.period_window AND d.status IN ('booked','accepted','completed')) AS duties_booked, (SELECT COUNT(*)::int FROM membership_payment_requests m WHERE m.created_at >= now() - p.period_window AND m.status = 'approved') AS payments_approved, (SELECT COUNT(*)::int FROM membership_payment_requests m WHERE m.created_at >= now() - p.period_window AND m.status = 'pending') AS payments_pending FROM (VALUES ('today', interval '1 day'), ('7_days', interval '7 days'), ('30_days', interval '30 days')) p(period, period_window) `); const summary = await pool.query(` SELECT (SELECT COUNT(*)::int FROM driver_documents WHERE status='pending') AS pending_verifications, (SELECT COUNT(*)::int FROM membership_payment_requests WHERE status='pending') AS pending_payments, (SELECT COUNT(*)::int FROM duties WHERE status='open') AS open_duties, (SELECT COUNT(*)::int FROM users WHERE created_at >= now()-interval '1 day') AS new_users_today `); res.json({ periods: periods.rows, summary: summary.rows[0] || {} }); } catch (e) { next(e); } }); app.get( "/api/admin/security/sessions", requireAdmin, async (_req, res, next) => { try { const r = await pool.query(` SELECT ds.user_id, u.name, u.phone, ds.device_id, ds.created_at, ds.last_seen_at, ds.revoked_at FROM device_sessions ds JOIN users u ON u.id=ds.user_id ORDER BY ds.last_seen_at DESC NULLS LAST LIMIT 300 `); res.json({ sessions: r.rows }); } catch (e) { next(e); } } ); app.get("/api/admin/backup/export", requireAdmin, async (_req, res, next) => { try { // Export only tables that exist; no schema mutation and no destructive operations.
-const candidates = [ "users", "duties", "subscriptions", "membership_payment_requests", "membership_upi_payments", "driver_documents", "device_sessions", "audit_log", "referral_reward_events", "admin_membership_overrides", "admin_notifications", "push_tokens", ]; const data = { createdAt: new Date().toISOString(), type: "logical-json-export", warning: "Sensitive data export. Store securely. This is not a managed PostgreSQL backup.", tables: {}, }; for (const table of candidates) { const exists = await pool.query("SELECT to_regclass($1) AS name", [ `public.${table}`, ]); if (!exists.rows[0]?.name) continue; const result = await pool.query(`SELECT * FROM ${table} ORDER BY 1`); data.tables[table] = result.rows; } const day = new Date().toISOString().slice(0, 10); res.set( "Content-Disposition", `attachment; filename="gudiya-admin-backup-${day}.json"` ); res.set("Cache-Control", "no-store"); res.type("application/json").send(JSON.stringify(data)); } catch (e) { next(e); } }); app.get("/api/admin/notifications", requireAdmin, async (_req, res, next) => { try { const r = await pool.query( "SELECT id,title,body,kind,is_read,created_at FROM admin_notifications ORDER BY created_at DESC LIMIT 100" ); res.json({ notifications: r.rows }); } catch (e) { next(e); } }); app.post("/api/admin/notifications", requireAdmin, async (req, res, next) => { try { const title = String(req.body.title || "") .trim() .slice(0, 120), body = String(req.body.body || "") .trim() .slice(0, 1000), kind = String(req.body.kind || "info").slice(0, 40); if (!title || !body) return res.status(400).json({ error: "Title और message जरूरी हैं" }); const r = await pool.query( "INSERT INTO admin_notifications(title,body,kind) VALUES($1,$2,$3) RETURNING id,title,body,kind,is_read,created_at", [title, body, kind] ); await pool.query( "INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES('admin_notification_created','admin',$1,$2)", [req.admin?.username || "admin-api-key", JSON.stringify({ title, kind })] ); res.status(201).json({ notification: r.rows[0] }); } catch (e) { next(e); } }); app.post( "/api/admin/notifications/:id/read", requireAdmin, async (req, res, next) => { try { const r = await pool.query( "UPDATE admin_notifications SET is_read=true WHERE id=$1 RETURNING id,is_read", [req.params.id] ); if (!r.rowCount) return res.status(404).json({ error: "Notification नहीं मिली" }); res.json({ ok: true, notification: r.rows[0] }); } catch (e) { next(e); } } ); function csvCell(value) { const text = String(value == null ? "" : value); // Prevent spreadsheet formula injection while preserving ordinary values.
+app.get("/api/admin/analytics", marketplaceExtensions.permissionMiddleware(requireAdmin,"dashboard:read"), async (_req, res, next) => { try { const periods = await pool.query(` SELECT period, (SELECT COUNT(*)::int FROM users u WHERE u.created_at >= now() - p.period_window) AS registrations, (SELECT COUNT(*)::int FROM duties d WHERE d.created_at >= now() - p.period_window) AS duties_posted, (SELECT COUNT(*)::int FROM duties d WHERE d.created_at >= now() - p.period_window AND d.status IN ('booked','accepted','completed')) AS duties_booked, (SELECT COUNT(*)::int FROM membership_payment_requests m WHERE m.created_at >= now() - p.period_window AND m.status = 'approved') AS payments_approved, (SELECT COUNT(*)::int FROM membership_payment_requests m WHERE m.created_at >= now() - p.period_window AND m.status = 'pending') AS payments_pending FROM (VALUES ('today', interval '1 day'), ('7_days', interval '7 days'), ('30_days', interval '30 days')) p(period, period_window) `); const summary = await pool.query(` SELECT (SELECT COUNT(*)::int FROM driver_documents WHERE status='pending') AS pending_verifications, (SELECT COUNT(*)::int FROM membership_payment_requests WHERE status='pending') AS pending_payments, (SELECT COUNT(*)::int FROM duties WHERE status='open') AS open_duties, (SELECT COUNT(*)::int FROM users WHERE created_at >= now()-interval '1 day') AS new_users_today `); res.json({ periods: periods.rows, summary: summary.rows[0] || {} }); } catch (e) { next(e); } }); app.get( "/api/admin/security/sessions", marketplaceExtensions.permissionMiddleware(requireAdmin,"security:read"), async (_req, res, next) => { try { const r = await pool.query(` SELECT ds.user_id, u.name, u.phone, ds.device_id, ds.created_at, ds.last_seen_at, ds.revoked_at FROM device_sessions ds JOIN users u ON u.id=ds.user_id ORDER BY ds.last_seen_at DESC NULLS LAST LIMIT 300 `); res.json({ sessions: r.rows }); } catch (e) { next(e); } } ); app.get("/api/admin/backup/export", marketplaceExtensions.permissionMiddleware(requireAdmin,"security:manage"), async (_req, res, next) => { try { // Export only tables that exist; no schema mutation and no destructive operations.
+const candidates = [ "users", "duties", "subscriptions", "membership_payment_requests", "membership_upi_payments", "driver_documents", "device_sessions", "audit_log", "referral_reward_events", "admin_membership_overrides", "admin_notifications", "push_tokens", ]; const data = { createdAt: new Date().toISOString(), type: "logical-json-export", warning: "Sensitive data export. Store securely. This is not a managed PostgreSQL backup.", tables: {}, }; for (const table of candidates) { const exists = await pool.query("SELECT to_regclass($1) AS name", [ `public.${table}`, ]); if (!exists.rows[0]?.name) continue; const result = await pool.query(`SELECT * FROM ${table} ORDER BY 1`); data.tables[table] = result.rows; } const day = new Date().toISOString().slice(0, 10); res.set( "Content-Disposition", `attachment; filename="gudiya-admin-backup-${day}.json"` ); res.set("Cache-Control", "no-store"); res.type("application/json").send(JSON.stringify(data)); } catch (e) { next(e); } }); app.get("/api/admin/notifications", marketplaceExtensions.permissionMiddleware(requireAdmin,"dashboard:read"), async (_req, res, next) => { try { const r = await pool.query( "SELECT id,title,body,kind,is_read,created_at FROM admin_notifications ORDER BY created_at DESC LIMIT 100" ); res.json({ notifications: r.rows }); } catch (e) { next(e); } }); app.post("/api/admin/notifications", marketplaceExtensions.permissionMiddleware(requireAdmin,"security:manage"), async (req, res, next) => { try { const title = String(req.body.title || "") .trim() .slice(0, 120), body = String(req.body.body || "") .trim() .slice(0, 1000), kind = String(req.body.kind || "info").slice(0, 40); if (!title || !body) return res.status(400).json({ error: "Title और message जरूरी हैं" }); const r = await pool.query( "INSERT INTO admin_notifications(title,body,kind) VALUES($1,$2,$3) RETURNING id,title,body,kind,is_read,created_at", [title, body, kind] ); await pool.query( "INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES('admin_notification_created','admin',$1,$2)", [req.admin?.username || "admin-api-key", JSON.stringify({ title, kind })] ); res.status(201).json({ notification: r.rows[0] }); } catch (e) { next(e); } }); app.post( "/api/admin/notifications/:id/read", marketplaceExtensions.permissionMiddleware(requireAdmin,"dashboard:read"), async (req, res, next) => { try { const r = await pool.query( "UPDATE admin_notifications SET is_read=true WHERE id=$1 RETURNING id,is_read", [req.params.id] ); if (!r.rowCount) return res.status(404).json({ error: "Notification नहीं मिली" }); res.json({ ok: true, notification: r.rows[0] }); } catch (e) { next(e); } } ); function csvCell(value) { const text = String(value == null ? "" : value); // Prevent spreadsheet formula injection while preserving ordinary values.
 const safe = /^[\s]*[=+@-]/.test(text) ? "'" + text : text; return '"' + safe.replace(/"/g, '""') + '"'; }
 function sendCsv(res, filename, headers, rows) {
   const lines = [
@@ -3317,7 +3500,7 @@ function sendCsv(res, filename, headers, rows) {
 }
 app.get(
   "/api/admin/export/users.csv",
-  requireAdmin,
+  marketplaceExtensions.permissionMiddleware(requireAdmin,"users:read"),
   async (_req, res, next) => {
     try {
       const r = await pool.query(
@@ -3354,7 +3537,7 @@ app.get(
 );
 app.get(
   "/api/admin/export/duties.csv",
-  requireAdmin,
+  marketplaceExtensions.permissionMiddleware(requireAdmin,"marketplace:read"),
   async (_req, res, next) => {
     try {
       const r = await pool.query(
@@ -3399,7 +3582,7 @@ app.get(
 );
 app.get(
   "/api/admin/export/activity.csv",
-  requireAdmin,
+  marketplaceExtensions.permissionMiddleware(requireAdmin,"security:read"),
   async (_req, res, next) => {
     try {
       const r = await pool.query(
@@ -3421,10 +3604,15 @@ app.get(
       next(e);
     }
   }
-); /* END GUDIYA TAXI PARTNER ADMIN API ROUTES */ // Admin endpoints: protect with a separate high-entropy key configured only on the server. app.get( "/api/admin/documents/pending", requireAdmin, async (_req, res, next) => { try { const r = await pool.query(` SELECT id, user_id, document_type, status, created_at FROM driver_documents WHERE status='pending' ORDER BY created_at ASC LIMIT 200 `); res.json({ documents: r.rows }); } catch (e) { next(e); } } ); app.get( "/api/admin/documents/:id/content", requireAdmin, async (req, res, next) => { try { if (!/^\d+$/.test(String(req.params.id || ""))) { return res.status(400).json({ error: "Invalid document ID" }); } const r = await pool.query( "SELECT document_type, encrypted_payload FROM driver_documents WHERE id=$1", [req.params.id] ); if (!r.rowCount || !r.rows[0].encrypted_payload) { return res.status(404).json({ error: "Encrypted document not found" }); } const doc = JSON.parse( decryptDocument(r.rows[0].encrypted_payload).toString("utf8") ); const bytes = Buffer.from(doc.dataBase64, "base64"); const safeFilename = String(doc.filename || "document").replace( /[\\r\\n"\\\\]/g, "_" ); res.set("Content-Type", doc.mime || "application/octet-stream"); res.set("Content-Disposition", `attachment; filename="${safeFilename}"`); res.set("Cache-Control", "no-store"); res.send(bytes); } catch (e) { next(e); } } ); app.post( "/api/admin/documents/:id/review", requireAdmin, async (req, res, next) => { try { const status = String(req.body.status || ""); if (!["approved", "rejected"].includes(status)) return res .status(400) .json({ error: "status must be approved or rejected" }); const client = await pool.connect(); try { await client.query("BEGIN"); const doc = await client.query( `UPDATE driver_documents SET status=$1,reviewer_note=$2,reviewed_at=now() WHERE id=$3 AND lower(trim(status))='pending' RETURNING user_id`, [status, String(req.body.note || "").slice(0, 500), req.params.id] ); if (!doc.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Pending document not found" }); } const docType = await client.query( "SELECT document_type FROM driver_documents WHERE id=$1", [req.params.id] ); const category = docType.rows[0]?.document_type?.startsWith("vendor_") ? "vendor" : "driver"; const types = category === "vendor" ? ["vendor_aadhaar"] : ["aadhaar", "driving_licence", "vehicle_rc"]; const pending = await client.query( `SELECT count(*)::int AS n FROM driver_documents WHERE user_id=$1 AND document_type = ANY($2::text[]) AND lower(trim(status))='pending'`, [doc.rows[0].user_id, types] ); const rejected = await client.query( `SELECT count(*)::int AS n FROM driver_documents WHERE user_id=$1 AND document_type = ANY($2::text[]) AND lower(trim(status))='rejected'`, [doc.rows[0].user_id, types] ); const approved = await client.query( `SELECT count(*)::int AS n FROM driver_documents WHERE user_id=$1 AND document_type = ANY($2::text[]) AND lower(trim(status))='approved'`, [doc.rows[0].user_id, types] ); let verify = "pending"; if (Number(rejected.rows[0].n) > 0) verify = "rejected"; else if ( Number(pending.rows[0].n) === 0 && Number(approved.rows[0].n) >= (category === "vendor" ? 1 : 3) ) verify = "approved"; const column = category === "vendor" ? "vendor_verification" : "driver_verification"; await client.query( `UPDATE users SET ${column}=$1,updated_at=now() WHERE id=$2`, [verify, doc.rows[0].user_id] ); await qualifyReferralIfEligible(client, doc.rows[0].user_id); await client.query( "INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES($1,$2,$3,$4)", [ category + "_document_review", "driver_document", String(req.params.id), JSON.stringify({ status, verify }), ] ); await client.query("COMMIT"); void sendPushToUserIds( [doc.rows[0].user_id], status === "approved" ? "दस्तावेज़ स्वीकृत हुए" : "दस्तावेज़ में सुधार आवश्यक", status === "approved" ? "आपके दस्तावेज़ स्वीकृत कर दिए गए हैं।" : "आपके दस्तावेज़ अस्वीकृत हुए हैं। कृपया ऐप में स्थिति देखें।", { type: "document_status", status, category } ); res.json({ ok: true, category, verification: verify }); } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); } } catch (e) { next(e); } } ); // Admin moderation and Featured Duty controls.
-app.get("/api/admin/duty-reports",requireAdmin,async(req,res,next)=>{try{const status=["pending","reviewed","dismissed","actioned"].includes(String(req.query.status||""))?String(req.query.status):"pending";const r=await pool.query(`SELECT r.id,r.duty_id,r.reason,r.details,r.status,r.created_at,u.name AS reporter_name,u.phone AS reporter_phone,d.pickup_city,d.drop_city,d.user_id AS poster_user_id FROM duty_reports r JOIN users u ON u.id=r.reporter_user_id JOIN duties d ON d.id=r.duty_id WHERE r.status=$1 ORDER BY r.created_at DESC LIMIT 300`,[status]);res.json({reports:r.rows});}catch(e){next(e);}});
-app.post("/api/admin/duty-reports/:id/review",requireAdmin,async(req,res,next)=>{try{if(!/^\d+$/.test(String(req.params.id)))return res.status(400).json({error:"Invalid report ID"});const status=String(req.body.status||"");if(!["reviewed","dismissed","actioned"].includes(status))return res.status(400).json({error:"Invalid report status"});const r=await pool.query("UPDATE duty_reports SET status=$1,admin_note=$2,reviewed_at=now(),reviewed_by=$3 WHERE id=$4 RETURNING id,status",[status,String(req.body.note||"").slice(0,1000),req.admin?.username||"admin",req.params.id]);if(!r.rowCount)return res.status(404).json({error:"Report not found"});res.json({ok:true,report:r.rows[0]});}catch(e){next(e);}});
-app.post("/api/admin/duties/:id/featured",requireAdmin,async(req,res,next)=>{try{if(!/^\d+$/.test(String(req.params.id)))return res.status(400).json({error:"Invalid duty ID"});const r=await pool.query("UPDATE duties SET is_featured=$1 WHERE id=$2 RETURNING id,is_featured",[req.body.featured===true,req.params.id]);if(!r.rowCount)return res.status(404).json({error:"Duty not found"});broadcastDutyUpdate();res.json({ok:true,duty:r.rows[0]});}catch(e){next(e);}});
+); /* END GUDIYA TAXI PARTNER ADMIN API ROUTES */ // Admin endpoints: protect with a separate high-entropy key configured only on the server. app.get( "/api/admin/documents/pending", marketplaceExtensions.permissionMiddleware(requireAdmin,"verification:read"), async (_req, res, next) => { try { const r = await pool.query(` SELECT id, user_id, document_type, status, created_at FROM driver_documents WHERE status='pending' ORDER BY created_at ASC LIMIT 200 `); res.json({ documents: r.rows }); } catch (e) { next(e); } } ); // Admin moderation and Featured Duty controls.
+app.get("/api/admin/duty-reports",marketplaceExtensions.permissionMiddleware(requireAdmin,"complaints:read"),async(req,res,next)=>{try{const status=["pending","reviewed","dismissed","actioned"].includes(String(req.query.status||""))?String(req.query.status):"pending";const r=await pool.query(`SELECT r.id,r.duty_id,r.reason,r.details,r.status,r.created_at,u.name AS reporter_name,u.phone AS reporter_phone,d.pickup_city,d.drop_city,d.user_id AS poster_user_id FROM duty_reports r JOIN users u ON u.id=r.reporter_user_id JOIN duties d ON d.id=r.duty_id WHERE r.status=$1 ORDER BY r.created_at DESC LIMIT 300`,[status]);res.json({reports:r.rows});}catch(e){next(e);}});
+app.post("/api/admin/duty-reports/:id/review",marketplaceExtensions.permissionMiddleware(requireAdmin,"complaints:review"),async(req,res,next)=>{try{if(!/^\d+$/.test(String(req.params.id)))return res.status(400).json({error:"Invalid report ID"});const status=String(req.body.status||"");if(!["reviewed","dismissed","actioned"].includes(status))return res.status(400).json({error:"Invalid report status"});const r=await pool.query("UPDATE duty_reports SET status=$1,admin_note=$2,reviewed_at=now(),reviewed_by=$3 WHERE id=$4 RETURNING id,status",[status,String(req.body.note||"").slice(0,1000),req.admin?.username||"admin",req.params.id]);if(!r.rowCount)return res.status(404).json({error:"Report not found"});res.json({ok:true,report:r.rows[0]});}catch(e){next(e);}});
+app.post("/api/admin/duties/:id/featured",marketplaceExtensions.permissionMiddleware(requireAdmin,"marketplace:review"),async(req,res,next)=>{try{if(!/^\d+$/.test(String(req.params.id)))return res.status(400).json({error:"Invalid duty ID"});const r=await pool.query("UPDATE duties SET is_featured=$1 WHERE id=$2 RETURNING id,is_featured",[req.body.featured===true,req.params.id]);if(!r.rowCount)return res.status(404).json({error:"Duty not found"});broadcastDutyUpdate();res.json({ok:true,duty:r.rows[0]});}catch(e){next(e);}});
+
+marketplaceExtensions.registerMarketplaceRoutes({
+  app, pool, requireAuth, requireAdmin, encryptDocument, decryptDocument,
+  sendPushToUserIds, hasActiveMembership
+});
 
 app.use((err, req, res, _next) => {
   const status = Number(err.status) || 500;
@@ -3457,7 +3645,13 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
       await client.query("ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_status_check");
       await client.query("ALTER TABLE duties ADD CONSTRAINT duties_status_check CHECK (status IN ('open','accepted','booked','expired','completed','cancelled'))");
       await client.query("CREATE INDEX IF NOT EXISTS duties_auto_booked_cleanup_idx ON duties(auto_booked_at, id) WHERE auto_booked_at IS NOT NULL");
-      await client.query("CREATE INDEX IF NOT EXISTS duties_missing_schedule_expiry_idx ON duties(created_at,id) WHERE status IN ('open','accepted') AND (duty_date IS NULL OR duty_time IS NULL)"); await client.query( "ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_trip_type_check" ); await client.query( "ALTER TABLE duties ADD CONSTRAINT duties_trip_type_check CHECK (trip_type IN ('one_way','round_trip','local_booking'))" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_paid_membership_at TIMESTAMPTZ" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_qualified_at TIMESTAMPTZ" ); await client.query(` UPDATE users SET referral_code='GTP' || upper(substr(md5(id::text || random()::text),1,10)) WHERE referral_code IS NULL `); await client.query( "CREATE UNIQUE INDEX IF NOT EXISTS users_referral_code_unique ON users(referral_code)" ); await client.query(` CREATE TABLE IF NOT EXISTS referral_reward_events ( id BIGSERIAL PRIMARY KEY, referrer_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, milestone INTEGER NOT NULL CHECK (milestone IN (15,50)), months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,2)), subscription_id BIGINT REFERENCES subscriptions(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(referrer_user_id,milestone) ) `); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS vendor_verification TEXT NOT NULL DEFAULT 'not_submitted'" ); await client.query( "ALTER TABLE driver_documents ADD COLUMN IF NOT EXISTS encrypted_payload TEXT" ); await client.query( "ALTER TABLE driver_documents DROP CONSTRAINT IF EXISTS driver_documents_document_type_check" ); await client.query( "ALTER TABLE driver_documents ADD CONSTRAINT driver_documents_document_type_check CHECK (document_type IN ('aadhaar','vendor_aadhaar','driving_licence','vehicle_rc','vendor_gst','vendor_pan'))" ); await client.query(` CREATE TABLE IF NOT EXISTS membership_payment_requests ( id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, plan_months INTEGER NOT NULL CHECK (plan_months IN (1,3,6)), amount_rupees INTEGER NOT NULL CHECK (amount_rupees IN (51,151,301)), utr VARCHAR(40) NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')), admin_note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), reviewed_at TIMESTAMPTZ, reviewed_by TEXT ) `); await client.query(` CREATE TABLE IF NOT EXISTS admin_membership_overrides ( user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK (status IN ('paid','unpaid')), note TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT now() ) `); await client.query("CREATE TABLE IF NOT EXISTS admin_notifications (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'info', is_read BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now())");
+      await client.query("CREATE INDEX IF NOT EXISTS duties_missing_schedule_expiry_idx ON duties(created_at,id) WHERE status IN ('open','accepted') AND (duty_date IS NULL OR duty_time IS NULL)"); await client.query( "ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_trip_type_check" ); await client.query( "ALTER TABLE duties ADD CONSTRAINT duties_trip_type_check CHECK (trip_type IN ('one_way','round_trip','local_booking'))" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_paid_membership_at TIMESTAMPTZ" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_qualified_at TIMESTAMPTZ" );
+      // Upgrade existing production databases that already have a users table.
+      await client.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS account_deleted_at TIMESTAMPTZ"); await client.query(` UPDATE users SET referral_code='GTP' || upper(substr(md5(id::text || random()::text),1,10)) WHERE referral_code IS NULL `); await client.query( "CREATE UNIQUE INDEX IF NOT EXISTS users_referral_code_unique ON users(referral_code)" ); await client.query(` CREATE TABLE IF NOT EXISTS referral_reward_events ( id BIGSERIAL PRIMARY KEY, referrer_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, milestone INTEGER NOT NULL CHECK (milestone IN (15,50)), months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,2,3)), subscription_id BIGINT REFERENCES subscriptions(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(referrer_user_id,milestone) ) `);
+      // Upgrade legacy 50-referral rewards from two months to the promised three months once.
+      // Keep existing referral rewards intact; 15 referrals add 1 month and 50 add 2 more.
+      await client.query("ALTER TABLE referral_reward_events DROP CONSTRAINT IF EXISTS referral_reward_events_months_awarded_check");
+      await client.query("ALTER TABLE referral_reward_events ADD CONSTRAINT referral_reward_events_months_awarded_check CHECK (months_awarded IN (1,2,3))"); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS vendor_verification TEXT NOT NULL DEFAULT 'not_submitted'" ); await client.query( "ALTER TABLE driver_documents ADD COLUMN IF NOT EXISTS encrypted_payload TEXT" ); await client.query( "ALTER TABLE driver_documents DROP CONSTRAINT IF EXISTS driver_documents_document_type_check" ); await client.query( "ALTER TABLE driver_documents ADD CONSTRAINT driver_documents_document_type_check CHECK (document_type IN ('aadhaar','vendor_aadhaar','driving_licence','vehicle_rc','vendor_gst','vendor_pan'))" ); await client.query(` CREATE TABLE IF NOT EXISTS membership_payment_requests ( id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, plan_months INTEGER NOT NULL CHECK (plan_months IN (1,3,6)), amount_rupees INTEGER NOT NULL CHECK (amount_rupees IN (51,151,301)), utr VARCHAR(40) NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')), admin_note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), reviewed_at TIMESTAMPTZ, reviewed_by TEXT ) `); await client.query(` CREATE TABLE IF NOT EXISTS admin_membership_overrides ( user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK (status IN ('paid','unpaid')), note TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT now() ) `); await client.query("CREATE TABLE IF NOT EXISTS admin_notifications (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'info', is_read BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now())");
       await client.query(`CREATE TABLE IF NOT EXISTS membership_global_reset_events (
         event_key TEXT PRIMARY KEY,
         scheduled_at TIMESTAMPTZ NOT NULL,
@@ -3629,14 +3823,14 @@ async function autoBookExpiredDuties() {
   }
 }
 
-// Remove terminal duties only after their scheduled date/time has passed by at least 48 hours.
-// Missing date/time uses the existing 1-hour auto-book rule, then the same 48-hour My Duty retention.
+// Keep terminal duty records for 30 days after they were booked/expired or their scheduled end.
+// Older rows without auto_booked_at fall back to the scheduled end (or the 1-hour missing-time rule).
 let lastTerminalDutyCleanupAt = 0;
 let terminalDutyCleanupPromise = null;
 async function cleanupOldTerminalDutiesIfDue() {
   if (!databaseReady) return 0;
   if (terminalDutyCleanupPromise) return terminalDutyCleanupPromise;
-  // Run every minute so duties are removed promptly after the 48-hour retention window.
+  // Run every minute so records are removed only after the full 30-day retention window.
   if (Date.now() - lastTerminalDutyCleanupAt < 60 * 1000) return 0;
 
   terminalDutyCleanupPromise = (async () => {
@@ -3650,13 +3844,14 @@ async function cleanupOldTerminalDutiesIfDue() {
           SELECT id
           FROM duties
           WHERE status IN ('booked','expired','cancelled','completed')
-            AND (
-              (duty_date IS NOT NULL AND duty_time IS NOT NULL
-               AND ((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') <= now() - INTERVAL '48 hours')
-              OR
-              ((duty_date IS NULL OR duty_time IS NULL)
-               AND COALESCE(auto_booked_at, created_at + INTERVAL '1 hour') <= now() - INTERVAL '48 hours')
-            )
+            AND COALESCE(
+              auto_booked_at,
+              CASE
+                WHEN duty_date IS NOT NULL AND duty_time IS NOT NULL
+                  THEN (duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata'
+                ELSE created_at + INTERVAL '1 hour'
+              END
+            ) <= now() - INTERVAL '30 days'
           ORDER BY created_at, id
           LIMIT 1000
           FOR UPDATE SKIP LOCKED
@@ -3669,7 +3864,7 @@ async function cleanupOldTerminalDutiesIfDue() {
       await client.query("COMMIT");
       lastTerminalDutyCleanupAt = Date.now();
       if (result.rowCount > 0) {
-        console.log("Automatically deleted terminal duties more than 48 hours past scheduled expiry:", result.rowCount);
+        console.log("Automatically deleted terminal duties after the 30-day retention window:", result.rowCount);
       }
       return result.rowCount;
     } catch (error) {
@@ -3697,6 +3892,23 @@ async function ensureExpiredDutiesBooked() {
     dutyExpiryOnDemandPromise = null;
   });
   return dutyExpiryOnDemandPromise;
+}
+
+async function expireAvailableVehicleListings() {
+  if (!databaseReady) return 0;
+  const result = await pool.query(
+    "UPDATE available_vehicles SET status='unavailable',updated_at=now() " +
+    "WHERE status='available' AND available_until IS NOT NULL AND available_until<=now() " +
+    "RETURNING id,user_id"
+  );
+  if (result.rowCount > 0) {
+    await pool.query(
+      "INSERT INTO audit_log(actor_type,action,subject_type,subject_id,details) VALUES('system','availability_auto_expired','available_vehicles','expiry',$1)",
+      [JSON.stringify({ count: result.rowCount, vehicleIds: result.rows.map(x => x.id) })]
+    );
+    console.log("Automatically expired available vehicle listings:", result.rowCount);
+  }
+  return result.rowCount;
 }
 
 function startDutyAutoBookingScheduler() {
@@ -3728,6 +3940,11 @@ function startDutyAutoBookingScheduler() {
       await cleanupOldTerminalDutiesIfDue();
     } catch (error) {
       console.error("Terminal duty cleanup failed:", error.message);
+    }
+    try {
+      await expireAvailableVehicleListings();
+    } catch (error) {
+      console.error("Available vehicle expiry failed:", error.message);
     }
   };
   void run();
