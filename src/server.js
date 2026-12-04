@@ -1412,7 +1412,7 @@ marketplaceExtensions.registerDutyEventMiddleware(app, pool);
 
 // Distance is only accepted from a trusted routing backend in a future integration.
 // The server deliberately labels any manually supplied estimate as approximate.
-app.post("/api/duties", requireAuth, async (req, res, next) => {
+app.post("/api/duties", requireAuth, marketplaceExtensions.requireUserAction(pool, "post"), async (req, res, next) => {
   try {
     const pickup = String(req.body.pickupCity || "")
       .trim()
@@ -1573,7 +1573,7 @@ app.get("/api/vehicles/available/mine", requireAuth, async (req, res, next) => {
   }
 });
 
-app.post("/api/vehicles/available", requireAuth, async (req, res, next) => {
+app.post("/api/vehicles/available", requireAuth, marketplaceExtensions.requireUserAction(pool, "vehicle"), async (req, res, next) => {
   try {
     let vehicleType = String(req.body.vehicleType || "").trim().slice(0, 80);
     let vehicleModel = String(req.body.vehicleModel || "").trim().slice(0, 120);
@@ -1909,7 +1909,7 @@ app.post("/api/duties/:id/cancel", requireAuth, async (req, res, next) => {
     next(e);
   }
 });
-app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
+app.post("/api/duties/:id/accept", requireAuth, marketplaceExtensions.requireUserAction(pool, "accept"), async (req, res, next) => {
   try {
     const id = String(req.params.id || "");
     if (!/^\d+$/.test(id))
