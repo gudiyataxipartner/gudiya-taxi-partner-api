@@ -1614,6 +1614,119 @@ app.get("/api/driver-verification", requireAuth, async (req, res, next) => {
 
 marketplaceExtensions.registerDutyEventMiddleware(app, pool);
 
+async function ensureWhatsAppImportUser(client) {
+  const phone = "W000000001";
+  const found = await client.query("SELECT id FROM users WHERE phone=$1 LIMIT 1", [phone]);
+  if (found.rowCount) return found.rows[0].id;
+  const inserted = await client.query(
+    "INSERT INTO users(phone,name,role_mode,account_deleted_at) VALUES($1,'Gudiya WhatsApp Import','vendor',now()) RETURNING id",
+    [phone]
+  );
+  return inserted.rows[0].id;
+}
+async function notifyWhatsAppAdminUser(title, body, extraData = {}) {
+  const suffix = extraData && extraData.status ? " · " + String(extraData.status) : "";
+  await pool.query(
+    "INSERT INTO admin_notifications(title,body,kind) VALUES($1,$2,$3)",
+    [String(title || "WhatsApp Duty").slice(0,120), (String(body || "") + suffix).slice(0,1000), "whatsapp_duty"]
+  );
+}
+async function autoPublishWhatsAppInboxDuty(id) {
+  const client = await pool.connect();
+  let publishedDuty = null;
+  let userId = null;
+  let adminNotice = null;
+  try {
+    await client.query("BEGIN");
+    const locked = await client.query("SELECT * FROM admin_whatsapp_duties WHERE id=$1 FOR UPDATE", [id]);
+    if (!locked.rowCount) { await client.query("ROLLBACK"); return {missing:true}; }
+    const item = locked.rows[0];
+    if (item.status === "published" || item.status === "ignored") {
+      await client.query("COMMIT");
+      return {status:item.status,dutyId:item.duty_id};
+    }
+    if (!isWhatsAppDutyImportEnabled()) {
+      await client.query("UPDATE admin_whatsapp_duties SET status='pending_review',review_reason='WhatsApp duty import paused by Admin configuration',updated_at=now() WHERE id=$1", [id]);
+      await client.query("COMMIT");
+      return {paused:true};
+    }
+    const parsed = parseWhatsAppDutyForAutoPublish(item.raw_message, item.sender_phone || "");
+    if (!parsed.isDutyRequest || isWhatsAppAvailableVehicleMessage(item.raw_message)) {
+      await client.query("UPDATE admin_whatsapp_duties SET status='ignored',parsed_data=$2::jsonb,review_reason=$3,last_attempt_at=now(),updated_at=now() WHERE id=$1",
+        [id,JSON.stringify(parsed),parsed.reason || "Vehicle availability or unrelated message"]);
+      await client.query("COMMIT");
+      return {ignored:true};
+    }
+    if (!parsed.complete) {
+      await client.query("UPDATE admin_whatsapp_duties SET status='pending_review',parsed_data=$2::jsonb,review_reason=$3,last_attempt_at=now(),attempt_count=attempt_count+1,updated_at=now() WHERE id=$1",
+        [id,JSON.stringify(parsed),parsed.reason || "Required duty details are incomplete"]);
+      await client.query("COMMIT");
+      return {pendingReview:true,missingFields:parsed.missingFields};
+    }
+    userId = await ensureWhatsAppImportUser(client);
+    const identityKey = "whatsapp:" + item.source_message_hash;
+    const inserted = await client.query(
+      "INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_identity_key) " +
+      "VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,NULL,$8,'लगभग दूरी','whatsapp',$9,$10,$11,$12) " +
+      "ON CONFLICT (source_identity_key) WHERE source_identity_key IS NOT NULL DO NOTHING RETURNING id,created_at,status,pickup_city,drop_city",
+      [userId,parsed.pickupCity,parsed.dropCity,parsed.vehicleType,parsed.tripType,parsed.dutyDate,parsed.dutyTime,
+       item.raw_message,item.group_name,item.sender_name || null,parsed.contactPhone,identityKey]
+    );
+    if (!inserted.rowCount) {
+      const existing = await client.query("SELECT id FROM duties WHERE source_identity_key=$1 LIMIT 1", [identityKey]);
+      await client.query("UPDATE admin_whatsapp_duties SET status='published',duty_id=$2,parsed_data=$3::jsonb,review_reason='Duplicate protected by duty identity key',published_at=COALESCE(published_at,now()),last_attempt_at=now(),updated_at=now() WHERE id=$1",
+        [id,existing.rows[0]?.id || null,JSON.stringify(parsed)]);
+      await client.query("COMMIT");
+      return {duplicate:true,dutyId:existing.rows[0]?.id || null};
+    }
+    publishedDuty = inserted.rows[0];
+    await client.query("UPDATE admin_whatsapp_duties SET status='published',duty_id=$2,parsed_data=$3::jsonb,review_reason='',last_error='',published_at=now(),last_attempt_at=now(),attempt_count=attempt_count+1,updated_at=now() WHERE id=$1",
+      [id,publishedDuty.id,JSON.stringify(parsed)]);
+    await client.query("INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES('whatsapp_duty_auto_published','duty',$1,$2)",
+      [String(publishedDuty.id),JSON.stringify({inboxId:id,groupName:item.group_name,hash:item.source_message_hash})]);
+    await client.query("COMMIT");
+    adminNotice = {title:"नई WhatsApp ड्यूटी पोस्ट हुई",body:parsed.pickupCity+" से "+parsed.dropCity+" · "+parsed.dutyDate+" "+parsed.dutyTime};
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    await pool.query("UPDATE admin_whatsapp_duties SET status='pending_review',last_error=$2,review_reason='तकनीकी समस्या के कारण पोस्ट नहीं हुई; सिस्टम दोबारा कोशिश करेगा।',last_attempt_at=now(),attempt_count=attempt_count+1,updated_at=now() WHERE id=$1 AND status<>'published'",
+      [id,String(error.message || "Unknown import error").slice(0,1000)]).catch(() => {});
+    console.error("WhatsApp duty auto-publish failed:",String(error.message || error));
+    return {pendingReview:true,technicalError:true};
+  } finally {
+    client.release();
+  }
+  if (publishedDuty) {
+    broadcastDutyUpdate();
+    try {
+      const recipients = await pool.query("SELECT id FROM users WHERE account_deleted_at IS NULL AND id<>$1 AND role_mode IN ('driver','both')", [userId]);
+      void sendPushToUserIds(recipients.rows.map(x=>x.id),"नई WhatsApp ड्यूटी",publishedDuty.pickup_city+" से "+publishedDuty.drop_city+" के लिए नई ड्यूटी उपलब्ध है।",{type:"new_duty",dutyId:publishedDuty.id});
+    } catch (error) { console.warn("WhatsApp duty push dispatch skipped:",error.message); }
+  }
+  if (adminNotice) {
+    try { await notifyWhatsAppAdminUser(adminNotice.title,adminNotice.body,{status:"published"}); }
+    catch (error) { console.warn("WhatsApp Admin notification could not be saved:",error.message); }
+  }
+  return {published:true,dutyId:publishedDuty?.id || null};
+}
+let whatsappRetryTimer = null;
+let whatsappRetryBusy = false;
+async function processWhatsAppDutyRetries() {
+  if (!databaseReady || !isWhatsAppDutyImportEnabled() || whatsappRetryBusy) return;
+  whatsappRetryBusy = true;
+  try {
+    const due = await pool.query("SELECT id FROM admin_whatsapp_duties WHERE status IN ('received','pending_review','failed') ORDER BY received_at,id LIMIT 50");
+    for (const row of due.rows) await autoPublishWhatsAppInboxDuty(row.id);
+  } catch (error) {
+    console.warn("WhatsApp duty retry cycle failed; inbox rows remain saved:",error.message);
+  } finally { whatsappRetryBusy = false; }
+}
+function startWhatsAppDutyRetryWorker() {
+  if (whatsappRetryTimer) clearInterval(whatsappRetryTimer);
+  whatsappRetryTimer = setInterval(() => { void processWhatsAppDutyRetries(); },60000);
+  if (typeof whatsappRetryTimer.unref === "function") whatsappRetryTimer.unref();
+  void processWhatsAppDutyRetries();
+}
+
 // Distance is only accepted from a trusted routing backend in a future integration.
 // The server deliberately labels any manually supplied estimate as approximate.
 app.post("/api/duties", requireAuth, marketplaceExtensions.requireUserAction(pool, "post"), async (req, res, next) => {
@@ -3863,7 +3976,7 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
           AND current_period_end > created_at + INTERVAL '30 days'`);
       // Manual UNPAID ALL replaces the old timed reset. Cancel any pending legacy schedule.
       await client.query("DELETE FROM membership_global_reset_events WHERE event_key='all-users-unpaid-2026-11-30-2345-ist' AND executed_at IS NULL");
-      await client.query("COMMIT"); transactionOpen = false; databaseReady = true; console.log("Database schema initialized successfully. databaseReady=true"); } catch (error) { if (transactionOpen) { try { await client.query("ROLLBACK"); } catch (_) {} } throw error; } finally { client.release(); } } 
+      await client.query("COMMIT"); transactionOpen = false; databaseReady = true; console.log("Database schema initialized successfully. databaseReady=true"); startWhatsAppDutyRetryWorker(); } catch (error) { if (transactionOpen) { try { await client.query("ROLLBACK"); } catch (_) {} } throw error; } finally { client.release(); } } 
 let dutyAutoBookingTimer = null;
 
 async function expireAdminManualMemberships() {
