@@ -222,7 +222,7 @@ function registerMarketplaceRoutes(deps) {
       const rr=await pool.query("SELECT id,reported_user_id,status FROM member_reports WHERE id=$1",[id]);if(!rr.rowCount)return res.status(404).json({error:"शिकायत नहीं मिली।"});
       if (rr.rows[0].status==="awaiting_response" && action!=="dismiss") return res.status(409).json({error:"पहले संबंधित सदस्य को जवाब देने का अवसर दें।"});
       const userId=rr.rows[0].reported_user_id;let restriction=null;
-      if(action==="restrict_posting")restriction="posting_restricted";if(action==="restrict_acceptance")restriction="acceptance_restricted";if(action==="suspend")restriction="suspended";
+      if(action==="warning")restriction="warning";if(action==="restrict_posting")restriction="posting_restricted";if(action==="restrict_acceptance")restriction="acceptance_restricted";if(action==="suspend")restriction="suspended";
       const c=await pool.connect();
       try {
         await c.query("BEGIN");
