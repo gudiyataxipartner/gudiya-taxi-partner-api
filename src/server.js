@@ -847,7 +847,7 @@ async function qualifyReferralIfEligible(client, userId) {
     total >= 50
       ? [
           { milestone: 15, months: 1 },
-          { milestone: 50, months: 3 },
+          { milestone: 50, months: 2 },
         ]
       : total >= 15
       ? [{ milestone: 15, months: 1 }]
@@ -2072,7 +2072,7 @@ app.post("/api/duties/:id/booked", requireAuth, async (req, res, next) => {
     if (!/^\d+$/.test(id))
       return res.status(400).json({ error: "ड्यूटी ID सही नहीं है" });
     const r = await pool.query(
-      `UPDATE duties SET status='booked'
+      `UPDATE duties SET status='booked', auto_booked_at=COALESCE(auto_booked_at,now())
       WHERE id=$1 AND user_id=$2 AND status IN ('open','accepted')
       RETURNING id,pickup_city,drop_city,status,accepted_by_user_id`,
       [id, req.auth.user_id]
@@ -3633,7 +3633,7 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
       await client.query("ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_status_check");
       await client.query("ALTER TABLE duties ADD CONSTRAINT duties_status_check CHECK (status IN ('open','accepted','booked','expired','completed','cancelled'))");
       await client.query("CREATE INDEX IF NOT EXISTS duties_auto_booked_cleanup_idx ON duties(auto_booked_at, id) WHERE auto_booked_at IS NOT NULL");
-      await client.query("CREATE INDEX IF NOT EXISTS duties_missing_schedule_expiry_idx ON duties(created_at,id) WHERE status IN ('open','accepted') AND (duty_date IS NULL OR duty_time IS NULL)"); await client.query( "ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_trip_type_check" ); await client.query( "ALTER TABLE duties ADD CONSTRAINT duties_trip_type_check CHECK (trip_type IN ('one_way','round_trip','local_booking'))" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_paid_membership_at TIMESTAMPTZ" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_qualified_at TIMESTAMPTZ" ); await client.query(` UPDATE users SET referral_code='GTP' || upper(substr(md5(id::text || random()::text),1,10)) WHERE referral_code IS NULL `); await client.query( "CREATE UNIQUE INDEX IF NOT EXISTS users_referral_code_unique ON users(referral_code)" ); await client.query(` CREATE TABLE IF NOT EXISTS referral_reward_events ( id BIGSERIAL PRIMARY KEY, referrer_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, milestone INTEGER NOT NULL CHECK (milestone IN (15,50)), months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,3)), subscription_id BIGINT REFERENCES subscriptions(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(referrer_user_id,milestone) ) `);
+      await client.query("CREATE INDEX IF NOT EXISTS duties_missing_schedule_expiry_idx ON duties(created_at,id) WHERE status IN ('open','accepted') AND (duty_date IS NULL OR duty_time IS NULL)"); await client.query( "ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_trip_type_check" ); await client.query( "ALTER TABLE duties ADD CONSTRAINT duties_trip_type_check CHECK (trip_type IN ('one_way','round_trip','local_booking'))" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_paid_membership_at TIMESTAMPTZ" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_qualified_at TIMESTAMPTZ" ); await client.query(` UPDATE users SET referral_code='GTP' || upper(substr(md5(id::text || random()::text),1,10)) WHERE referral_code IS NULL `); await client.query( "CREATE UNIQUE INDEX IF NOT EXISTS users_referral_code_unique ON users(referral_code)" ); await client.query(` CREATE TABLE IF NOT EXISTS referral_reward_events ( id BIGSERIAL PRIMARY KEY, referrer_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, milestone INTEGER NOT NULL CHECK (milestone IN (15,50)), months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,2,3)), subscription_id BIGINT REFERENCES subscriptions(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(referrer_user_id,milestone) ) `);
       // Upgrade legacy 50-referral rewards from two months to the promised three months once.
       await client.query("ALTER TABLE referral_reward_events DROP CONSTRAINT IF EXISTS referral_reward_events_months_awarded_check");
       await client.query(`UPDATE subscriptions s
@@ -3643,7 +3643,7 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
         WHERE e.subscription_id=s.id AND e.milestone=50 AND e.months_awarded=2
           AND lower(trim(s.provider))='referral_reward' AND s.current_period_end IS NOT NULL`);
       await client.query("UPDATE referral_reward_events SET months_awarded=3 WHERE milestone=50 AND months_awarded=2");
-      await client.query("ALTER TABLE referral_reward_events ADD CONSTRAINT referral_reward_events_months_awarded_check CHECK (months_awarded IN (1,3))"); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS vendor_verification TEXT NOT NULL DEFAULT 'not_submitted'" ); await client.query( "ALTER TABLE driver_documents ADD COLUMN IF NOT EXISTS encrypted_payload TEXT" ); await client.query( "ALTER TABLE driver_documents DROP CONSTRAINT IF EXISTS driver_documents_document_type_check" ); await client.query( "ALTER TABLE driver_documents ADD CONSTRAINT driver_documents_document_type_check CHECK (document_type IN ('aadhaar','vendor_aadhaar','driving_licence','vehicle_rc','vendor_gst','vendor_pan'))" ); await client.query(` CREATE TABLE IF NOT EXISTS membership_payment_requests ( id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, plan_months INTEGER NOT NULL CHECK (plan_months IN (1,3,6)), amount_rupees INTEGER NOT NULL CHECK (amount_rupees IN (51,151,301)), utr VARCHAR(40) NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')), admin_note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), reviewed_at TIMESTAMPTZ, reviewed_by TEXT ) `); await client.query(` CREATE TABLE IF NOT EXISTS admin_membership_overrides ( user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK (status IN ('paid','unpaid')), note TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT now() ) `); await client.query("CREATE TABLE IF NOT EXISTS admin_notifications (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'info', is_read BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now())");
+      await client.query("ALTER TABLE referral_reward_events ADD CONSTRAINT referral_reward_events_months_awarded_check CHECK (months_awarded IN (1,2,3))"); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS vendor_verification TEXT NOT NULL DEFAULT 'not_submitted'" ); await client.query( "ALTER TABLE driver_documents ADD COLUMN IF NOT EXISTS encrypted_payload TEXT" ); await client.query( "ALTER TABLE driver_documents DROP CONSTRAINT IF EXISTS driver_documents_document_type_check" ); await client.query( "ALTER TABLE driver_documents ADD CONSTRAINT driver_documents_document_type_check CHECK (document_type IN ('aadhaar','vendor_aadhaar','driving_licence','vehicle_rc','vendor_gst','vendor_pan'))" ); await client.query(` CREATE TABLE IF NOT EXISTS membership_payment_requests ( id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, plan_months INTEGER NOT NULL CHECK (plan_months IN (1,3,6)), amount_rupees INTEGER NOT NULL CHECK (amount_rupees IN (51,151,301)), utr VARCHAR(40) NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')), admin_note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), reviewed_at TIMESTAMPTZ, reviewed_by TEXT ) `); await client.query(` CREATE TABLE IF NOT EXISTS admin_membership_overrides ( user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK (status IN ('paid','unpaid')), note TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT now() ) `); await client.query("CREATE TABLE IF NOT EXISTS admin_notifications (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'info', is_read BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now())");
       await client.query(`CREATE TABLE IF NOT EXISTS membership_global_reset_events (
         event_key TEXT PRIMARY KEY,
         scheduled_at TIMESTAMPTZ NOT NULL,
@@ -3815,14 +3815,14 @@ async function autoBookExpiredDuties() {
   }
 }
 
-// Remove terminal duties only after their scheduled date/time has passed by at least 48 hours.
-// Missing date/time uses the existing 1-hour auto-book rule, then the same 48-hour My Duty retention.
+// Keep terminal duty records for 30 days after they were booked/expired or their scheduled end.
+// Older rows without auto_booked_at fall back to the scheduled end (or the 1-hour missing-time rule).
 let lastTerminalDutyCleanupAt = 0;
 let terminalDutyCleanupPromise = null;
 async function cleanupOldTerminalDutiesIfDue() {
   if (!databaseReady) return 0;
   if (terminalDutyCleanupPromise) return terminalDutyCleanupPromise;
-  // Run every minute so duties are removed promptly after the 48-hour retention window.
+  // Run every minute so records are removed only after the full 30-day retention window.
   if (Date.now() - lastTerminalDutyCleanupAt < 60 * 1000) return 0;
 
   terminalDutyCleanupPromise = (async () => {
@@ -3836,13 +3836,14 @@ async function cleanupOldTerminalDutiesIfDue() {
           SELECT id
           FROM duties
           WHERE status IN ('booked','expired','cancelled','completed')
-            AND (
-              (duty_date IS NOT NULL AND duty_time IS NOT NULL
-               AND ((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') <= now() - INTERVAL '48 hours')
-              OR
-              ((duty_date IS NULL OR duty_time IS NULL)
-               AND COALESCE(auto_booked_at, created_at + INTERVAL '1 hour') <= now() - INTERVAL '48 hours')
-            )
+            AND COALESCE(
+              auto_booked_at,
+              CASE
+                WHEN duty_date IS NOT NULL AND duty_time IS NOT NULL
+                  THEN (duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata'
+                ELSE created_at + INTERVAL '1 hour'
+              END
+            ) <= now() - INTERVAL '30 days'
           ORDER BY created_at, id
           LIMIT 1000
           FOR UPDATE SKIP LOCKED
@@ -3855,7 +3856,7 @@ async function cleanupOldTerminalDutiesIfDue() {
       await client.query("COMMIT");
       lastTerminalDutyCleanupAt = Date.now();
       if (result.rowCount > 0) {
-        console.log("Automatically deleted terminal duties more than 48 hours past scheduled expiry:", result.rowCount);
+        console.log("Automatically deleted terminal duties after the 30-day retention window:", result.rowCount);
       }
       return result.rowCount;
     } catch (error) {
