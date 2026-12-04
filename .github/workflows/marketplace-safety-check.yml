@@ -1,0 +1,54 @@
+name: Marketplace safety branch checks
+
+on:
+  push:
+    branches:
+      - feature/marketplace-safety-dec-2026
+    paths:
+      - "src/**"
+      - "schema.sql"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/marketplace-safety-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  syntax-and-ui-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install API dependencies
+        run: npm ci
+      - name: Check API JavaScript syntax
+        run: |
+          node --check src/server.js
+          node --check src/marketplace.js
+      - name: Check user and admin inline scripts
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import re, pathlib
+          files = {
+            "user": pathlib.Path("../gudiya-taxi-partner/remote-app/index.html"),
+            "admin": pathlib.Path("../gudiya-taxi-partner-admin/admin-source/admin.html"),
+          }
+          for name, path in files.items():
+            if not path.exists():
+              print(f"{name} UI source not checked in this workflow job (separate repository).")
+              continue
+            text = path.read_text(encoding="utf-8")
+            scripts = re.findall(r"<script\\b[^>]*>([\\s\\S]*?)</script\\s*>", text, re.I)
+            for i, script in enumerate(scripts):
+              if script.strip():
+                pathlib.Path(f"/tmp/{name}-{i}.js").write_text(script, encoding="utf-8")
+          PY
+          for f in /tmp/user-*.js /tmp/admin-*.js; do
+            [ -e "$f" ] && node --check "$f"
+          done
