@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS users (
   vendor_verification TEXT NOT NULL DEFAULT 'not_submitted'
     CHECK (vendor_verification IN ('not_submitted','pending','approved','rejected')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  account_deleted_at TIMESTAMPTZ
 );
 CREATE TABLE IF NOT EXISTS device_sessions (
   id UUID PRIMARY KEY,
@@ -98,6 +99,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
 -- Safe migration for an already-created production database
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS vendor_verification TEXT NOT NULL DEFAULT 'not_submitted';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS account_deleted_at TIMESTAMPTZ;
 ALTER TABLE driver_documents DROP CONSTRAINT IF EXISTS driver_documents_document_type_check;
 ALTER TABLE driver_documents ADD CONSTRAINT driver_documents_document_type_check
   CHECK (document_type IN ('aadhaar','vendor_aadhaar','driving_licence','vehicle_rc','vendor_gst','vendor_pan'));
