@@ -2492,19 +2492,16 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
       const isOwner = d.is_owner === true || String(d.user_id) === String(req.auth.user_id);
       const isImporter = d.source_type === "whatsapp" && String(d.user_id) === String(req.auth.user_id);
       const contactLocked = !isOwner && !isImporter && !active;
-      // Keep the existing 10-minute acceptance rule, without hiding booking details.
+      // Unpaid users may accept an eligible open duty immediately; membership
+      // controls contact visibility only, never a time-based viewing/acceptance gate.
       const canAccept =
-        !isOwner && d.status === "open" && d.accepted_by_me !== true &&
-        (active || secondsRemaining === 0);
+        !isOwner && d.status === "open" && d.accepted_by_me !== true;
       const basic = {
         ...privateDuty(d),
         isOwner,
         detailsAvailable: true,
         contactLocked,
         canAccept,
-        freeWindowSecondsRemaining: isOwner || isImporter || active ? null : secondsRemaining,
-        membershipRequiredAfterFreeWindow:
-          !isOwner && !isImporter && !active && secondsRemaining === 0,
         sourceType: d.source_type,
       };
       return {
@@ -2665,9 +2662,8 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
         .status(403)
         .json({ error: "ड्यूटी स्वीकार करने के लिए ड्राइवर अकाउंट जरूरी है" });
     await ensureExpiredDutiesBooked();
-    // Enforce the same membership/10-minute access policy on the server.
-    // Hiding the Accept button in the app alone is not a security boundary.
-    const activeMembership = await hasActiveMembership(req.auth.user_id);
+    // Contact privacy is enforced in the duty read endpoints. Any eligible
+    // driver can accept an open duty immediately; no unpaid-user time gate applies.
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -2682,7 +2678,6 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
                   ELSE INTERVAL '1 hour'
                 END)
           ) AS is_expired,
-          GREATEST(0, CEIL(600 - EXTRACT(EPOCH FROM (now() - created_at))))::int AS free_window_seconds_remaining
          FROM duties WHERE id=$1 FOR UPDATE`,
         [id]
       );
@@ -2714,12 +2709,6 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
         await client.query("ROLLBACK");
         return res.status(409).json({
           error: "यह ड्यूटी पहले ही स्वीकार हो चुकी है या उपलब्ध नहीं है",
-        });
-      }
-      if (!activeMembership && Number(duty.free_window_seconds_remaining || 0) > 0) {
-        await client.query("ROLLBACK");
-        return res.status(403).json({
-          error: "यह ड्यूटी स्वीकार करने के लिए पहले दस मिनट पूरे होने चाहिए या सक्रिय सदस्यता जरूरी है।",
         });
       }
       const updated = await client.query(
