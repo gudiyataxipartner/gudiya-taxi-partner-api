@@ -177,9 +177,9 @@ function registerMarketplaceRoutes(deps) {
     try {
       const id=String(req.params.id||""),status=String(req.body.status||"").toLowerCase(),note=String(req.body.note||"").trim().slice(0,500);
       if(!/^\d+$/.test(id)||!["approved","rejected"].includes(status))return res.status(400).json({error:"Vehicle ID या Status सही नहीं है।"});
-      const v=await pool.query("SELECT id,user_id,rc_expiry_date FROM user_vehicles WHERE id=$1",[id]);
+      const v=await pool.query("SELECT id,user_id,rc_expiry_date,(rc_expiry_date IS NOT NULL AND rc_expiry_date < (now() AT TIME ZONE 'Asia/Kolkata')::date) AS rc_expired FROM user_vehicles WHERE id=$1",[id]);
       if(!v.rowCount)return res.status(404).json({error:"गाड़ी नहीं मिली।"});
-      const next=status==="approved"&&v.rows[0].rc_expiry_date&&String(v.rows[0].rc_expiry_date).slice(0,10)<new Date().toISOString().slice(0,10)?"reverification_required":status;
+      const next=status==="approved"&&v.rows[0].rc_expired===true?"reverification_required":status;
       const r=await pool.query("UPDATE user_vehicles SET rc_status=$1,rc_reviewer_note=$2,reviewed_by=$3,reviewed_at=now(),updated_at=now() WHERE id=$4 RETURNING id,user_id,rc_status,rc_reviewer_note,reviewed_at",
         [next,note,req.admin&&req.admin.username||"admin",id]);
       await audit(pool,{actorAdmin:req.admin&&req.admin.username||"admin",action:"vehicle_rc_review",subjectType:"user_vehicle",subjectId:id,details:{status:next,note}});
