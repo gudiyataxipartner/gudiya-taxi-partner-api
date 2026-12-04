@@ -3795,6 +3795,23 @@ async function ensureExpiredDutiesBooked() {
   return dutyExpiryOnDemandPromise;
 }
 
+async function expireAvailableVehicleListings() {
+  if (!databaseReady) return 0;
+  const result = await pool.query(
+    "UPDATE available_vehicles SET status='unavailable',updated_at=now() " +
+    "WHERE status='available' AND available_until IS NOT NULL AND available_until<=now() " +
+    "RETURNING id,user_id"
+  );
+  if (result.rowCount > 0) {
+    await pool.query(
+      "INSERT INTO audit_log(actor_type,action,subject_type,subject_id,details) VALUES('system','availability_auto_expired','available_vehicles','expiry',$1)",
+      [JSON.stringify({ count: result.rowCount, vehicleIds: result.rows.map(x => x.id) })]
+    );
+    console.log("Automatically expired available vehicle listings:", result.rowCount);
+  }
+  return result.rowCount;
+}
+
 function startDutyAutoBookingScheduler() {
   if (dutyAutoBookingTimer) return;
   const run = async () => {
@@ -3824,6 +3841,11 @@ function startDutyAutoBookingScheduler() {
       await cleanupOldTerminalDutiesIfDue();
     } catch (error) {
       console.error("Terminal duty cleanup failed:", error.message);
+    }
+    try {
+      await expireAvailableVehicleListings();
+    } catch (error) {
+      console.error("Available vehicle expiry failed:", error.message);
     }
   };
   void run();
