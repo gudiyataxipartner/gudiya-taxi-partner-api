@@ -88,7 +88,8 @@ function registerMarketplaceRoutes(deps) {
 
   app.get("/api/vehicles/mine",requireAuth,async(req,res,next)=>{
     try {
-      const r=await pool.query("SELECT id,vehicle_type,vehicle_model,registration_number,seats,rc_expiry_date,rc_status,rc_reviewer_note,created_at,updated_at,(rc_expiry_date IS NOT NULL AND rc_expiry_date<=CURRENT_DATE+INTERVAL '30 days') AS rc_expiry_warning FROM user_vehicles WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100",[req.auth.user_id]);
+      await pool.query("UPDATE user_vehicles SET rc_status='reverification_required',rc_reviewer_note=CASE WHEN rc_reviewer_note='' THEN 'RC की वैधता समाप्त हो गई है; नई RC जमा करें।' ELSE rc_reviewer_note END,updated_at=now() WHERE user_id=$1 AND rc_expiry_date < (now() AT TIME ZONE 'Asia/Kolkata')::date AND rc_status='approved'",[req.auth.user_id]);
+      const r=await pool.query("SELECT id,vehicle_type,vehicle_model,registration_number,seats,rc_expiry_date,rc_status,rc_reviewer_note,created_at,updated_at,(rc_expiry_date IS NOT NULL AND rc_expiry_date<=(now() AT TIME ZONE 'Asia/Kolkata')::date+30) AS rc_expiry_warning,(rc_expiry_date IS NOT NULL AND rc_expiry_date<(now() AT TIME ZONE 'Asia/Kolkata')::date) AS rc_expired FROM user_vehicles WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100",[req.auth.user_id]);
       res.set("Cache-Control","no-store");res.json({vehicles:r.rows});
     }catch(e){next(e);}
   });
@@ -155,8 +156,9 @@ function registerMarketplaceRoutes(deps) {
 
   app.get("/api/admin/vehicles",ap("vehicles:read"),async(req,res,next)=>{
     try {
+      await pool.query("UPDATE user_vehicles SET rc_status='reverification_required',rc_reviewer_note=CASE WHEN rc_reviewer_note='' THEN 'RC की वैधता समाप्त हो गई है; नई RC जमा करें।' ELSE rc_reviewer_note END,updated_at=now() WHERE rc_expiry_date < (now() AT TIME ZONE 'Asia/Kolkata')::date AND rc_status='approved'");
       const status=["all","pending","approved","rejected","reverification_required"].includes(String(req.query.status||""))?String(req.query.status):"all";
-      const r=await pool.query("SELECT v.id,v.user_id,v.vehicle_type,v.vehicle_model,v.registration_number,v.seats,v.rc_expiry_date,v.rc_status,v.rc_reviewer_note,v.created_at,v.reviewed_at,u.name AS user_name,u.phone,u.role_mode,u.agency_name FROM user_vehicles v JOIN users u ON u.id=v.user_id WHERE ($1='all' OR v.rc_status=$1) ORDER BY CASE WHEN v.rc_status='pending' THEN 0 ELSE 1 END,v.created_at ASC LIMIT 500",[status]);
+      const r=await pool.query("SELECT v.id,v.user_id,v.vehicle_type,v.vehicle_model,v.registration_number,v.seats,v.rc_expiry_date,v.rc_status,v.rc_reviewer_note,v.created_at,v.reviewed_at,(v.rc_expiry_date IS NOT NULL AND v.rc_expiry_date<=(now() AT TIME ZONE 'Asia/Kolkata')::date+30) AS rc_expiry_warning,(v.rc_expiry_date IS NOT NULL AND v.rc_expiry_date<(now() AT TIME ZONE 'Asia/Kolkata')::date) AS rc_expired,u.name AS user_name,u.phone,u.role_mode,u.agency_name FROM user_vehicles v JOIN users u ON u.id=v.user_id WHERE ($1='all' OR v.rc_status=$1) ORDER BY CASE WHEN v.rc_status='pending' THEN 0 ELSE 1 END,v.created_at ASC LIMIT 500",[status]);
       res.json({vehicles:r.rows});
     }catch(e){next(e);}
   });
