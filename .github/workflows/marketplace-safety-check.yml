@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/marketplace-safety-dec-2026
+      - feature/member-reputation-suspicious-number-20261204
     paths:
       - "src/**"
       - "schema.sql"
@@ -22,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Check API JavaScript syntax
         run: |
           node --check src/server.js
@@ -59,7 +60,15 @@ jobs:
               for retired_route in ("/api/admin/whatsapp", "/api/whatsapp/import", "/api/whatsapp/inbox"):
                   assert retired_route not in source, f"Retired WhatsApp import route found: {retired_route}"
 
-          print("Membership, referral reward, duty retention, and WhatsApp-import-off invariants passed.")
+          market = Path("src/marketplace.js").read_text(encoding="utf-8")
+          assert 'app.post("/api/duties/:id/rate"' in market
+          assert 'app.get("/api/members/:id/reputation"' in market
+          assert 'app.get("/api/admin/suspicious-numbers"' in market
+          assert 'app.post("/api/admin/suspicious-numbers"' in market
+          assert 'app.patch("/api/admin/suspicious-numbers/:id"' in market
+          assert "ON CONFLICT(duty_id,rater_user_id) DO NOTHING" in market
+          assert "तीन या अधिक अलग सदस्यों" in market
+          print("Member ratings, suspicious-number review, marketplace safety and WhatsApp-import-off invariants passed.")
           PY
 
   schema-bootstrap-smoke:
@@ -83,7 +92,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Install API dependencies
         run: npm install --ignore-scripts --no-audit --no-fund
       - name: Run complete startup schema twice on disposable PostgreSQL
@@ -138,7 +147,9 @@ jobs:
                OR to_regclass('public.privacy_requests') IS NULL
                OR to_regclass('public.security_alerts') IS NULL
                OR to_regclass('public.duplicate_duty_alerts') IS NULL
-               OR to_regclass('public.user_vehicles') IS NULL THEN
+               OR to_regclass('public.user_vehicles') IS NULL
+               OR to_regclass('public.member_ratings') IS NULL
+               OR to_regclass('public.suspicious_phone_numbers') IS NULL THEN
               RAISE EXCEPTION 'Marketplace safety table missing after API startup';
             END IF;
             IF NOT EXISTS (
