@@ -292,6 +292,33 @@ let appReleaseFetchInFlight = null;
 
 async function getPublishedAppVersionInfo() {
   if (appReleaseCache && Date.now() < appReleaseCacheUntil) return appReleaseCache;
+  const configuredVersion = String(process.env.GUDIYA_USER_APP_LATEST_VERSION || "").trim();
+  const configuredMinimumVersion = String(process.env.GUDIYA_USER_APP_MINIMUM_SUPPORTED_VERSION || "1.3.14").trim();
+  const configuredApkUrl = String(process.env.GUDIYA_USER_APP_APK_URL || "").trim();
+  const configuredReleaseUrl = String(process.env.GUDIYA_USER_APP_RELEASE_URL || "").trim();
+  const isValidConfiguredVersion = (value) => {
+    const parts = String(value || "").split(".");
+    return parts.length >= 2 && parts.length <= 4 &&
+      parts.every((part) => part !== "" && Number.isSafeInteger(Number(part)) && Number(part) >= 0);
+  };
+  // Render hosts the API while the APK repository is private. Prefer an explicitly
+  // configured release record so clients do not depend on anonymous GitHub API access.
+  if (
+    isValidConfiguredVersion(configuredVersion) &&
+    isValidConfiguredVersion(configuredMinimumVersion) &&
+    configuredApkUrl.startsWith("https://github.com/gudiyataxipartner/gudiya-taxi-partner/releases/download/") &&
+    configuredReleaseUrl.startsWith("https://github.com/gudiyataxipartner/gudiya-taxi-partner/releases/tag/")
+  ) {
+    const result = {
+      latestVersion: configuredVersion,
+      minimumSupportedVersion: configuredMinimumVersion,
+      apkUrl: configuredApkUrl,
+      releaseUrl: configuredReleaseUrl,
+    };
+    appReleaseCache = result;
+    appReleaseCacheUntil = Date.now() + 5 * 60 * 1000;
+    return result;
+  }
   if (appReleaseFetchInFlight) return appReleaseFetchInFlight;
   appReleaseFetchInFlight = (async () => {
     const response = await fetch(GUDIYA_LATEST_RELEASE_API, {

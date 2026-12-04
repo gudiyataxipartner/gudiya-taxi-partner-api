@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/marketplace-safety-dec-2026
+      - hotfix/user-app-version-metadata-20261204
     paths:
       - "src/**"
       - "schema.sql"
@@ -54,6 +55,11 @@ jobs:
           assert "p.enabled=TRUE" in server
           assert "LEFT JOIN user_route_alert_preferences p ON p.user_id=u.id" in server
           assert "p.enabled=FALSE" in server, "Unfiltered members must retain standard duty notifications."
+
+          assert "GUDIYA_USER_APP_LATEST_VERSION" in server
+          assert "GUDIYA_USER_APP_APK_URL" in server
+          assert "GUDIYA_USER_APP_RELEASE_URL" in server
+          assert "GUDIYA_USER_APP_MINIMUM_SUPPORTED_VERSION" in server
 
           for source in (server, Path("src/marketplace.js").read_text(encoding="utf-8")):
               for retired_route in ("/api/admin/whatsapp", "/api/whatsapp/import", "/api/whatsapp/inbox"):
