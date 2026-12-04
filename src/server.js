@@ -679,7 +679,7 @@ app.get("/api/admin/backup/export", marketplaceExtensions.permissionMiddleware(r
 app.get("/api/admin/export/users.csv", marketplaceExtensions.permissionMiddleware(requireAdmin,"users:read"), async (_req, res, next) => {
   try {
     const result = await pool.query(
-      "SELECT u.id,u.name,u.phone,u.role_mode,u.driver_verification,u.vendor_verification,u.created_at, " +
+      "SELECT u.id,u.name,u.phone,u.role_mode,u.agency_name,u.driver_verification,u.vendor_verification,u.created_at, " +
       "COALESCE(o.status,CASE WHEN EXISTS(SELECT 1 FROM subscriptions s WHERE s.user_id=u.id " +
       "AND s.status='active' AND s.current_period_end>now() " +
       "AND (s.provider IN ('referral_reward','admin_extension','admin_paid_as_admin') OR " +
@@ -3287,7 +3287,7 @@ app.get("/api/admin/documents", marketplaceExtensions.permissionMiddleware(requi
       `
       SELECT d.id, d.user_id, d.document_type, d.status,
         d.created_at, d.reviewed_at, d.valid_until,
-        u.name AS user_name, u.phone, u.role_mode
+        u.name AS user_name, u.phone, u.role_mode, u.agency_name
       FROM driver_documents d
       JOIN users u ON u.id=d.user_id
       WHERE ($1='all' OR lower(trim(d.status))=lower(trim($1)))
@@ -3307,7 +3307,7 @@ app.get("/api/admin/documents", marketplaceExtensions.permissionMiddleware(requi
 // Admin document content and review endpoints used by the Admin Android app.
 app.get(
   "/api/admin/documents/:id/content",
-  requireAdmin,
+  marketplaceExtensions.permissionMiddleware(requireAdmin,"verification:read"),
   async (req, res, next) => {
     try {
       const id = String(req.params.id || "");
