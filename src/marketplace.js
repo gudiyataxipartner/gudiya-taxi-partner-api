@@ -326,4 +326,4 @@ function registerMarketplaceRoutes(deps) {
     }catch(e){next(e);}
   });
 }
-module.exports={registerMarketplaceRoutes,registerDutyEventMiddleware,requireUserAction,ROLE_PERMISSIONS,hasPermission};
+module.exports={registerMarketplaceRoutes,registerDutyEventMiddleware,requireUserAction,permissionMiddleware,ROLE_PERMISSIONS,hasPermission};
