@@ -55,6 +55,29 @@ function registerDutyEventMiddleware(app,pool) {
     }).catch(next);
   });
 }
+function requireUserAction(pool, action) {
+  return async (req,res,next) => {
+    try {
+      const r=await pool.query(
+        "SELECT restriction_type,reason,expires_at FROM user_account_restrictions WHERE user_id=$1 AND lifted_at IS NULL AND (expires_at IS NULL OR expires_at>now()) ORDER BY created_at DESC LIMIT 1",
+        [req.auth.user_id]
+      );
+      const restriction=r.rows[0];
+      if (!restriction) return next();
+      if (restriction.restriction_type==="suspended" ||
+          (action==="post" && restriction.restriction_type==="posting_restricted") ||
+          (action==="accept" && restriction.restriction_type==="acceptance_restricted") ||
+          (action==="vehicle" && restriction.restriction_type==="posting_restricted")) {
+        return res.status(403).json({
+          error: restriction.reason || "Admin की समीक्षा के कारण यह सुविधा अस्थायी रूप से उपलब्ध नहीं है।",
+          restriction: restriction.restriction_type,
+          expiresAt: restriction.expires_at
+        });
+      }
+      next();
+    } catch (e) { next(e); }
+  };
+}
 function registerMarketplaceRoutes(deps) {
   const app=deps.app,pool=deps.pool,requireAuth=deps.requireAuth,requireAdmin=deps.requireAdmin;
   const encryptDocument=deps.encryptDocument,decryptDocument=deps.decryptDocument;
@@ -68,7 +91,7 @@ function registerMarketplaceRoutes(deps) {
       res.set("Cache-Control","no-store");res.json({vehicles:r.rows});
     }catch(e){next(e);}
   });
-  app.post("/api/vehicles",requireAuth,async(req,res,next)=>{
+  app.post("/api/vehicles",requireAuth,requireUserAction(pool,"vehicle"),async(req,res,next)=>{
     try {
       if(!["driver","both"].includes(req.auth.role_mode))return res.status(403).json({error:"वाहन जोड़ने के लिए Driver भूमिका जरूरी है।"});
       const type=String(req.body.vehicleType||"").trim().slice(0,80),model=String(req.body.vehicleModel||"").trim().slice(0,120);
@@ -124,6 +147,13 @@ function registerMarketplaceRoutes(deps) {
       await audit(pool,{actorAdmin:req.admin&&req.admin.username||"admin",action:"vehicle_rc_review",subjectType:"user_vehicle",subjectId:id,details:{status:next,note}});
       void sendPushToUserIds([v.rows[0].user_id],"वाहन RC की स्थिति अपडेट हुई",next==="approved"?"आपकी गाड़ी की RC जाँच पूरी हुई।":next==="rejected"?"आपकी RC स्वीकार नहीं हुई। ऐप में कारण देखें।":"RC की वैधता समाप्त है; दोबारा जाँच जरूरी है।",{type:"vehicle_rc_status",vehicleId:id,status:next});
       res.json({ok:true,vehicle:r.rows[0]});
+    }catch(e){next(e);}
+  });
+
+  app.get("/api/account/security-status",requireAuth,async(req,res,next)=>{
+    try {
+      const r=await pool.query("SELECT restriction_type,reason,expires_at,created_at FROM user_account_restrictions WHERE user_id=$1 AND lifted_at IS NULL AND (expires_at IS NULL OR expires_at>now()) ORDER BY created_at DESC LIMIT 1",[req.auth.user_id]);
+      res.json({restriction:r.rows[0]||null});
     }catch(e){next(e);}
   });
 
@@ -296,4 +326,4 @@ function registerMarketplaceRoutes(deps) {
     }catch(e){next(e);}
   });
 }
-module.exports={registerMarketplaceRoutes,registerDutyEventMiddleware,ROLE_PERMISSIONS,hasPermission};
+module.exports={registerMarketplaceRoutes,registerDutyEventMiddleware,requireUserAction,ROLE_PERMISSIONS,hasPermission};
