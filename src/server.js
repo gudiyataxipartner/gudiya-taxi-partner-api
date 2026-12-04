@@ -18,6 +18,10 @@ const bcrypt = require("bcryptjs");
 const marketplaceExtensions = require("./marketplace");
 const firebaseAdmin = require("firebase-admin");
 
+function isWhatsAppDutyImportEnabled() {
+  return String(process.env.WHATSAPP_DUTY_IMPORT_ENABLED || "false").trim().toLowerCase() === "true";
+}
+
 const port = Number(process.env.PORT || 8080);
 const app = express();
 // Start listening immediately so Render detects the web service before DB setup.
