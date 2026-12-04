@@ -2468,7 +2468,7 @@ app.get("/api/admin/membership/user", marketplaceExtensions.permissionMiddleware
 
 app.post(
   "/api/admin/users/:id/membership-override",
-  requireAdmin,
+  marketplaceExtensions.permissionMiddleware(requireAdmin,"finance:review"),
   async (req, res, next) => {
     const userId = String(req.params.id || "");
     const status = String(req.body.status || "");
@@ -3105,7 +3105,7 @@ app.get("/api/admin/users", marketplaceExtensions.permissionMiddleware(requireAd
 // passwords are stored as bcrypt hashes and old device sessions are revoked.
 app.post(
   "/api/admin/users/:id/reset-password",
-  requireAdmin,
+  marketplaceExtensions.permissionMiddleware(requireAdmin,"users:manage"),
   async (req, res, next) => {
     try {
       const id = String(req.params.id || "").trim();
