@@ -1,5 +1,6 @@
 "use strict";
 const bcrypt = require("bcryptjs");
+const crypto = require("crypto");
 
 const ROLE_PERMISSIONS = {
   super_admin: ["*"],
@@ -38,7 +39,7 @@ function registerDutyEventMiddleware(app,pool) {
     oldP.then(old=>{
       const send=res.json.bind(res);
       res.json=(body)=>{
-        if(res.statusCode>=200&&res.statusCode<300){
+        if(res.statusCode>=200&&res.statusCode<300&&!(body&&body.idempotentReplay)){
           const duty=body&&body.duty;
           const id=String((duty&&duty.id)|| (m&&m[1]) || "");
           if(/^\d+$/.test(id)){
@@ -107,10 +108,17 @@ function registerMarketplaceRoutes(deps) {
       if(expiry&&!/^\d{4}-\d{2}-\d{2}$/.test(expiry))return res.status(400).json({error:"RC की वैधता की तारीख सही नहीं है।"});
       const matches=await pool.query("SELECT id,user_id FROM user_vehicles WHERE upper(regexp_replace(registration_number,'\\s','','g'))=upper(regexp_replace($1,'\\s','','g')) ORDER BY id LIMIT 10",[reg]);
       const duplicate=matches.rows.some(x=>String(x.user_id)!==String(req.auth.user_id));
+      const rcSha256 = crypto.createHash("sha256").update(raw).digest("hex");
+      const sameRc = await pool.query(
+        "SELECT id,user_id FROM user_vehicles WHERE rc_sha256=$1 AND user_id<>$2 LIMIT 10",
+        [rcSha256,req.auth.user_id]
+      );
       const encrypted=encryptDocument({type:"vehicle_rc",mime,filename,dataBase64:raw.toString("base64")});
       const rcStatus=expiry&&expiry<new Date().toISOString().slice(0,10)?"reverification_required":"pending";
-      const r=await pool.query("INSERT INTO user_vehicles(user_id,vehicle_type,vehicle_model,registration_number,seats,rc_expiry_date,rc_encrypted_payload,rc_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,vehicle_type,vehicle_model,registration_number,seats,rc_expiry_date,rc_status,created_at",
-        [req.auth.user_id,type,model,reg,seats,expiry,encrypted,rcStatus]);
+      const r=await pool.query("INSERT INTO user_vehicles(user_id,vehicle_type,vehicle_model,registration_number,seats,rc_expiry_date,rc_encrypted_payload,rc_sha256,rc_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,vehicle_type,vehicle_model,registration_number,seats,rc_expiry_date,rc_status,created_at",
+        [req.auth.user_id,type,model,reg,seats,expiry,encrypted,rcSha256,rcStatus]);
+      if(sameRc.rowCount)await pool.query("INSERT INTO security_alerts(alert_type,subject_type,subject_id,details) VALUES('matching_rc_fingerprint','user_vehicle',$1,$2)",
+        [String(r.rows[0].id),JSON.stringify({registrationNumber:reg,ownerUserId:req.auth.user_id,matchedVehicleIds:sameRc.rows.map(x=>x.id),severity:"review_required"})]);
       if(duplicate)await pool.query("INSERT INTO security_alerts(alert_type,subject_type,subject_id,details) VALUES('duplicate_vehicle_registration','user_vehicle',$1,$2)",
         [String(r.rows[0].id),JSON.stringify({registrationNumber:reg,ownerUserId:req.auth.user_id,matchedVehicleIds:matches.rows.filter(x=>String(x.user_id)!==String(req.auth.user_id)).map(x=>x.id),severity:"review_required"})]);
       await audit(pool,{actorUserId:req.auth.user_id,action:"vehicle_registered",subjectType:"user_vehicle",subjectId:r.rows[0].id,details:{registrationNumber:reg,rcStatus,duplicateAlert:duplicate}});
