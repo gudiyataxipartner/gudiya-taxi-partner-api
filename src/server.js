@@ -1595,6 +1595,7 @@ app.get("/api/vehicles/available", requireAuth, async (req, res, next) => {
         owner_name: canContact ? vehicle.owner_name : null,
         owner_phone: canContact ? vehicle.owner_phone : null,
         registration_number: canContact ? vehicle.registration_number : null,
+        notes: canContact ? vehicle.notes : null,
         contactLocked: !canContact
       };
     });
