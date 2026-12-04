@@ -386,3 +386,37 @@ CREATE TABLE IF NOT EXISTS admin_accounts (
 );
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS agency_name TEXT;
+
+-- Member reliability ratings and Admin-reviewed suspicious phone registry.
+CREATE TABLE IF NOT EXISTS member_ratings (
+  id BIGSERIAL PRIMARY KEY,
+  duty_id BIGINT NOT NULL REFERENCES duties(id) ON DELETE CASCADE,
+  rater_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  rated_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  stars SMALLINT NOT NULL CHECK (stars BETWEEN 1 AND 5),
+  comment TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (duty_id, rater_user_id),
+  CHECK (rater_user_id <> rated_user_id)
+);
+CREATE INDEX IF NOT EXISTS member_ratings_rated_created_idx ON member_ratings(rated_user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS member_ratings_duty_idx ON member_ratings(duty_id);
+
+CREATE TABLE IF NOT EXISTS suspicious_phone_numbers (
+  id BIGSERIAL PRIMARY KEY,
+  phone_normalized TEXT NOT NULL UNIQUE,
+  risk_level TEXT NOT NULL DEFAULT 'watch' CHECK (risk_level IN ('watch','high','blocked')),
+  reason TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','reviewed','cleared')),
+  source TEXT NOT NULL DEFAULT 'admin' CHECK (source IN ('admin','member_report','automated_signal')),
+  report_count INTEGER NOT NULL DEFAULT 1 CHECK (report_count >= 0),
+  last_reported_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by TEXT NOT NULL DEFAULT 'admin',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  reviewed_by TEXT,
+  reviewed_at TIMESTAMPTZ
+);
+ALTER TABLE suspicious_phone_numbers ADD COLUMN IF NOT EXISTS report_count INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE suspicious_phone_numbers ADD COLUMN IF NOT EXISTS last_reported_at TIMESTAMPTZ NOT NULL DEFAULT now();
+CREATE INDEX IF NOT EXISTS suspicious_phone_numbers_status_idx ON suspicious_phone_numbers(status,risk_level,created_at DESC);
