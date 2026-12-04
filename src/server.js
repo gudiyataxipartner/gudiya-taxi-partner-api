@@ -2677,7 +2677,7 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
                   WHEN source_type='whatsapp' AND duty_date IS NULL THEN INTERVAL '1 hour'
                   ELSE INTERVAL '1 hour'
                 END)
-          ) AS is_expired,
+          ) AS is_expired
          FROM duties WHERE id=$1 FOR UPDATE`,
         [id]
       );
