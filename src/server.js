@@ -15,6 +15,7 @@ const fs = require("fs");
 const path = require("path");
 const { Pool } = require("pg");
 const bcrypt = require("bcryptjs");
+const marketplaceExtensions = require("./marketplace");
 const firebaseAdmin = require("firebase-admin");
 
 const port = Number(process.env.PORT || 8080);
@@ -506,37 +507,29 @@ app.post("/api/admin/auth/login", adminLoginLimiter, async (req, res) => {
     const configuredUsername = process.env.ADMIN_USERNAME || "";
     const configuredPassword = process.env.ADMIN_PASSWORD || "";
     const jwtSecret = process.env.JWT_SECRET || "";
-    const username = String(req.body?.username || "");
+    const username = String(req.body?.username || "").trim();
     const password = String(req.body?.password || "");
-
     const safeEqual = (a, b) => {
       const aa = Buffer.from(String(a));
       const bb = Buffer.from(String(b));
-      return (
-        aa.length === bb.length &&
-        aa.length > 0 &&
-        crypto.timingSafeEqual(aa, bb)
-      );
+      return aa.length === bb.length && aa.length > 0 && crypto.timingSafeEqual(aa, bb);
     };
-
-    if (
-      configuredUsername.length < 3 ||
-      configuredPassword.length < 12 ||
-      jwtSecret.length < 32
-    ) {
-      return res
-        .status(503)
-        .json({ error: "Admin login is not configured on the server." });
+    if (jwtSecret.length < 32) return res.status(503).json({ error: "Admin login is not configured on the server." });
+    let loginRole = null;
+    let loginUsername = username;
+    if (configuredUsername.length >= 3 && configuredPassword.length >= 12 && safeEqual(username, configuredUsername) && safeEqual(password, configuredPassword)) {
+      loginRole = "super_admin";
+      loginUsername = configuredUsername;
+    } else {
+      const account = await pool.query("SELECT username,password_hash,role,is_active FROM admin_accounts WHERE lower(username)=lower($1) LIMIT 1", [username]);
+      if (account.rowCount && account.rows[0].is_active === true && await bcrypt.compare(password, account.rows[0].password_hash)) {
+        loginRole = account.rows[0].role;
+        loginUsername = account.rows[0].username;
+      }
     }
-    if (
-      !safeEqual(username, configuredUsername) ||
-      !safeEqual(password, configuredPassword)
-    ) {
-      return res.status(401).json({ error: "Username या Password गलत है।" });
-    }
-
+    if (!loginRole) return res.status(401).json({ error: "Username या Password गलत है।" });
     const token = jwt.sign(
-      { admin: true, purpose: "admin-session", username: configuredUsername },
+      { admin: true, purpose: "admin-session", username: loginUsername, role: loginRole },
       jwtSecret,
       { expiresIn: "12h", issuer: "gudiya-taxi-partner-admin" }
     );
@@ -545,7 +538,7 @@ app.post("/api/admin/auth/login", adminLoginLimiter, async (req, res) => {
         `INSERT INTO audit_log(action,subject_type,subject_id,details)
        VALUES('admin_login','admin',$1,$2)`,
         [
-          configuredUsername,
+          loginUsername,
           JSON.stringify({
             ip: String(
               req.headers["x-forwarded-for"] || req.socket.remoteAddress || ""
@@ -557,7 +550,7 @@ app.post("/api/admin/auth/login", adminLoginLimiter, async (req, res) => {
       .catch((error) =>
         console.error("Could not record admin login:", error.message)
       );
-    return res.json({ token, expiresIn: 43200, username: configuredUsername });
+    return res.json({ token, expiresIn: 43200, username: loginUsername, role: loginRole });
   } catch (error) {
     console.error("Admin login failed:", error.message);
     return res
@@ -579,7 +572,7 @@ function requireAdmin(req, res, next) {
         decoded?.purpose === "admin-session" &&
         decoded?.username
       ) {
-        req.admin = { username: decoded.username };
+        req.admin = { username: decoded.username, role: decoded.role || "super_admin" };
         return next();
       }
     } catch (_) {
@@ -598,6 +591,7 @@ function requireAdmin(req, res, next) {
   ) {
     return res.status(403).json({ error: "Admin access denied" });
   }
+  req.admin = { username: "admin-api-key", role: "super_admin" };
   next();
 }
 
