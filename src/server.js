@@ -1176,6 +1176,15 @@ function getWhatsAppPosterName(value, groupName) {
   if (!name || (group && name.toLocaleLowerCase() === group.toLocaleLowerCase())) return null;
   return name.slice(0, 180);
 }
+// Prevent a phone number embedded in free-text private fields from bypassing
+// the membership contact gate when the rest of a duty is visible to unpaid users.
+function redactIndianMobileNumbers(value) {
+  if (typeof value !== "string" || !value) return value;
+  return value.replace(
+    /(^|[^\d])(?:(?:\+?91|0)[\s-]?)?[6-9](?:[\s-]?\d){9}(?!\d)/g,
+    "$1[Contact detail membership users ke liye available hai]"
+  );
+}
 function privateDuty(d) {
   return {
     id: d.id,
@@ -2448,7 +2457,6 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
       `SELECT d.id,d.user_id,d.role_posted_as,d.pickup_city,d.pickup_address_private,d.drop_city,d.drop_address_private,d.vehicle_type,d.trip_type,
       d.duty_date,d.duty_time,d.payout_paise,d.notes_private,d.distance_km,d.distance_label,d.created_at,
       to_char(d.created_at AT TIME ZONE 'Asia/Kolkata', 'DD/MM/YYYY HH12:MI AM') AS created_at_ist,
-      GREATEST(0, CEIL(600 - EXTRACT(EPOCH FROM (now() - d.created_at))))::int AS free_window_seconds_remaining,
       d.status,d.source_type,
       (d.user_id=$3) AS is_owner, (d.accepted_by_user_id=$3) AS accepted_by_me, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_name ELSE u.name END AS poster_name, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_phone ELSE u.phone END AS poster_phone, d.source_poster_name AS source_poster_name, d.is_featured, u.driver_verification, u.vendor_verification
       FROM duties d JOIN users u ON u.id=d.user_id WHERE d.status='open'
@@ -2472,48 +2480,48 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
     );
     const active = await hasActiveMembership(req.auth.user_id);
     const duties = r.rows.map((d) => {
-      // Use PostgreSQL's clock for the 10-minute window so it cannot drift
-      // when the Render Node clock and database clock differ.
-      const secondsRemaining = Math.max(
-        0,
-        Number(d.free_window_seconds_remaining ?? 0)
-      );
-      // The person who posted a duty always sees its full details, regardless of membership.
-      // Other subscribers see full details immediately; other non-subscribers unlock them after ten minutes.
-      // Compare IDs as strings too, so the duty poster is never locked by a boolean/type mismatch.
+      // Unpaid accounts get only the public booking summary. No contact,
+      // address, payout, poster identity, notes or other private fields.
       const isOwner = d.is_owner === true || String(d.user_id) === String(req.auth.user_id);
       const isImporter = d.source_type === "whatsapp" && String(d.user_id) === String(req.auth.user_id);
-      const detailsAvailable = isOwner || isImporter || active || secondsRemaining === 0;
-      const basic = {
+      const contactLocked = !isOwner && !isImporter && !active;
+      if (contactLocked) {
+        return {
+          id: d.id,
+          pickupCity: d.pickup_city,
+          dropCity: d.drop_city,
+          vehicleType: d.vehicle_type,
+          dutyDate: d.duty_date,
+          dutyTime: d.duty_time,
+          detailsAvailable: false,
+          contactLocked: true,
+          canAccept: false,
+        };
+      }
+      const canAccept =
+        !isOwner && d.status === "open" && d.accepted_by_me !== true;
+      return {
         ...privateDuty(d),
         isOwner,
-        detailsAvailable,
-        freeWindowSecondsRemaining: isOwner || isImporter || active ? null : secondsRemaining,
-        membershipRequiredAfterFreeWindow:
-          !isOwner && !isImporter && !active && secondsRemaining === 0,
+        detailsAvailable: true,
+        contactLocked: false,
+        canAccept,
         sourceType: d.source_type,
+        posterName: d.source_type === "whatsapp" ? (cleanWhatsAppPosterName(d.poster_name) || d.poster_name || "WhatsApp ड्यूटी") : d.poster_name,
+        posterPhone: d.poster_phone || (d.source_type === "whatsapp" ? extractIndianMobile(d.notes_private) : null),
+        pickupAddress: d.pickup_address_private,
+        dropAddress: d.drop_address_private,
+        payoutRupees: d.payout_paise == null ? null : d.payout_paise / 100,
+        notes: d.source_type === "whatsapp" ? null : d.notes_private,
+        sourcePosterName: d.source_poster_name,
       };
-      if (detailsAvailable)
-        return {
-          ...basic,
-          posterName: d.source_type === "whatsapp" ? (cleanWhatsAppPosterName(d.poster_name) || d.poster_name || "WhatsApp ड्यूटी") : d.poster_name,
-          // WhatsApp group posts often include the contact number in their text.
-          // Fall back to that explicitly posted number when sender metadata is absent.
-          posterPhone: d.poster_phone || (d.source_type === "whatsapp" ? extractIndianMobile(d.notes_private) : null),
-          pickupAddress: d.pickup_address_private,
-          dropAddress: d.drop_address_private,
-          payoutRupees: d.payout_paise == null ? null : d.payout_paise / 100,
-          notes: d.source_type === "whatsapp" ? null : d.notes_private,
-          detailsAvailable: true,
-        };
-      return basic;
     });
     res.json({
       duties,
       membershipActive: active,
       membershipDecisionSource: active ? "server_verified_membership" : "free_window_or_unpaid",
       privateDetailsRule:
-        "duty owner always sees full details; subscribers see full details immediately; other non-subscribers see full details after the first 10 minutes",
+        "unpaid users see only pickup, drop, date, time and vehicle; full details and acceptance require paid membership",
       // Remote UI messages can be updated from Render without releasing a new APK.
       appMessages: getGudiyaAppMessages(),
     });
@@ -2649,9 +2657,14 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
         .status(403)
         .json({ error: "ड्यूटी स्वीकार करने के लिए ड्राइवर अकाउंट जरूरी है" });
     await ensureExpiredDutiesBooked();
-    // Enforce the same membership/10-minute access policy on the server.
-    // Hiding the Accept button in the app alone is not a security boundary.
+    // Only paid members may accept a duty. This is checked server-side as
+    // well as in the UI so an unpaid account cannot call the endpoint directly.
     const activeMembership = await hasActiveMembership(req.auth.user_id);
+    if (!activeMembership) {
+      return res.status(403).json({
+        error: "ड्यूटी स्वीकार करने के लिए सक्रिय सदस्यता जरूरी है।",
+      });
+    }
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -2665,8 +2678,7 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
                   WHEN source_type='whatsapp' AND duty_date IS NULL THEN INTERVAL '1 hour'
                   ELSE INTERVAL '1 hour'
                 END)
-          ) AS is_expired,
-          GREATEST(0, CEIL(600 - EXTRACT(EPOCH FROM (now() - created_at))))::int AS free_window_seconds_remaining
+          ) AS is_expired
          FROM duties WHERE id=$1 FOR UPDATE`,
         [id]
       );
@@ -2698,12 +2710,6 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
         await client.query("ROLLBACK");
         return res.status(409).json({
           error: "यह ड्यूटी पहले ही स्वीकार हो चुकी है या उपलब्ध नहीं है",
-        });
-      }
-      if (!activeMembership && Number(duty.free_window_seconds_remaining || 0) > 0) {
-        await client.query("ROLLBACK");
-        return res.status(403).json({
-          error: "यह ड्यूटी स्वीकार करने के लिए पहले दस मिनट पूरे होने चाहिए या सक्रिय सदस्यता जरूरी है।",
         });
       }
       const updated = await client.query(
@@ -2801,19 +2807,39 @@ app.get("/api/duties/accepted", requireAuth, async (req, res, next) => {
       END) > now() - INTERVAL '48 hours')) ORDER BY d.is_featured DESC, d.created_at DESC LIMIT 500`,
       [req.auth.user_id]
     );
+    const active = await hasActiveMembership(req.auth.user_id);
     res.json({
-      duties: r.rows.map((d) => ({
-        ...privateDuty(d),
-        posterName: d.source_type === "whatsapp" ? (cleanWhatsAppPosterName(d.source_poster_name) || "WhatsApp ड्यूटी") : d.poster_name,
-        posterPhone: d.source_type === "whatsapp" ? (d.poster_phone || extractIndianMobile(d.notes_private)) : d.poster_phone,
-        sourcePosterName: d.source_type === "whatsapp" ? cleanWhatsAppPosterName(d.source_poster_name) : d.source_poster_name,
-        sourceType: d.source_type,
-        pickupAddress: d.pickup_address_private,
-        dropAddress: d.drop_address_private,
-        payoutRupees: d.payout_paise == null ? null : d.payout_paise / 100,
-        notes: d.source_type === "whatsapp" ? null : d.notes_private,
-        detailsAvailable: true,
-      })),
+      duties: r.rows.map((d) => {
+        const contactLocked = d.is_owner !== true && !active;
+        if (contactLocked) {
+          return {
+            id: d.id,
+            pickupCity: d.pickup_city,
+            dropCity: d.drop_city,
+            vehicleType: d.vehicle_type,
+            dutyDate: d.duty_date,
+            dutyTime: d.duty_time,
+            detailsAvailable: false,
+            contactLocked: true,
+            canAccept: false,
+          };
+        }
+        return {
+          ...privateDuty(d),
+          isOwner: d.is_owner === true,
+          contactLocked: false,
+          canAccept: false,
+          posterName: d.source_type === "whatsapp" ? (cleanWhatsAppPosterName(d.source_poster_name) || "WhatsApp ड्यूटी") : d.poster_name,
+          posterPhone: d.source_type === "whatsapp" ? (d.poster_phone || extractIndianMobile(d.notes_private)) : d.poster_phone,
+          sourcePosterName: d.source_type === "whatsapp" ? cleanWhatsAppPosterName(d.source_poster_name) : d.source_poster_name,
+          sourceType: d.source_type,
+          pickupAddress: d.pickup_address_private,
+          dropAddress: d.drop_address_private,
+          payoutRupees: d.payout_paise == null ? null : d.payout_paise / 100,
+          notes: d.source_type === "whatsapp" ? null : d.notes_private,
+          detailsAvailable: true,
+        };
+      }),
     });
   } catch (e) {
     next(e);
