@@ -1492,6 +1492,7 @@ app.post("/api/duties", requireAuth, marketplaceExtensions.requireUserAction(poo
       `INSERT INTO duties(user_id,role_posted_as,pickup_city,pickup_address_private,drop_city,drop_address_private,
       vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_km,distance_label,client_request_id)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULL,'लगभग दूरी',$13)
+      ON CONFLICT (user_id,client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING
       RETURNING id,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,distance_km,distance_label,created_at,status`,
       [
         req.auth.user_id,
@@ -1509,6 +1510,14 @@ app.post("/api/duties", requireAuth, marketplaceExtensions.requireUserAction(poo
         clientRequestId,
       ]
     );
+    if (!r.rowCount) {
+      const replay = await pool.query(
+        "SELECT id,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,distance_km,distance_label,created_at,status FROM duties WHERE user_id=$1 AND client_request_id=$2 LIMIT 1",
+        [req.auth.user_id, clientRequestId]
+      );
+      if (replay.rowCount) return res.status(200).json({ duty: replay.rows[0], idempotentReplay: true, message: "यह ड्यूटी पहले ही सेव हो चुकी है।" });
+      return res.status(409).json({ error: "ड्यूटी दोबारा पोस्ट नहीं हुई। My Duties जाँचकर फिर प्रयास करें।" });
+    }
     broadcastDutyUpdate();
     const targetRole = role === "vendor" ? "driver" : "vendor";
     pool
@@ -1569,7 +1578,19 @@ app.get("/api/vehicles/available", requireAuth, async (req, res, next) => {
       "ORDER BY v.created_at DESC LIMIT 200",
       [city, req.auth.user_id, vehicleType, date, time, activeMembership]
     );
-    return res.json({ vehicles: result.rows });
+    const activeMembership = await hasActiveMembership(req.auth.user_id);
+    const vehicles = result.rows.map(vehicle => {
+      const canContact = vehicle.is_owner === true || activeMembership;
+      return {
+        ...vehicle,
+        owner_name: canContact ? vehicle.owner_name : null,
+        owner_phone: canContact ? vehicle.owner_phone : null,
+        registration_number: canContact ? vehicle.registration_number : null,
+        contactLocked: !canContact
+      };
+    });
+    res.set("Cache-Control", "no-store");
+    return res.json({ vehicles, membershipActive: activeMembership });
   } catch (error) {
     next(error);
   }
@@ -1609,6 +1630,9 @@ app.post("/api/vehicles/available", requireAuth, marketplaceExtensions.requireUs
 
     if (!vehicleType || !city) {
       return res.status(400).json({ error: "गाड़ी का प्रकार और शहर जरूरी हैं।" });
+    }
+    if (!userVehicleId && !registrationNumber) {
+      return res.status(400).json({ error: "उपलब्धता दर्ज करने के लिए गाड़ी का रजिस्ट्रेशन नंबर या Registered Vehicle चुनें।" });
     }
     if (!Number.isInteger(seats) || seats < 1 || seats > 50) {
       return res.status(400).json({ error: "सीटों की संख्या 1 से 50 के बीच लिखें।" });
