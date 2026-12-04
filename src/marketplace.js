@@ -208,7 +208,7 @@ function registerMarketplaceRoutes(deps) {
       if(reason==="fake_number"||reason==="fake_identity")await pool.query("INSERT INTO security_alerts(alert_type,subject_type,subject_id,details) VALUES($1,'user',$2,$3)",
         [reason==="fake_number"?"reported_fake_number":"reported_fake_identity",target,JSON.stringify({reportId:r.rows[0].id,reporterUserId:req.auth.user_id})]);
       if(reason==="fake_number"){
-        const digits=String(u.rows[0].phone||"").replace(/\\D/g,"");
+        const digits=String(u.rows[0].phone||"").replace(/\D/g,"");
         const local=digits.length===12&&digits.startsWith("91")?digits.slice(2):digits.length===10?digits:"";
         if(local){
           const count=await pool.query("SELECT COUNT(DISTINCT reporter_user_id)::int AS reporters FROM member_reports WHERE reported_user_id=$1 AND reason='fake_number' AND status IN ('awaiting_response','pending','under_review','actioned')",[target]);
