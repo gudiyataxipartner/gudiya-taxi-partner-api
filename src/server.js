@@ -1588,7 +1588,6 @@ app.get("/api/vehicles/available", requireAuth, async (req, res, next) => {
       "ORDER BY v.created_at DESC LIMIT 200",
       [city, req.auth.user_id, vehicleType, date, time, activeMembership]
     );
-    const activeMembership = await hasActiveMembership(req.auth.user_id);
     const vehicles = result.rows.map(vehicle => {
       const canContact = vehicle.is_owner === true || activeMembership;
       return {
