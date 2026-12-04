@@ -956,7 +956,7 @@ function isWhatsAppAvailableVehicleMessage(value) {
     /\bavailable\s+available\b/i,
     /\b(?:gadi|gaadi|car|vehicle)\s+(?:khali|empty)\b/i,
     /\bkhali\s+(?:ja\s+r(?:ah|h)i|coming|going|a\s+r(?:ah|h)i)\b/i,
-    /\b(?:koi|any)\s+(?:booking|sawari|passenger|ride)\b/i,
+    /\b(?:koi|any)\s+(?:bookings?|sawari|passenger|ride)\b/i,
     /\b(?:booking|sawari|passenger)\s+(?:ho|available|chahiye)\b/i,
     /\b(?:gadi|gaadi)\s+mil\s+jayegi\b/i,
     /गाड़ी\s*(?:खाली|उपलब्ध)\s*(?:जा रही|है|मिल जाएगी)/i,
@@ -1093,6 +1093,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     result.missingFields.length ? "इन जानकारियों की कमी है: " + result.missingFields.join(", ") : "";
   return result;
 }
+
+async function autoPublishWhatsAppInboxDutyImpl(id) { return autoPublishWhatsAppInboxDutyImpl(id); }
 
 function cleanWhatsAppPosterName(value) {
   let name = String(value || "").trim();
