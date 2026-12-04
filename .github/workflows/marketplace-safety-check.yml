@@ -41,7 +41,7 @@ jobs:
               print(f"{name} UI source not checked in this workflow job (separate repository).")
               continue
             text = path.read_text(encoding="utf-8")
-            scripts = re.findall(r"<script\\b[^>]*>([\\s\\S]*?)</script\\s*>", text, re.I)
+            scripts = re.findall(r"<script\b[^>]*>([\s\S]*?)</script\s*>", text, re.I)
             for i, script in enumerate(scripts):
               if script.strip():
                 pathlib.Path(f"/tmp/{name}-{i}.js").write_text(script, encoding="utf-8")
