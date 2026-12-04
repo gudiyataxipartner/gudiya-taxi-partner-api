@@ -3379,7 +3379,45 @@ app.get(
       if (!bytes.length)
         return res.status(404).json({ error: "Document file is empty" });
       const filename = String(decoded.filename || "document").replace(
-        /[\\r\\n"\\\\]/g, "_" ); res.set("Content-Type", decoded.mime || "application/octet-stream"); res.set("Content-Disposition", `inline; filename="${filename}"`); res.set("Cache-Control", "no-store"); return res.send(bytes); } catch (e) { next(e); } } ); app.post( "/api/admin/documents/:id/review", marketplaceExtensions.permissionMiddleware(requireAdmin,"verification:review"), async (req, res, next) => { const id = String(req.params.id || ""); const status = String(req.body?.status || "") .toLowerCase() .trim(); if (!/^\d+$/.test(id)) return res.status(400).json({ error: "Invalid document ID" }); if (!["approved", "rejected"].includes(status)) { return res .status(400) .json({ error: "status must be approved or rejected" }); } const client = await pool.connect(); try { await client.query("BEGIN"); const updated = await client.query( `UPDATE driver_documents SET status=$1, reviewer_note=$2, reviewed_at=now(),reviewed_by=$3 WHERE id=$4 AND lower(trim(status)) IN ('pending','reverification_required') RETURNING user_id, document_type`, [status, String(req.body?.note || "").slice(0, 500), req.admin?.username || "admin", id] ); if (!updated.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Pending document not found" }); } const { user_id: userId, document_type: documentType } = updated.rows[0]; const category = String(documentType).startsWith("vendor_") ? "vendor" : "driver"; const requiredTypes = category === "vendor" ? ["vendor_aadhaar"] : ["aadhaar", "driving_licence"]; const counts = await client.query( `SELECT count(*) FILTER (WHERE lower(trim(status))='pending')::int AS pending, count(*) FILTER (WHERE lower(trim(status))='rejected')::int AS rejected, count(*) FILTER (WHERE lower(trim(status))='approved')::int AS approved FROM driver_documents WHERE user_id=$1 AND document_type = ANY($2::text[])`, [userId, requiredTypes] ); const c = counts.rows[0]; let verification = "pending"; if (Number(c.rejected) > 0) verification = "rejected"; else if ( Number(c.pending) === 0 && Number(c.approved) >= (category === "vendor" ? 1 : 2) ) { verification = "approved"; } const verificationColumn = category === "vendor" ? "vendor_verification" : "driver_verification"; await client.query( `UPDATE users SET ${verificationColumn}=$1, updated_at=now() WHERE id=$2`, [verification, userId] ); await client.query( `INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES($1,$2,$3,$4)`, [ category + "_document_review", "driver_document", id, JSON.stringify({ status, verification }), ] ); await client.query("COMMIT"); void sendPushToUserIds( [userId], status === "approved" ? "दस्तावेज़ स्वीकृत हुए" : "दस्तावेज़ में सुधार आवश्यक", status === "approved" ? "आपके दस्तावेज़ स्वीकृत कर दिए गए हैं।" : "आपके दस्तावेज़ अस्वीकृत हुए हैं। कृपया ऐप में स्थिति देखें।", { type: "document_status", status, category } ); return res.json({ ok: true, category, verification }); } catch (e) { await client.query("ROLLBACK").catch(() => {}); next(e); } finally { client.release(); } } ); app.get("/api/admin/duties", marketplaceExtensions.permissionMiddleware(requireAdmin,"marketplace:read"), async (req, res, next) => {
+        /[\\r\\n"\\\\]/g, "_" ); res.set("Content-Type", decoded.mime || "application/octet-stream"); res.set("Content-Disposition", `inline; filename="${filename}"`); res.set("Cache-Control", "no-store"); return res.send(bytes); } catch (e) { next(e); } } ); app.post("/api/admin/documents/:id/review", marketplaceExtensions.permissionMiddleware(requireAdmin,"verification:review"), async (req,res,next) => {
+  const id=String(req.params.id||"");
+  const status=String(req.body?.status||"").toLowerCase().trim();
+  if(!/^\d+$/.test(id))return res.status(400).json({error:"Invalid document ID"});
+  if(!["approved","rejected"].includes(status))return res.status(400).json({error:"status must be approved or rejected"});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const updated=await client.query(
+      "UPDATE driver_documents SET status=CASE WHEN $1='approved' AND valid_until IS NOT NULL AND valid_until < (now() AT TIME ZONE 'Asia/Kolkata')::date THEN 'reverification_required' ELSE $1 END,reviewer_note=$2,reviewed_at=now(),reviewed_by=$3 WHERE id=$4 AND lower(trim(status)) IN ('pending','reverification_required') RETURNING user_id,document_type,status,valid_until",
+      [status,String(req.body?.note||"").slice(0,500),req.admin?.username||"admin",id]
+    );
+    if(!updated.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Pending document not found"});}
+    const {user_id:userId,document_type:documentType}=updated.rows[0];
+    const docStatus=updated.rows[0].status;
+    const category=String(documentType).startsWith("vendor_")?"vendor":"driver";
+    const requiredTypes=category==="vendor"?["vendor_aadhaar"]:["aadhaar","driving_licence"];
+    const counts=await client.query(
+      "SELECT count(*) FILTER (WHERE lower(trim(status))='pending')::int AS pending,count(*) FILTER (WHERE lower(trim(status))='rejected')::int AS rejected,count(*) FILTER (WHERE lower(trim(status))='approved')::int AS approved,count(*) FILTER (WHERE lower(trim(status))='reverification_required')::int AS reverification FROM driver_documents WHERE user_id=$1 AND document_type=ANY($2::text[])",
+      [userId,requiredTypes]
+    );
+    const c=counts.rows[0];
+    let verification="pending";
+    if(Number(c.rejected)>0)verification="rejected";
+    else if(Number(c.reverification)>0)verification="reverification_required";
+    else if(Number(c.pending)===0&&Number(c.approved)>=(category==="vendor"?1:2))verification="approved";
+    const verificationColumn=category==="vendor"?"vendor_verification":"driver_verification";
+    await client.query("UPDATE users SET "+verificationColumn+"=$1,updated_at=now() WHERE id=$2",[verification,userId]);
+    await client.query("INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES($1,$2,$3,$4)",
+      [category+"_document_review","driver_document",id,JSON.stringify({status:docStatus,verification,admin:req.admin?.username||"admin"})]);
+    await client.query("COMMIT");
+    const title=verification==="approved"?"दस्तावेज़ सत्यापित हुए":verification==="reverification_required"?"दस्तावेज़ की नई वैधता जरूरी":"दस्तावेज़ समीक्षा अपडेट";
+    const body=verification==="approved"?"आपकी सभी जरूरी पहचान जाँच पूरी हो गई है।":verification==="reverification_required"?"दस्तावेज़ की वैधता समाप्त है। नई वैधता वाला दस्तावेज़ जमा करें।":docStatus==="rejected"?"दस्तावेज़ अस्वीकार हुआ है। ऐप में Admin का कारण देखें।":"दस्तावेज़ की जाँच अभी जारी है।";
+    void sendPushToUserIds([userId],title,body,{type:"document_status",status:docStatus,verification,category});
+    return res.json({ok:true,category,documentStatus:docStatus,verification});
+  }catch(e){await client.query("ROLLBACK").catch(()=>{});next(e);}
+  finally{client.release();}
+});
+app.get("/api/admin/duties", marketplaceExtensions.permissionMiddleware(requireAdmin,"marketplace:read"), async (req, res, next) => {
   try {
     await ensureExpiredDutiesBooked();
     // Admin duty lists must always show the latest status, including auto-booked entries.
