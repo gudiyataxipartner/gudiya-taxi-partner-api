@@ -27,3 +27,32 @@ jobs:
         run: |
           node --check src/server.js
           node --check src/marketplace.js
+
+      - name: Verify membership, referral and duty-retention rules
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          server = Path("src/server.js").read_text(encoding="utf-8")
+          schema = Path("schema.sql").read_text(encoding="utf-8")
+
+          assert "{ milestone: 50, months: 2 }" in server, "50 referrals must grant 2 additional months."
+          assert '50: "3 months total free (2 additional months at 50)"' in server
+          assert "months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,2,3))" in server
+          assert "months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,2,3))" in schema
+
+          cleanup_start = server.index("async function cleanupOldTerminalDutiesIfDue")
+          cleanup_end = server.index("let dutyExpiryOnDemandPromise", cleanup_start)
+          cleanup = server[cleanup_start:cleanup_end]
+          assert "INTERVAL '30 days'" in cleanup, "Terminal duties must be retained for 30 days."
+          assert "INTERVAL '48 hours'" not in cleanup, "48-hour deletion would remove records too early."
+
+          booked_route = server[server.index('app.post("/api/duties/:id/booked"'):server.index('app.get("/api/duties/accepted"')]
+          assert "auto_booked_at=COALESCE(auto_booked_at,now())" in booked_route
+
+          for source in (server, Path("src/marketplace.js").read_text(encoding="utf-8")):
+              for retired_route in ("/api/admin/whatsapp", "/api/whatsapp/import", "/api/whatsapp/inbox"):
+                  assert retired_route not in source, f"Retired WhatsApp import route found: {retired_route}"
+
+          print("Membership, referral reward, duty retention, and WhatsApp-import-off invariants passed.")
+          PY
