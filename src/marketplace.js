@@ -327,7 +327,7 @@ function registerMarketplaceRoutes(deps) {
     }catch(e){next(e);}
   });
   app.get("/api/admin/privacy/requests",ap("security:read"),async(_req,res,next)=>{
-    try {const r=await pool.query("SELECT p.*,u.name,u.phone FROM privacy_requests p JOIN users u ON u.id=p.user_id ORDER BY p.created_at DESC LIMIT 300");res.json({requests:r.rows});}
+    try {const r=await pool.query("SELECT p.*,u.name,u.phone,u.account_deleted_at FROM privacy_requests p JOIN users u ON u.id=p.user_id ORDER BY p.created_at DESC LIMIT 300");res.json({requests:r.rows});}
     catch(e){next(e);}
   });
   app.post("/api/admin/privacy/requests/:id/review",ap("security:manage"),async(req,res,next)=>{
