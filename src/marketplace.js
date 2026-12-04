@@ -139,7 +139,8 @@ function registerMarketplaceRoutes(deps) {
       if(!raw.length||raw.length>maxDoc||raw.toString("base64").replace(/=+$/,"")!==b64.replace(/=+$/,""))return res.status(400).json({error:"RC फाइल 4 MB से छोटी और सही होनी चाहिए।"});
       const sha=crypto.createHash("sha256").update(raw).digest("hex");
       const encrypted=encryptDocument({type:"vehicle_rc",mime,filename,dataBase64:raw.toString("base64")});
-      const status=expiry<(await pool.query("SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date AS today")).rows[0].today.toISOString().slice(0,10)?"reverification_required":"pending";
+      const expiryStatus=await pool.query("SELECT CASE WHEN $1::date < (now() AT TIME ZONE 'Asia/Kolkata')::date THEN 'reverification_required' ELSE 'pending' END AS status",[expiry]);
+      const status=expiryStatus.rows[0].status;
       const updated=await pool.query(
         "UPDATE user_vehicles SET rc_expiry_date=$1,rc_encrypted_payload=$2,rc_sha256=$3,rc_status=$4,rc_reviewer_note='',reviewed_by=NULL,reviewed_at=NULL,updated_at=now() WHERE id=$5 AND user_id=$6 RETURNING id,vehicle_type,vehicle_model,registration_number,seats,rc_expiry_date,rc_status,updated_at",
         [expiry,encrypted,sha,status,id,req.auth.user_id]
