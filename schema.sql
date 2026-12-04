@@ -304,6 +304,7 @@ CREATE INDEX IF NOT EXISTS member_report_events_report_idx ON member_report_even
 CREATE TABLE IF NOT EXISTS user_account_restrictions (
   id BIGSERIAL PRIMARY KEY,
   user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  report_id BIGINT REFERENCES member_reports(id) ON DELETE SET NULL,
   restriction_type TEXT NOT NULL
     CHECK (restriction_type IN ('warning','posting_restricted','acceptance_restricted','suspended')),
   reason TEXT NOT NULL DEFAULT '',
@@ -313,8 +314,10 @@ CREATE TABLE IF NOT EXISTS user_account_restrictions (
   lifted_by TEXT,
   lifted_at TIMESTAMPTZ
 );
+ALTER TABLE user_account_restrictions ADD COLUMN IF NOT EXISTS report_id BIGINT REFERENCES member_reports(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS user_account_restrictions_active_idx
   ON user_account_restrictions(user_id,expires_at) WHERE lifted_at IS NULL;
+CREATE INDEX IF NOT EXISTS user_account_restrictions_report_idx ON user_account_restrictions(report_id) WHERE report_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS duty_events (
   id BIGSERIAL PRIMARY KEY,
