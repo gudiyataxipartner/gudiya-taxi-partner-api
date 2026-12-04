@@ -2742,7 +2742,7 @@ app.post("/api/admin/membership/paid-all", marketplaceExtensions.permissionMiddl
 
 app.get(
   "/api/admin/membership/payments/pending",
-  requireAdmin,
+  marketplaceExtensions.permissionMiddleware(requireAdmin,"finance:read"),
   async (_req, res, next) => {
     try {
       const r = await pool.query(
@@ -2759,7 +2759,7 @@ app.get(
 
 app.post(
   "/api/admin/membership/payments/:id/review",
-  requireAdmin,
+  marketplaceExtensions.permissionMiddleware(requireAdmin,"finance:review"),
   async (req, res, next) => {
     const status = String(req.body.status || "");
     if (
