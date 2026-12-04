@@ -1,0 +1,38 @@
+name: Audit Branch Checks
+
+on:
+  push:
+    branches:
+      - "audit/**"
+    paths:
+      - "src/server.js"
+      - "schema.sql"
+      - ".github/workflows/audit-branch-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check backend JavaScript syntax
+        run: node --check src/server.js
+      - name: Verify audited business rules
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          server = Path("src/server.js").read_text(encoding="utf-8")
+          schema = Path("schema.sql").read_text(encoding="utf-8")
+          assert "const UPI_PLANS = { 1: 51 };" in server
+          assert "{ milestone: 50, months: 3 }" in server
+          assert "months_awarded IN (1,2,3)" in schema
+          assert 'if (status === "approved") await qualifyReferralIfEligible(client, userId);' in server
+          assert "{ months: 3, amountRupees: 151 }" not in server
+          print("Referral re-qualification, 50-referral reward and ₹51 monthly plan checks passed.")
+          PY
