@@ -151,3 +151,31 @@ jobs:
           END $$;
           SQL
           echo "Disposable PostgreSQL startup and repeat-migration checks passed."
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Resolve production dependency tree without changing repository files
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Collect npm security advisories
+        shell: bash
+        run: |
+          set +e
+          npm audit --json > /tmp/npm-audit.json
+          AUDIT_EXIT=$?
+          set -e
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path("/tmp/npm-audit.json").read_text())
+          meta=data.get("metadata",{}).get("vulnerabilities",{})
+          print("Vulnerability summary:",json.dumps(meta,sort_keys=True))
+          for name,item in sorted(data.get("vulnerabilities",{}).items()):
+              print(json.dumps({"package":name,"severity":item.get("severity"),"direct":item.get("isDirect"),"range":item.get("range"),"fixAvailable":item.get("fixAvailable"),"via":[v.get("title") if isinstance(v,dict) else v for v in item.get("via",[])]},ensure_ascii=False))
+          PY
+          exit "$AUDIT_EXIT"
