@@ -1727,6 +1727,99 @@ function startWhatsAppDutyRetryWorker() {
   void processWhatsAppDutyRetries();
 }
 
+app.post("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
+  try {
+    await ensureWhatsAppDutySchema();
+    if (!isWhatsAppDutyImportEnabled()) return res.json({ok:true,paused:true,duplicate:true,accepted:true});
+    const groupName=String(req.body.groupName || req.body.group_name || "").trim().slice(0,180);
+    const senderName=String(req.body.senderName || req.body.sender_name || "").trim().slice(0,180);
+    const senderPhone=extractIndianMobile(req.body.senderPhone || req.body.sender_phone) || "";
+    const message=String(req.body.message || req.body.text || "").trim().slice(0,5000);
+    const packageName=String(req.body.packageName || req.body.package_name || "").trim().slice(0,120);
+    if (!groupName || !message) return res.status(400).json({error:"WhatsApp group and message are required"});
+    if (!["com.whatsapp","com.whatsapp.w4b"].includes(packageName)) return res.status(400).json({error:"Only WhatsApp and WhatsApp Business notifications are accepted"});
+    const hash=createWhatsAppSourceMessageHash(groupName,senderName,message);
+    const inserted=await pool.query("INSERT INTO admin_whatsapp_duties(source_message_hash,group_name,sender_name,sender_phone,package_name,raw_message,status) VALUES($1,$2,$3,$4,$5,$6,'received') ON CONFLICT(source_message_hash) DO NOTHING RETURNING id",[hash,groupName,senderName,senderPhone,packageName,message]);
+    if (!inserted.rowCount) return res.json({ok:true,duplicate:true,accepted:true});
+    const result=await autoPublishWhatsAppInboxDuty(inserted.rows[0].id);
+    if (result.pendingReview) {
+      try { await notifyWhatsAppAdminUser("WhatsApp Duty Pending Review",groupName+" से नई अधूरी/असफल duty आई है। Admin App में जाँचें।",{status:"pending_review"}); }
+      catch (error) { console.warn("WhatsApp Admin pending notification could not be saved:",error.message); }
+    }
+    return res.status(202).json({ok:true,accepted:true,inboxId:inserted.rows[0].id,...result});
+  } catch (error) { next(error); }
+});
+app.get("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
+  try {
+    await ensureWhatsAppDutySchema();
+    const requested=String(req.query.status || "pending_review");
+    const status=["all","received","pending_review","published","ignored","failed"].includes(requested)?requested:"pending_review";
+    const result=await pool.query("SELECT id,group_name,sender_name,sender_phone,package_name,raw_message,status,parsed_data,review_reason,attempt_count,duty_id,received_at,last_attempt_at,last_error,published_at FROM admin_whatsapp_duties WHERE ($1='all' OR status=$1) ORDER BY received_at DESC,id DESC LIMIT 300",[status]);
+    return res.json({ok:true,enabled:isWhatsAppDutyImportEnabled(),items:result.rows});
+  } catch (error) { next(error); }
+});
+app.post("/api/admin/whatsapp-duties/:id/publish", marketplaceExtensions.permissionMiddleware(requireAdmin,"marketplace:review"), async (req,res,next) => {
+  const client=await pool.connect();
+  try {
+    if (!isWhatsAppDutyImportEnabled()) { await client.query("ROLLBACK").catch(()=>{}); return res.status(409).json({error:"WhatsApp duty import अभी paused है।"}); }
+    if (!/^\d+$/.test(String(req.params.id))) { await client.query("ROLLBACK"); return res.status(400).json({error:"Invalid WhatsApp duty ID"}); }
+    const inbox=await client.query("SELECT * FROM admin_whatsapp_duties WHERE id=$1 FOR UPDATE",[req.params.id]);
+    if (!inbox.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({error:"Pending WhatsApp duty नहीं मिली।"}); }
+    const item=inbox.rows[0];
+    if (item.status==="published") { await client.query("COMMIT"); return res.json({ok:true,duplicate:true,dutyId:item.duty_id}); }
+    if (isWhatsAppAvailableVehicleMessage(item.raw_message)) { await client.query("ROLLBACK"); return res.status(422).json({error:"Available vehicle advertisement को duty के रूप में publish नहीं किया जा सकता।"}); }
+    const b=req.body || {};
+    const pickup=String(b.pickupCity || "").trim().slice(0,120);
+    const drop=String(b.dropCity || "").trim().slice(0,120);
+    const dutyDate=String(b.dutyDate || "").trim();
+    const dutyTime=String(b.dutyTime || "").trim();
+    const contactPhone=extractIndianMobile(b.contactPhone);
+    const vehicle=String(b.vehicleType || item.parsed_data?.vehicleType || "Not Specified").trim().slice(0,80) || "Not Specified";
+    const requestedTrip=String(b.tripType || item.parsed_data?.tripType || "one_way");
+    const tripType=["one_way","round_trip","local_booking"].includes(requestedTrip)?requestedTrip:"one_way";
+    if (!pickup || !drop || !contactPhone || !/^\d{4}-\d{2}-\d{2}$/.test(dutyDate) || !/^\d{2}:\d{2}$/.test(dutyTime)) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({error:"Pickup, Drop, Date, Time और एक सही Contact Number भरना जरूरी है।"});
+    }
+    const dateParts=dutyDate.split("-").map(Number);
+    const dateCheck=new Date(Date.UTC(dateParts[0],dateParts[1]-1,dateParts[2]));
+    if(dateCheck.getUTCFullYear()!==dateParts[0]||dateCheck.getUTCMonth()!==dateParts[1]-1||dateCheck.getUTCDate()!==dateParts[2]){
+      await client.query("ROLLBACK");return res.status(400).json({error:"Date सही नहीं है।"});
+    }
+    const parsed={pickupCity:pickup,dropCity:drop,dutyDate,dutyTime,contactPhone,vehicleType:vehicle,tripType,complete:true,manuallyReviewed:true};
+    const userId=await ensureWhatsAppImportUser(client);
+    const identityKey="whatsapp:"+item.source_message_hash;
+    const inserted=await client.query("INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_identity_key) VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,'लगभग दूरी','whatsapp',$9,$10,$11,$12) ON CONFLICT (source_identity_key) WHERE source_identity_key IS NOT NULL DO NOTHING RETURNING id",[userId,pickup,drop,vehicle,tripType,dutyDate,dutyTime,item.raw_message,item.group_name,item.sender_name || null,contactPhone,identityKey]);
+    let dutyId=inserted.rows[0]?.id || item.duty_id;
+    if (!dutyId) { const existing=await client.query("SELECT id FROM duties WHERE source_identity_key=$1",[identityKey]); dutyId=existing.rows[0]?.id; }
+    if (!dutyId) throw new Error("Duty insert failed without an existing identity match");
+    await client.query("UPDATE admin_whatsapp_duties SET status='published',duty_id=$2,parsed_data=$3::jsonb,review_reason='',last_error='',published_at=COALESCE(published_at,now()),updated_at=now() WHERE id=$1",[item.id,dutyId,JSON.stringify(parsed)]);
+    await client.query("INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES('whatsapp_duty_manually_published','duty',$1,$2)",[String(dutyId),JSON.stringify({inboxId:item.id,groupName:item.group_name,admin:req.admin?.username || "admin"})]);
+    await client.query("COMMIT");
+    if (inserted.rowCount) broadcastDutyUpdate();
+    try { await notifyWhatsAppAdminUser("WhatsApp Duty Admin Review",pickup+" से "+drop+" की ड्यूटी Admin ने प्रकाशित की।",{status:"published"}); } catch (_) {}
+    return res.status(inserted.rowCount?201:200).json({ok:true,published:true,dutyId});
+  } catch (error) { await client.query("ROLLBACK").catch(()=>{}); next(error); }
+  finally { client.release(); }
+});
+// Compatibility path: authenticated legacy clients still write through the same durable inbox.
+app.post("/api/duties/import/whatsapp", requireAuth, async (req,res,next) => {
+  try {
+    if (!isWhatsAppDutyImportEnabled()) return res.json({ok:true,paused:true,duplicate:true,imported:false});
+    await ensureWhatsAppDutySchema();
+    const groupName=String(req.body.groupName || "").trim().slice(0,180);
+    const senderName=String(req.body.senderName || "").trim().slice(0,180);
+    const message=String(req.body.message || "").trim().slice(0,5000);
+    if (!groupName || !message) return res.status(400).json({error:"WhatsApp group and message are required"});
+    const hash=createWhatsAppSourceMessageHash(groupName,senderName,message);
+    const senderPhone=extractIndianMobile(req.body.senderPhone) || "";
+    const inserted=await pool.query("INSERT INTO admin_whatsapp_duties(source_message_hash,group_name,sender_name,sender_phone,package_name,raw_message,status) VALUES($1,$2,$3,$4,'com.whatsapp',$5,'received') ON CONFLICT(source_message_hash) DO NOTHING RETURNING id",[hash,groupName,senderName,senderPhone,message]);
+    if (!inserted.rowCount) return res.json({ok:true,duplicate:true,imported:false});
+    const result=await autoPublishWhatsAppInboxDuty(inserted.rows[0].id);
+    return res.status(202).json({ok:true,...result,inboxId:inserted.rows[0].id});
+  } catch (error) { next(error); }
+});
+
 // Distance is only accepted from a trusted routing backend in a future integration.
 // The server deliberately labels any manually supplied estimate as approximate.
 app.post("/api/duties", requireAuth, marketplaceExtensions.requireUserAction(pool, "post"), async (req, res, next) => {
