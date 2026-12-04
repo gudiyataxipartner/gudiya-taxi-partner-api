@@ -1176,6 +1176,15 @@ function getWhatsAppPosterName(value, groupName) {
   if (!name || (group && name.toLocaleLowerCase() === group.toLocaleLowerCase())) return null;
   return name.slice(0, 180);
 }
+// Prevent a phone number embedded in free-text private fields from bypassing
+// the membership contact gate when the rest of a duty is visible to unpaid users.
+function redactIndianMobileNumbers(value) {
+  if (typeof value !== "string" || !value) return value;
+  return value.replace(
+    /(^|[^\d])(?:(?:\+?91|0)[\s-]?)?[6-9](?:[\s-]?\d){9}(?!\d)/g,
+    "$1[Contact detail membership users ke liye available hai]"
+  );
+}
 function privateDuty(d) {
   return {
     id: d.id,
@@ -2478,42 +2487,49 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
         0,
         Number(d.free_window_seconds_remaining ?? 0)
       );
-      // The person who posted a duty always sees its full details, regardless of membership.
-      // Other subscribers see full details immediately; other non-subscribers unlock them after ten minutes.
-      // Compare IDs as strings too, so the duty poster is never locked by a boolean/type mismatch.
+      // All users can see the full booking details. Contact information stays
+      // private unless the requester is a paid member or posted/imported this duty.
       const isOwner = d.is_owner === true || String(d.user_id) === String(req.auth.user_id);
       const isImporter = d.source_type === "whatsapp" && String(d.user_id) === String(req.auth.user_id);
-      const detailsAvailable = isOwner || isImporter || active || secondsRemaining === 0;
+      const contactLocked = !isOwner && !isImporter && !active;
+      // Keep the existing 10-minute acceptance rule, without hiding booking details.
+      const canAccept =
+        !isOwner && d.status === "open" && d.accepted_by_me !== true &&
+        (active || secondsRemaining === 0);
       const basic = {
         ...privateDuty(d),
         isOwner,
-        detailsAvailable,
+        detailsAvailable: true,
+        contactLocked,
+        canAccept,
         freeWindowSecondsRemaining: isOwner || isImporter || active ? null : secondsRemaining,
         membershipRequiredAfterFreeWindow:
           !isOwner && !isImporter && !active && secondsRemaining === 0,
         sourceType: d.source_type,
       };
-      if (detailsAvailable)
-        return {
-          ...basic,
-          posterName: d.source_type === "whatsapp" ? (cleanWhatsAppPosterName(d.poster_name) || d.poster_name || "WhatsApp ड्यूटी") : d.poster_name,
-          // WhatsApp group posts often include the contact number in their text.
-          // Fall back to that explicitly posted number when sender metadata is absent.
-          posterPhone: d.poster_phone || (d.source_type === "whatsapp" ? extractIndianMobile(d.notes_private) : null),
-          pickupAddress: d.pickup_address_private,
-          dropAddress: d.drop_address_private,
-          payoutRupees: d.payout_paise == null ? null : d.payout_paise / 100,
-          notes: d.source_type === "whatsapp" ? null : d.notes_private,
-          detailsAvailable: true,
-        };
-      return basic;
+      return {
+        ...basic,
+        posterName: contactLocked ? null :
+          (d.source_type === "whatsapp" ? (cleanWhatsAppPosterName(d.poster_name) || d.poster_name || "WhatsApp ड्यूटी") : d.poster_name),
+        // Do not return a contact number to unpaid accounts, including numbers
+        // extracted from imported WhatsApp duty text.
+        posterPhone: contactLocked ? null :
+          (d.poster_phone || (d.source_type === "whatsapp" ? extractIndianMobile(d.notes_private) : null)),
+        pickupAddress: contactLocked ? redactIndianMobileNumbers(d.pickup_address_private) : d.pickup_address_private,
+        dropAddress: contactLocked ? redactIndianMobileNumbers(d.drop_address_private) : d.drop_address_private,
+        payoutRupees: d.payout_paise == null ? null : d.payout_paise / 100,
+        notes: d.source_type === "whatsapp" ? null :
+          (contactLocked ? redactIndianMobileNumbers(d.notes_private) : d.notes_private),
+        sourcePosterName: contactLocked ? null : d.source_poster_name,
+        detailsAvailable: true,
+      };
     });
     res.json({
       duties,
       membershipActive: active,
       membershipDecisionSource: active ? "server_verified_membership" : "free_window_or_unpaid",
       privateDetailsRule:
-        "duty owner always sees full details; subscribers see full details immediately; other non-subscribers see full details after the first 10 minutes",
+        "all users see full booking details; contact information is available only to paid members and the duty owner",
       // Remote UI messages can be updated from Render without releasing a new APK.
       appMessages: getGudiyaAppMessages(),
     });
@@ -2801,19 +2817,30 @@ app.get("/api/duties/accepted", requireAuth, async (req, res, next) => {
       END) > now() - INTERVAL '48 hours')) ORDER BY d.is_featured DESC, d.created_at DESC LIMIT 500`,
       [req.auth.user_id]
     );
+    const active = await hasActiveMembership(req.auth.user_id);
     res.json({
-      duties: r.rows.map((d) => ({
-        ...privateDuty(d),
-        posterName: d.source_type === "whatsapp" ? (cleanWhatsAppPosterName(d.source_poster_name) || "WhatsApp ड्यूटी") : d.poster_name,
-        posterPhone: d.source_type === "whatsapp" ? (d.poster_phone || extractIndianMobile(d.notes_private)) : d.poster_phone,
-        sourcePosterName: d.source_type === "whatsapp" ? cleanWhatsAppPosterName(d.source_poster_name) : d.source_poster_name,
-        sourceType: d.source_type,
-        pickupAddress: d.pickup_address_private,
-        dropAddress: d.drop_address_private,
-        payoutRupees: d.payout_paise == null ? null : d.payout_paise / 100,
-        notes: d.source_type === "whatsapp" ? null : d.notes_private,
-        detailsAvailable: true,
-      })),
+      duties: r.rows.map((d) => {
+        const contactLocked = d.is_owner !== true && !active;
+        return {
+          ...privateDuty(d),
+          isOwner: d.is_owner === true,
+          contactLocked,
+          canAccept: false,
+          posterName: contactLocked ? null :
+            (d.source_type === "whatsapp" ? (cleanWhatsAppPosterName(d.source_poster_name) || "WhatsApp ड्यूटी") : d.poster_name),
+          posterPhone: contactLocked ? null :
+            (d.source_type === "whatsapp" ? (d.poster_phone || extractIndianMobile(d.notes_private)) : d.poster_phone),
+          sourcePosterName: contactLocked ? null :
+            (d.source_type === "whatsapp" ? cleanWhatsAppPosterName(d.source_poster_name) : d.source_poster_name),
+          sourceType: d.source_type,
+          pickupAddress: contactLocked ? redactIndianMobileNumbers(d.pickup_address_private) : d.pickup_address_private,
+          dropAddress: contactLocked ? redactIndianMobileNumbers(d.drop_address_private) : d.drop_address_private,
+          payoutRupees: d.payout_paise == null ? null : d.payout_paise / 100,
+          notes: d.source_type === "whatsapp" ? null :
+            (contactLocked ? redactIndianMobileNumbers(d.notes_private) : d.notes_private),
+          detailsAvailable: true,
+        };
+      }),
     });
   } catch (e) {
     next(e);
