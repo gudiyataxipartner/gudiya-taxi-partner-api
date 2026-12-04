@@ -1435,6 +1435,35 @@ app.post("/api/duties", requireAuth, async (req, res, next) => {
       return res.status(400).json({ error: "Invalid role" });
     if (req.auth.role_mode !== "both" && req.auth.role_mode !== role)
       return res.status(403).json({ error: "इस भूमिका की अनुमति नहीं है" });
+
+    const clientRequestId = String(req.body.clientRequestId || "").trim().slice(0, 80) || null;
+    if (clientRequestId) {
+      const replay = await pool.query(
+        "SELECT id,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,status,created_at FROM duties WHERE user_id=$1 AND client_request_id=$2 LIMIT 1",
+        [req.auth.user_id, clientRequestId]
+      );
+      if (replay.rowCount) return res.status(200).json({ duty: replay.rows[0], idempotentReplay: true, message: "यह अनुरोध पहले ही सेव हो चुका है।" });
+    }
+    const exactDuplicate = await pool.query(
+      "SELECT id,status,created_at FROM duties WHERE user_id=$1 AND lower(trim(pickup_city))=lower(trim($2)) AND lower(trim(drop_city))=lower(trim($3)) AND lower(trim(vehicle_type))=lower(trim($4)) AND trip_type=$5 AND duty_date IS NOT DISTINCT FROM $6::date AND duty_time IS NOT DISTINCT FROM $7::time AND status IN ('open','accepted') AND created_at>now()-INTERVAL '5 minutes' ORDER BY created_at DESC LIMIT 1",
+      [req.auth.user_id,pickup,drop,vehicle,tripType,req.body.dutyDate||null,req.body.dutyTime||null]
+    );
+    if (exactDuplicate.rowCount) return res.status(409).json({
+      duplicateDuty: true, existingDutyId: exactDuplicate.rows[0].id,
+      error: "इसी जानकारी वाली ड्यूटी आपने अभी हाल में पोस्ट की है। दोबारा पोस्ट करने से पहले My Duties जाँचें।"
+    });
+    const similarMatches = await pool.query(
+      "SELECT d.id,d.pickup_city,d.drop_city,d.vehicle_type,d.trip_type,d.duty_date,d.duty_time,u.phone AS poster_phone FROM duties d JOIN users u ON u.id=d.user_id WHERE d.status IN ('open','accepted') AND d.user_id<>$1 AND lower(trim(d.pickup_city))=lower(trim($2)) AND lower(trim(d.drop_city))=lower(trim($3)) AND d.duty_date IS NOT DISTINCT FROM $4::date AND (lower(trim(d.vehicle_type))=lower(trim($5)) OR d.trip_type=$6 OR u.phone=$7) AND d.created_at>now()-INTERVAL '24 hours' ORDER BY d.created_at DESC LIMIT 5",
+      [req.auth.user_id,pickup,drop,req.body.dutyDate||null,vehicle,tripType,req.auth.phone]
+    );
+    const duplicateWarnings = [];
+    for (const match of similarMatches.rows) {
+      const alert = await pool.query(
+        "INSERT INTO duplicate_duty_alerts(user_id,matched_duty_id,alert_type,similarity_score,candidate_data) VALUES($1,$2,'similar',75,$3) RETURNING id",
+        [req.auth.user_id,match.id,JSON.stringify({pickupCity:pickup,dropCity:drop,vehicleType:vehicle,tripType,dutyDate:req.body.dutyDate||null,dutyTime:req.body.dutyTime||null})]
+      );
+      duplicateWarnings.push({alertId:alert.rows[0].id,matchedDutyId:match.id,pickupCity:match.pickup_city,dropCity:match.drop_city});
+    }
     const payout =
       req.body.payoutRupees == null || req.body.payoutRupees === ""
         ? null
@@ -1446,8 +1475,8 @@ app.post("/api/duties", requireAuth, async (req, res, next) => {
       return res.status(400).json({ error: "Invalid payout" });
     const r = await pool.query(
       `INSERT INTO duties(user_id,role_posted_as,pickup_city,pickup_address_private,drop_city,drop_address_private,
-      vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_km,distance_label)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULL,'लगभग दूरी')
+      vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_km,distance_label,client_request_id)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULL,'लगभग दूरी',$13)
       RETURNING id,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,distance_km,distance_label,created_at,status`,
       [
         req.auth.user_id,
@@ -1462,6 +1491,7 @@ app.post("/api/duties", requireAuth, async (req, res, next) => {
         req.body.dutyTime || null,
         payout,
         String(req.body.notes || "").slice(0, 1000),
+        clientRequestId,
       ]
     );
     broadcastDutyUpdate();
@@ -1482,7 +1512,7 @@ app.post("/api/duties", requireAuth, async (req, res, next) => {
       .catch((error) =>
         console.error("Could not find push recipients:", error.message)
       );
-    res.status(201).json({ duty: r.rows[0] });
+    res.status(201).json({ duty: r.rows[0], duplicateWarnings });
   } catch (e) {
     next(e);
   }
