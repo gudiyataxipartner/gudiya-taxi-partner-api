@@ -2129,6 +2129,7 @@ app.get("/api/duties/accepted", requireAuth, async (req, res, next) => {
     const r = await pool.query(
       `SELECT d.id,d.user_id,d.role_posted_as,d.pickup_city,d.pickup_address_private,d.drop_city,d.drop_address_private,
       d.vehicle_type,d.trip_type,d.duty_date,d.duty_time,d.payout_paise,d.notes_private,d.distance_km,d.distance_label,d.created_at,d.status,d.source_type,
+      EXISTS(SELECT 1 FROM member_ratings mr WHERE mr.duty_id=d.id AND mr.rater_user_id=$1) AS rating_submitted,
       (d.user_id=$1) AS is_owner, (d.accepted_by_user_id=$1) AS accepted_by_me, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_name ELSE u.name END AS poster_name, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_phone ELSE u.phone END AS poster_phone, d.source_poster_name AS source_poster_name
       FROM duties d JOIN users u ON u.id=d.user_id WHERE d.accepted_by_user_id=$1 AND ((d.duty_date IS NOT NULL AND d.duty_time IS NOT NULL AND ((d.duty_date + d.duty_time) AT TIME ZONE 'Asia/Kolkata') > now() - INTERVAL '48 hours') OR ((d.duty_date IS NULL OR d.duty_time IS NULL) AND COALESCE(d.auto_booked_at, d.created_at + CASE
         WHEN d.source_type='whatsapp' AND d.duty_date IS NULL THEN INTERVAL '1 hour'
@@ -2151,11 +2152,15 @@ app.get("/api/duties/accepted", requireAuth, async (req, res, next) => {
             detailsAvailable: false,
             contactLocked: true,
             canAccept: false,
+            ratingTargetId: d.user_id,
+            ratingSubmitted: d.rating_submitted === true,
           };
         }
         return {
           ...privateDuty(d),
           isOwner: d.is_owner === true,
+          ratingTargetId: d.user_id,
+          ratingSubmitted: d.rating_submitted === true,
           contactLocked: false,
           canAccept: false,
           posterName: d.source_type === "whatsapp" ? (cleanWhatsAppPosterName(d.source_poster_name) || "WhatsApp ड्यूटी") : d.poster_name,
@@ -2181,7 +2186,8 @@ app.get("/api/duties/mine", requireAuth, async (req, res, next) => {
     await ensureExpiredDutiesBooked();
     await ensureWhatsAppDutySchema();
     const r = await pool.query(
-      `SELECT id,role_posted_as,pickup_city,pickup_address_private,drop_city,drop_address_private,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_km,distance_label,created_at,status,source_type,source_poster_name,source_poster_phone,
+      `SELECT id,accepted_by_user_id,role_posted_as,pickup_city,pickup_address_private,drop_city,drop_address_private,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_km,distance_label,created_at,status,source_type,source_poster_name,source_poster_phone,
+      EXISTS(SELECT 1 FROM member_ratings mr WHERE mr.duty_id=duties.id AND mr.rater_user_id=$1) AS rating_submitted,
       (user_id=$1) AS is_owner
       FROM duties WHERE user_id=$1 AND ((duty_date IS NOT NULL AND duty_time IS NOT NULL AND ((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') > now() - INTERVAL '48 hours') OR ((duty_date IS NULL OR duty_time IS NULL) AND COALESCE(auto_booked_at, created_at + CASE
         WHEN source_type='whatsapp' AND duty_date IS NULL THEN INTERVAL '1 hour'
@@ -2201,6 +2207,8 @@ app.get("/api/duties/mine", requireAuth, async (req, res, next) => {
         dropAddress: d.drop_address_private,
         payoutRupees: d.payout_paise == null ? null : d.payout_paise / 100,
         notes: d.source_type === "whatsapp" ? null : d.notes_private,
+        ratingTargetId: d.accepted_by_user_id || null,
+        ratingSubmitted: d.rating_submitted === true,
         detailsAvailable: true,
       })),
     });
