@@ -224,6 +224,8 @@ CREATE INDEX IF NOT EXISTS available_vehicles_user_created_idx
 ALTER TABLE driver_documents ADD COLUMN IF NOT EXISTS encrypted_payload TEXT;
 ALTER TABLE driver_documents ADD COLUMN IF NOT EXISTS valid_until DATE;
 ALTER TABLE driver_documents ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
+ALTER TABLE driver_documents ADD COLUMN IF NOT EXISTS doc_sha256 TEXT;
+CREATE INDEX IF NOT EXISTS driver_documents_sha256_idx ON driver_documents(doc_sha256) WHERE doc_sha256 IS NOT NULL;
 ALTER TABLE driver_documents DROP CONSTRAINT IF EXISTS driver_documents_status_check;
 ALTER TABLE driver_documents ADD CONSTRAINT driver_documents_status_check
   CHECK (status IN ('pending','approved','rejected','reverification_required'));
@@ -246,6 +248,7 @@ CREATE TABLE IF NOT EXISTS user_vehicles (
   seats INTEGER NOT NULL DEFAULT 4 CHECK (seats BETWEEN 1 AND 50),
   rc_expiry_date DATE,
   rc_encrypted_payload TEXT NOT NULL,
+  rc_sha256 TEXT,
   rc_status TEXT NOT NULL DEFAULT 'pending'
     CHECK (rc_status IN ('pending','approved','rejected','reverification_required')),
   rc_reviewer_note TEXT NOT NULL DEFAULT '',
@@ -256,8 +259,10 @@ CREATE TABLE IF NOT EXISTS user_vehicles (
 );
 CREATE INDEX IF NOT EXISTS user_vehicles_user_created_idx ON user_vehicles(user_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS user_vehicles_rc_review_idx ON user_vehicles(rc_status,created_at);
+ALTER TABLE available_vehicles ADD COLUMN IF NOT EXISTS user_vehicle_id BIGINT REFERENCES user_vehicles(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS user_vehicles_registration_search_idx
   ON user_vehicles(upper(regexp_replace(registration_number,'[[:space:]]','','g')));
+
 
 CREATE TABLE IF NOT EXISTS member_reports (
   id BIGSERIAL PRIMARY KEY,
