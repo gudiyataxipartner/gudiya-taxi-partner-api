@@ -1789,6 +1789,8 @@ app.post("/api/admin/whatsapp-duties/:id/publish", marketplaceExtensions.permiss
     const vehicle=String(b.vehicleType || item.parsed_data?.vehicleType || "Not Specified").trim().slice(0,80) || "Not Specified";
     const requestedTrip=String(b.tripType || item.parsed_data?.tripType || "one_way");
     const tripType=["one_way","round_trip","local_booking"].includes(requestedTrip)?requestedTrip:"one_way";
+    if (!dutyDate) { await client.query("ROLLBACK"); return res.status(400).json({error:"Date भरना जरूरी है।"}); }
+    if (!dutyTime) { await client.query("ROLLBACK"); return res.status(400).json({error:"Time भरना जरूरी है।"}); }
     if (!pickup || !drop || !contactPhone || !/^\d{4}-\d{2}-\d{2}$/.test(dutyDate) || !/^\d{2}:\d{2}$/.test(dutyTime)) {
       await client.query("ROLLBACK");
       return res.status(400).json({error:"Pickup, Drop, Date, Time और एक सही Contact Number भरना जरूरी है।"});
