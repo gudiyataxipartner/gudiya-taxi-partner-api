@@ -1532,8 +1532,15 @@ app.post("/api/duties", requireAuth, marketplaceExtensions.requireUserAction(poo
     const targetRole = role === "vendor" ? "driver" : "vendor";
     pool
       .query(
-        "SELECT id FROM users WHERE id<>$1 AND (role_mode=$2 OR role_mode='both')",
-        [req.auth.user_id, targetRole]
+        `SELECT id FROM users WHERE id<>$1 AND (role_mode=$2 OR role_mode='both')
+UNION
+SELECT u.id FROM users u
+JOIN user_route_alert_preferences p ON p.user_id=u.id
+WHERE u.id<>$1 AND (u.role_mode=$2 OR u.role_mode='both')
+AND p.enabled=TRUE
+AND (NULLIF(trim(p.pickup_city),'') IS NULL OR lower(trim(p.pickup_city))=lower(trim($3)))
+AND (NULLIF(trim(p.drop_city),'') IS NULL OR lower(trim(p.drop_city))=lower(trim($4)))`,
+        [req.auth.user_id, targetRole, pickup, drop]
       )
       .then((rows) =>
         sendPushToUserIds(
