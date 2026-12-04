@@ -105,7 +105,7 @@ function registerMarketplaceRoutes(deps) {
       if(!["application/pdf","image/jpeg","image/png"].includes(mime))return res.status(400).json({error:"RC केवल PDF, JPG या PNG में जमा करें।"});
       const raw=Buffer.from(b64,"base64");
       if(!raw.length||raw.length>maxDoc||raw.toString("base64").replace(/=+$/,"")!==b64.replace(/=+$/,""))return res.status(400).json({error:"RC फाइल 4 MB से छोटी और सही होनी चाहिए।"});
-      if(expiry&&!/^\d{4}-\d{2}-\d{2}$/.test(expiry))return res.status(400).json({error:"RC की वैधता की तारीख सही नहीं है।"});
+      if(!expiry||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(expiry))return res.status(400).json({error:"RC की वैधता की तारीख भरना जरूरी है।"});
       const matches=await pool.query("SELECT id,user_id FROM user_vehicles WHERE upper(regexp_replace(registration_number,'\\s','','g'))=upper(regexp_replace($1,'\\s','','g')) ORDER BY id LIMIT 10",[reg]);
       const duplicate=matches.rows.some(x=>String(x.user_id)!==String(req.auth.user_id));
       const rcSha256 = crypto.createHash("sha256").update(raw).digest("hex");
@@ -125,6 +125,33 @@ function registerMarketplaceRoutes(deps) {
       res.status(201).json({vehicle:r.rows[0],duplicateAlert:duplicate,message:duplicate?"गाड़ी जमा हुई है। समान नंबर की Admin समीक्षा होगी; अभी कोई ऑटो-ब्लॉक नहीं हुआ।":"गाड़ी और RC सुरक्षित रूप से जमा हुए हैं। Admin की जाँच बाकी है।"});
     }catch(e){next(e);}
   });
+  app.post("/api/vehicles/:id/reverify",requireAuth,requireUserAction(pool,"vehicle"),async(req,res,next)=>{
+    try {
+      const id=String(req.params.id||"");
+      if(!/^\d+$/.test(id))return res.status(400).json({error:"Vehicle ID गलत है।"});
+      const vehicle=await pool.query("SELECT id,user_id,registration_number FROM user_vehicles WHERE id=$1 AND user_id=$2",[id,req.auth.user_id]);
+      if(!vehicle.rowCount)return res.status(404).json({error:"आपकी गाड़ी नहीं मिली।"});
+      const expiry=String(req.body.rcExpiryDate||"").slice(0,10);
+      if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(expiry))return res.status(400).json({error:"RC की नई वैधता तारीख भरना जरूरी है।"});
+      const f=req.body.rcDocument||{},mime=String(f.mimeType||""),filename=String(f.fileName||"vehicle-rc").slice(0,120),b64=String(f.dataBase64||"");
+      if(!["application/pdf","image/jpeg","image/png"].includes(mime))return res.status(400).json({error:"RC केवल PDF, JPG या PNG में जमा करें।"});
+      const raw=Buffer.from(b64,"base64");
+      if(!raw.length||raw.length>maxDoc||raw.toString("base64").replace(/=+$/,"")!==b64.replace(/=+$/,""))return res.status(400).json({error:"RC फाइल 4 MB से छोटी और सही होनी चाहिए।"});
+      const sha=crypto.createHash("sha256").update(raw).digest("hex");
+      const encrypted=encryptDocument({type:"vehicle_rc",mime,filename,dataBase64:raw.toString("base64")});
+      const status=expiry<(await pool.query("SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date AS today")).rows[0].today.toISOString().slice(0,10)?"reverification_required":"pending";
+      const updated=await pool.query(
+        "UPDATE user_vehicles SET rc_expiry_date=$1,rc_encrypted_payload=$2,rc_sha256=$3,rc_status=$4,rc_reviewer_note='',reviewed_by=NULL,reviewed_at=NULL,updated_at=now() WHERE id=$5 AND user_id=$6 RETURNING id,vehicle_type,vehicle_model,registration_number,seats,rc_expiry_date,rc_status,updated_at",
+        [expiry,encrypted,sha,status,id,req.auth.user_id]
+      );
+      const matches=await pool.query("SELECT id,user_id FROM user_vehicles WHERE rc_sha256=$1 AND user_id<>$2 AND id<>$3 LIMIT 10",[sha,req.auth.user_id,id]);
+      if(matches.rowCount)await pool.query("INSERT INTO security_alerts(alert_type,subject_type,subject_id,details) VALUES('matching_rc_fingerprint','user_vehicle',$1,$2)",[String(id),JSON.stringify({registrationNumber:vehicle.rows[0].registration_number,matchedVehicleIds:matches.rows.map(x=>x.id),severity:"review_required"})]);
+      await audit(pool,{actorUserId:req.auth.user_id,action:"vehicle_rc_reverification_submitted",subjectType:"user_vehicle",subjectId:id,details:{registrationNumber:vehicle.rows[0].registration_number,rcExpiryDate:expiry,duplicateFingerprint:matches.rowCount>0}});
+      void sendPushToUserIds([req.auth.user_id],"नई RC जाँच के लिए जमा हुई","आपकी गाड़ी की नई RC Admin Review के लिए जमा हो गई है।",{type:"vehicle_rc_status",vehicleId:id,status});
+      res.json({ok:true,vehicle:updated.rows[0],message:"नई RC जमा हो गई है। Admin की जाँच बाकी है।"});
+    }catch(e){next(e);}
+  });
+
   app.get("/api/admin/vehicles",ap("vehicles:read"),async(req,res,next)=>{
     try {
       const status=["all","pending","approved","rejected","reverification_required"].includes(String(req.query.status||""))?String(req.query.status):"all";
