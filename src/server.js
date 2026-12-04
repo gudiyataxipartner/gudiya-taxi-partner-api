@@ -2236,7 +2236,7 @@ app.get("/api/referrals", requireAuth, async (req, res, next) => {
 });
 
 // Direct UPI payments: a submitted UTR stays pending until an admin verifies the money in the bank.
-const UPI_PLANS = { 1: 51, 3: 151, 6: 301 };
+const UPI_PLANS = { 1: 51 };
 app.post(
   "/api/membership/payments",
   requireAuth,
@@ -2356,8 +2356,6 @@ app.get("/api/membership", requireAuth, async (req, res, next) => {
       plan: "Gudiya Taxi Partner सदस्यता",
       plans: [
         { months: 1, amountRupees: 51 },
-        { months: 3, amountRupees: 151 },
-        { months: 6, amountRupees: 301 },
       ],
       autopayOnly: false,
       paymentAvailable: true,
