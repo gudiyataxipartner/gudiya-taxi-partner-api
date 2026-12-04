@@ -1511,7 +1511,7 @@ app.get("/api/vehicles/available", requireAuth, async (req, res, next) => {
       "v.city,v.seats,v.available_from,v.available_until,v.notes,v.created_at," +
       "u.name AS owner_name,u.phone AS owner_phone,(v.user_id=$2) AS is_owner " +
       "FROM available_vehicles v JOIN users u ON u.id=v.user_id " +
-      "WHERE v.status='available' AND v.available_from <= now() " +
+      "WHERE v.status='available' AND (($4<>'' OR v.available_from<=now())) " +
       "AND (v.available_until IS NULL OR v.available_until > now()) " +
       "AND ($1='' OR v.city ILIKE '%' || $1 || '%') " +
       "AND ($3='' OR v.vehicle_type ILIKE '%' || $3 || '%') " +
@@ -1545,12 +1545,12 @@ app.get("/api/vehicles/available/mine", requireAuth, async (req, res, next) => {
 
 app.post("/api/vehicles/available", requireAuth, async (req, res, next) => {
   try {
-    const vehicleType = String(req.body.vehicleType || "").trim().slice(0, 80);
-    const vehicleModel = String(req.body.vehicleModel || "").trim().slice(0, 120);
-    const registrationNumber = String(req.body.registrationNumber || "")
+    let vehicleType = String(req.body.vehicleType || "").trim().slice(0, 80);
+    let vehicleModel = String(req.body.vehicleModel || "").trim().slice(0, 120);
+    let registrationNumber = String(req.body.registrationNumber || "")
       .trim().toUpperCase().replace(/\s+/g, " ").slice(0, 24);
     const city = String(req.body.city || "").trim().slice(0, 120);
-    const seats = req.body.seats == null || req.body.seats === "" ? 4 : Number(req.body.seats);
+    let seats = req.body.seats == null || req.body.seats === "" ? 4 : Number(req.body.seats);
     const notes = String(req.body.notes || "").trim().slice(0, 800);
     const availableFrom = req.body.availableFrom ? new Date(req.body.availableFrom) : new Date();
     const availableUntil = req.body.availableUntil ? new Date(req.body.availableUntil) : null;
