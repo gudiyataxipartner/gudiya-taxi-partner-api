@@ -409,10 +409,14 @@ CREATE TABLE IF NOT EXISTS suspicious_phone_numbers (
   reason TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','reviewed','cleared')),
   source TEXT NOT NULL DEFAULT 'admin' CHECK (source IN ('admin','member_report','automated_signal')),
+  report_count INTEGER NOT NULL DEFAULT 1 CHECK (report_count >= 0),
+  last_reported_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   created_by TEXT NOT NULL DEFAULT 'admin',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   reviewed_by TEXT,
   reviewed_at TIMESTAMPTZ
 );
+ALTER TABLE suspicious_phone_numbers ADD COLUMN IF NOT EXISTS report_count INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE suspicious_phone_numbers ADD COLUMN IF NOT EXISTS last_reported_at TIMESTAMPTZ NOT NULL DEFAULT now();
 CREATE INDEX IF NOT EXISTS suspicious_phone_numbers_status_idx ON suspicious_phone_numbers(status,risk_level,created_at DESC);
