@@ -1331,8 +1331,8 @@ app.post("/api/driver-verification", requireAuth, async (req, res, next) => {
       await client.query("BEGIN");
       for (const d of normalized) {
         const matching = await client.query(
-          "SELECT id,user_id,document_type FROM driver_documents WHERE doc_sha256=$1 AND user_id<>$2 LIMIT 10",
-          [d.sha256, req.auth.user_id]
+          "SELECT id,user_id,document_type FROM driver_documents WHERE doc_sha256=$1 AND document_type=$3 AND user_id<>$2 LIMIT 10",
+          [d.sha256, req.auth.user_id, d.type]
         );
         if (matching.rowCount) {
           await client.query(
@@ -3210,7 +3210,7 @@ app.get("/api/admin/users/:id", marketplaceExtensions.permissionMiddleware(requi
 
     const found = await pool.query(
       `
-      SELECT u.id, u.name, u.phone, u.role_mode,
+      SELECT u.id, u.name, u.phone, u.role_mode, u.agency_name,
         u.driver_verification, u.vendor_verification, u.created_at,
         CASE
           WHEN o.status IS NOT NULL THEN o.status
@@ -3247,7 +3247,7 @@ app.get("/api/admin/users/:id", marketplaceExtensions.permissionMiddleware(requi
     const [docs, duties, sessions] = await Promise.all([
       pool.query(
         `
-        SELECT id, document_type, status, created_at, reviewed_at
+        SELECT id, document_type, status, valid_until, created_at, reviewed_at
         FROM driver_documents
         WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50
       `,
@@ -3293,7 +3293,7 @@ app.get("/api/admin/documents", marketplaceExtensions.permissionMiddleware(requi
       `
       SELECT d.id, d.user_id, d.document_type, d.status,
         d.created_at, d.reviewed_at, d.valid_until,
-        u.name AS user_name, u.phone, u.role_mode, u.agency_name, u.agency_name
+        u.name AS user_name, u.phone, u.role_mode, u.agency_name
       FROM driver_documents d
       JOIN users u ON u.id=d.user_id
       WHERE ($1='all' OR lower(trim(d.status))=lower(trim($1)))
