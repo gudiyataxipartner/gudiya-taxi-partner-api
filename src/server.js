@@ -3182,7 +3182,7 @@ app.post(
 
 app.delete("/api/admin/users/:id", marketplaceExtensions.permissionMiddleware(requireAdmin,"security:manage"), async (req, res, next) => {
   const id = String(req.params.id || "").trim();
-  if (!/^\\d+$/.test(id) || Number(id) < 1) return res.status(400).json({ error: "Invalid user ID" });
+  if (!/^\d+$/.test(id) || Number(id) < 1) return res.status(400).json({ error: "Invalid user ID" });
   try {
     await ensureReferralCodeAliasSchema();
     const client = await pool.connect();
