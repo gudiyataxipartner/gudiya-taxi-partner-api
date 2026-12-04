@@ -111,7 +111,7 @@ function registerMarketplaceRoutes(deps) {
       const rcSha256 = crypto.createHash("sha256").update(raw).digest("hex");
       const sameRc = await pool.query(
         "SELECT id,user_id FROM user_vehicles WHERE rc_sha256=$1 AND user_id<>$2 LIMIT 10",
-        [rcSha256,req.auth.user_id]
+        [rcSha256,req.auth.user_id,'vehicle_rc']
       );
       const encrypted=encryptDocument({type:"vehicle_rc",mime,filename,dataBase64:raw.toString("base64")});
       const rcStatus=expiry&&expiry<new Date().toISOString().slice(0,10)?"reverification_required":"pending";
