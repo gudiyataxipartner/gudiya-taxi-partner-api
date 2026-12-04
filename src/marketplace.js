@@ -1,0 +1,299 @@
+"use strict";
+const bcrypt = require("bcryptjs");
+
+const ROLE_PERMISSIONS = {
+  super_admin: ["*"],
+  verification_admin: ["dashboard:read","users:read","verification:read","verification:review","vehicles:read","vehicles:review","marketplace:read","security:read"],
+  support_admin: ["dashboard:read","users:read","complaints:read","complaints:review","marketplace:read","marketplace:review","security:read"],
+  finance_admin: ["dashboard:read","users:read","finance:read","finance:review","referrals:read"],
+  viewer: ["dashboard:read","users:read","verification:read","vehicles:read","complaints:read","marketplace:read","security:read"]
+};
+function hasPermission(role, permission) {
+  const a = ROLE_PERMISSIONS[String(role || "super_admin")] || [];
+  return a.includes("*") || a.includes(permission);
+}
+function permissionMiddleware(requireAdmin, permission) {
+  return (req,res,next) => requireAdmin(req,res,() => {
+    if (!hasPermission(req.admin && req.admin.role, permission))
+      return res.status(403).json({error:"इस Admin account को इस कार्य की अनुमति नहीं है।"});
+    next();
+  });
+}
+function audit(pool, data) {
+  return pool.query(
+    "INSERT INTO audit_log(actor_user_id,actor_type,actor_admin,action,subject_type,subject_id,details) VALUES($1,$2,$3,$4,$5,$6,$7)",
+    [data.actorUserId || null, data.actorUserId ? "user" : "admin", data.actorAdmin || null,
+     data.action, data.subjectType, String(data.subjectId), JSON.stringify(data.details || {})]
+  );
+}
+function registerDutyEventMiddleware(app,pool) {
+  app.use("/api/duties",(req,res,next) => {
+    const p=String(req.path||"");
+    const m=p.match(/^\/(\d+)(?:\/(accept|cancel|booked|complete))?$/);
+    const create=req.method==="POST"&&(p==="/"||p==="");
+    const update=req.method==="PUT"&&m&&!m[2];
+    const action=req.method==="POST"&&m&&["accept","cancel","booked","complete"].includes(m[2]);
+    if(!create&&!update&&!action)return next();
+    const oldP=m?pool.query("SELECT id,user_id,status,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private FROM duties WHERE id=$1",[m[1]]).then(x=>x.rows[0]||null).catch(()=>null):Promise.resolve(null);
+    oldP.then(old=>{
+      const send=res.json.bind(res);
+      res.json=(body)=>{
+        if(res.statusCode>=200&&res.statusCode<300){
+          const duty=body&&body.duty;
+          const id=String((duty&&duty.id)|| (m&&m[1]) || "");
+          if(/^\d+$/.test(id)){
+            const event=create?"posted":update?"updated":m[2];
+            const oldValues=old?{status:old.status,pickup_city:old.pickup_city,drop_city:old.drop_city,vehicle_type:old.vehicle_type,trip_type:old.trip_type,duty_date:old.duty_date,duty_time:old.duty_time,payout_paise:old.payout_paise,notes_private:old.notes_private}:{};
+            pool.query("INSERT INTO duty_events(duty_id,actor_user_id,event_type,old_values,new_values) VALUES($1,$2,$3,$4,$5)",
+              [id,req.auth&&req.auth.user_id||null,event,JSON.stringify(oldValues),JSON.stringify(duty||body||{})])
+              .catch(e=>console.error("Duty event log failed:",e.message));
+          }
+        }
+        return send(body);
+      };
+      next();
+    }).catch(next);
+  });
+}
+function registerMarketplaceRoutes(deps) {
+  const app=deps.app,pool=deps.pool,requireAuth=deps.requireAuth,requireAdmin=deps.requireAdmin;
+  const encryptDocument=deps.encryptDocument,decryptDocument=deps.decryptDocument;
+  const sendPushToUserIds=deps.sendPushToUserIds|| (async()=>{});
+  const ap=p=>permissionMiddleware(requireAdmin,p);
+  const maxDoc=4*1024*1024;
+
+  app.get("/api/vehicles/mine",requireAuth,async(req,res,next)=>{
+    try {
+      const r=await pool.query("SELECT id,vehicle_type,vehicle_model,registration_number,seats,rc_expiry_date,rc_status,rc_reviewer_note,created_at,updated_at,(rc_expiry_date IS NOT NULL AND rc_expiry_date<=CURRENT_DATE+INTERVAL '30 days') AS rc_expiry_warning FROM user_vehicles WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100",[req.auth.user_id]);
+      res.set("Cache-Control","no-store");res.json({vehicles:r.rows});
+    }catch(e){next(e);}
+  });
+  app.post("/api/vehicles",requireAuth,async(req,res,next)=>{
+    try {
+      if(!["driver","both"].includes(req.auth.role_mode))return res.status(403).json({error:"वाहन जोड़ने के लिए Driver भूमिका जरूरी है।"});
+      const type=String(req.body.vehicleType||"").trim().slice(0,80),model=String(req.body.vehicleModel||"").trim().slice(0,120);
+      const reg=String(req.body.registrationNumber||"").toUpperCase().replace(/\s+/g," ").trim().slice(0,24);
+      const seats=req.body.seats==null||req.body.seats===""?4:Number(req.body.seats);
+      const expiry=req.body.rcExpiryDate?String(req.body.rcExpiryDate).slice(0,10):null;
+      const f=req.body.rcDocument||{},mime=String(f.mimeType||""),filename=String(f.fileName||"vehicle-rc").slice(0,120),b64=String(f.dataBase64||"");
+      if(!type||!reg)return res.status(400).json({error:"गाड़ी का प्रकार और रजिस्ट्रेशन नंबर जरूरी हैं।"});
+      if(!Number.isInteger(seats)||seats<1||seats>50)return res.status(400).json({error:"सीटों की संख्या 1 से 50 के बीच होनी चाहिए।"});
+      if(!["application/pdf","image/jpeg","image/png"].includes(mime))return res.status(400).json({error:"RC केवल PDF, JPG या PNG में जमा करें।"});
+      const raw=Buffer.from(b64,"base64");
+      if(!raw.length||raw.length>maxDoc||raw.toString("base64").replace(/=+$/,"")!==b64.replace(/=+$/,""))return res.status(400).json({error:"RC फाइल 4 MB से छोटी और सही होनी चाहिए।"});
+      if(expiry&&!/^\d{4}-\d{2}-\d{2}$/.test(expiry))return res.status(400).json({error:"RC की वैधता की तारीख सही नहीं है।"});
+      const matches=await pool.query("SELECT id,user_id FROM user_vehicles WHERE upper(regexp_replace(registration_number,'\\s','','g'))=upper(regexp_replace($1,'\\s','','g')) ORDER BY id LIMIT 10",[reg]);
+      const duplicate=matches.rows.some(x=>String(x.user_id)!==String(req.auth.user_id));
+      const encrypted=encryptDocument({type:"vehicle_rc",mime,filename,dataBase64:raw.toString("base64")});
+      const rcStatus=expiry&&expiry<new Date().toISOString().slice(0,10)?"reverification_required":"pending";
+      const r=await pool.query("INSERT INTO user_vehicles(user_id,vehicle_type,vehicle_model,registration_number,seats,rc_expiry_date,rc_encrypted_payload,rc_status) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,vehicle_type,vehicle_model,registration_number,seats,rc_expiry_date,rc_status,created_at",
+        [req.auth.user_id,type,model,reg,seats,expiry,encrypted,rcStatus]);
+      if(duplicate)await pool.query("INSERT INTO security_alerts(alert_type,subject_type,subject_id,details) VALUES('duplicate_vehicle_registration','user_vehicle',$1,$2)",
+        [String(r.rows[0].id),JSON.stringify({registrationNumber:reg,ownerUserId:req.auth.user_id,matchedVehicleIds:matches.rows.filter(x=>String(x.user_id)!==String(req.auth.user_id)).map(x=>x.id),severity:"review_required"})]);
+      await audit(pool,{actorUserId:req.auth.user_id,action:"vehicle_registered",subjectType:"user_vehicle",subjectId:r.rows[0].id,details:{registrationNumber:reg,rcStatus,duplicateAlert:duplicate}});
+      res.status(201).json({vehicle:r.rows[0],duplicateAlert:duplicate,message:duplicate?"गाड़ी जमा हुई है। समान नंबर की Admin समीक्षा होगी; अभी कोई ऑटो-ब्लॉक नहीं हुआ।":"गाड़ी और RC सुरक्षित रूप से जमा हुए हैं। Admin की जाँच बाकी है।"});
+    }catch(e){next(e);}
+  });
+  app.get("/api/admin/vehicles",ap("vehicles:read"),async(req,res,next)=>{
+    try {
+      const status=["all","pending","approved","rejected","reverification_required"].includes(String(req.query.status||""))?String(req.query.status):"all";
+      const r=await pool.query("SELECT v.id,v.user_id,v.vehicle_type,v.vehicle_model,v.registration_number,v.seats,v.rc_expiry_date,v.rc_status,v.rc_reviewer_note,v.created_at,v.reviewed_at,u.name AS user_name,u.phone,u.role_mode FROM user_vehicles v JOIN users u ON u.id=v.user_id WHERE ($1='all' OR v.rc_status=$1) ORDER BY CASE WHEN v.rc_status='pending' THEN 0 ELSE 1 END,v.created_at ASC LIMIT 500",[status]);
+      res.json({vehicles:r.rows});
+    }catch(e){next(e);}
+  });
+  app.get("/api/admin/vehicles/:id/rc",ap("vehicles:read"),async(req,res,next)=>{
+    try {
+      if(!/^\d+$/.test(String(req.params.id||"")))return res.status(400).json({error:"Vehicle ID गलत है।"});
+      const r=await pool.query("SELECT rc_encrypted_payload FROM user_vehicles WHERE id=$1",[req.params.id]);
+      if(!r.rowCount||!r.rows[0].rc_encrypted_payload)return res.status(404).json({error:"RC document नहीं मिला।"});
+      const d=JSON.parse(decryptDocument(r.rows[0].rc_encrypted_payload).toString("utf8")),bytes=Buffer.from(d.dataBase64||"","base64");
+      if(!bytes.length)return res.status(404).json({error:"RC file खाली है।"});
+      const filename=String(d.filename||"vehicle-rc").replace(/[\r\n"\\]/g,"_");
+      res.set("Content-Type",d.mime||"application/octet-stream");res.set("Content-Disposition",'inline; filename="'+filename+'"');res.set("Cache-Control","no-store");res.send(bytes);
+    }catch(e){next(e);}
+  });
+  app.post("/api/admin/vehicles/:id/review",ap("vehicles:review"),async(req,res,next)=>{
+    try {
+      const id=String(req.params.id||""),status=String(req.body.status||"").toLowerCase(),note=String(req.body.note||"").trim().slice(0,500);
+      if(!/^\d+$/.test(id)||!["approved","rejected"].includes(status))return res.status(400).json({error:"Vehicle ID या Status सही नहीं है।"});
+      const v=await pool.query("SELECT id,user_id,rc_expiry_date FROM user_vehicles WHERE id=$1",[id]);
+      if(!v.rowCount)return res.status(404).json({error:"गाड़ी नहीं मिली।"});
+      const next=status==="approved"&&v.rows[0].rc_expiry_date&&String(v.rows[0].rc_expiry_date).slice(0,10)<new Date().toISOString().slice(0,10)?"reverification_required":status;
+      const r=await pool.query("UPDATE user_vehicles SET rc_status=$1,rc_reviewer_note=$2,reviewed_by=$3,reviewed_at=now(),updated_at=now() WHERE id=$4 RETURNING id,user_id,rc_status,rc_reviewer_note,reviewed_at",
+        [next,note,req.admin&&req.admin.username||"admin",id]);
+      await audit(pool,{actorAdmin:req.admin&&req.admin.username||"admin",action:"vehicle_rc_review",subjectType:"user_vehicle",subjectId:id,details:{status:next,note}});
+      void sendPushToUserIds([v.rows[0].user_id],"वाहन RC की स्थिति अपडेट हुई",next==="approved"?"आपकी गाड़ी की RC जाँच पूरी हुई।":next==="rejected"?"आपकी RC स्वीकार नहीं हुई। ऐप में कारण देखें।":"RC की वैधता समाप्त है; दोबारा जाँच जरूरी है।",{type:"vehicle_rc_status",vehicleId:id,status:next});
+      res.json({ok:true,vehicle:r.rows[0]});
+    }catch(e){next(e);}
+  });
+
+  app.post("/api/members/:id/report",requireAuth,async(req,res,next)=>{
+    try {
+      const target=String(req.params.id||""),reason=String(req.body.reason||"").trim(),details=String(req.body.details||"").trim().slice(0,1500);
+      const dutyId=req.body.relatedDutyId&&/^\d+$/.test(String(req.body.relatedDutyId))?String(req.body.relatedDutyId):null;
+      if(!/^\d+$/.test(target)||target===String(req.auth.user_id))return res.status(400).json({error:"सदस्य ID सही नहीं है।"});
+      if(!["fake_identity","fake_number","payment_issue","misconduct","other"].includes(reason))return res.status(400).json({error:"शिकायत का कारण चुनें।"});
+      const u=await pool.query("SELECT id FROM users WHERE id=$1",[target]);if(!u.rowCount)return res.status(404).json({error:"सदस्य नहीं मिला।"});
+      if(dutyId){const d=await pool.query("SELECT user_id,accepted_by_user_id FROM duties WHERE id=$1",[dutyId]);if(!d.rowCount||![String(d.rows[0].user_id),String(d.rows[0].accepted_by_user_id||"")].includes(target))return res.status(400).json({error:"यह ड्यूटी इस सदस्य से संबंधित नहीं है।"});}
+      const r=await pool.query("INSERT INTO member_reports(reporter_user_id,reported_user_id,related_duty_id,reason,details,status) VALUES($1,$2,$3,$4,$5,'awaiting_response') RETURNING id,status,created_at",[req.auth.user_id,target,dutyId,reason,details]);
+      await pool.query("INSERT INTO member_report_events(report_id,actor_user_id,event_type,details) VALUES($1,$2,'report_submitted',$3)",[r.rows[0].id,req.auth.user_id,JSON.stringify({reason,relatedDutyId:dutyId})]);
+      if(reason==="fake_number"||reason==="fake_identity")await pool.query("INSERT INTO security_alerts(alert_type,subject_type,subject_id,details) VALUES($1,'user',$2,$3)",
+        [reason==="fake_number"?"reported_fake_number":"reported_fake_identity",target,JSON.stringify({reportId:r.rows[0].id,reporterUserId:req.auth.user_id})]);
+      await audit(pool,{actorUserId:req.auth.user_id,action:"member_report_submitted",subjectType:"member_report",subjectId:r.rows[0].id,details:{target,reason,relatedDutyId:dutyId}});
+      void sendPushToUserIds([target],"आपके अकाउंट के संबंध में शिकायत मिली","जवाब देने के लिए ऐप के शिकायत केंद्र में जाएँ।",{type:"member_report_response",reportId:r.rows[0].id});
+      res.status(201).json({ok:true,report:r.rows[0],message:"शिकायत दर्ज हुई। संबंधित सदस्य को जवाब देने का अवसर दिया गया है।"});
+    }catch(e){next(e);}
+  });
+  app.get("/api/member-reports",requireAuth,async(req,res,next)=>{
+    try {
+      const r=await pool.query("SELECT r.id,r.reporter_user_id,r.reported_user_id,r.related_duty_id,r.reason,r.details,r.status,r.member_response,r.admin_note,r.appeal_text,r.appeal_status,r.admin_action,r.created_at,r.updated_at,a.name AS reporter_name,b.name AS reported_name FROM member_reports r JOIN users a ON a.id=r.reporter_user_id JOIN users b ON b.id=r.reported_user_id WHERE r.reporter_user_id=$1 OR r.reported_user_id=$1 ORDER BY r.created_at DESC LIMIT 100",[req.auth.user_id]);
+      res.json({reports:r.rows});
+    }catch(e){next(e);}
+  });
+  app.post("/api/member-reports/:id/respond",requireAuth,async(req,res,next)=>{
+    try {
+      const response=String(req.body.response||"").trim().slice(0,1500);if(!response)return res.status(400).json({error:"अपना जवाब लिखें।"});
+      const r=await pool.query("UPDATE member_reports SET member_response=$1,status='pending',responded_at=now(),updated_at=now() WHERE id=$2 AND reported_user_id=$3 AND status='awaiting_response' RETURNING id,status",[response,req.params.id,req.auth.user_id]);
+      if(!r.rowCount)return res.status(404).json({error:"जवाब देने के लिए शिकायत नहीं मिली या वह आगे बढ़ चुकी है।"});
+      await pool.query("INSERT INTO member_report_events(report_id,actor_user_id,event_type,details) VALUES($1,$2,'member_response',$3)",[req.params.id,req.auth.user_id,JSON.stringify({response})]);
+      await audit(pool,{actorUserId:req.auth.user_id,action:"member_report_response",subjectType:"member_report",subjectId:req.params.id});
+      res.json({ok:true,report:r.rows[0]});
+    }catch(e){next(e);}
+  });
+  app.post("/api/member-reports/:id/appeal",requireAuth,async(req,res,next)=>{
+    try {
+      const appeal=String(req.body.appeal||"").trim().slice(0,1500);if(!appeal)return res.status(400).json({error:"अपील का कारण लिखें।"});
+      const r=await pool.query("UPDATE member_reports SET appeal_text=$1,appeal_status='pending',status='appeal_pending',updated_at=now() WHERE id=$2 AND reported_user_id=$3 AND status='actioned' RETURNING id,status,appeal_status",[appeal,req.params.id,req.auth.user_id]);
+      if(!r.rowCount)return res.status(404).json({error:"इस शिकायत पर अपील उपलब्ध नहीं है।"});
+      await pool.query("INSERT INTO member_report_events(report_id,actor_user_id,event_type,details) VALUES($1,$2,'appeal_submitted',$3)",[req.params.id,req.auth.user_id,JSON.stringify({appeal})]);
+      await audit(pool,{actorUserId:req.auth.user_id,action:"member_report_appeal",subjectType:"member_report",subjectId:req.params.id});
+      res.json({ok:true,report:r.rows[0]});
+    }catch(e){next(e);}
+  });
+  app.get("/api/admin/member-reports",ap("complaints:read"),async(req,res,next)=>{
+    try {
+      const status=String(req.query.status||"all"),allowed=["all","awaiting_response","pending","under_review","actioned","dismissed","appeal_pending"],filter=allowed.includes(status)?status:"all";
+      const r=await pool.query("SELECT r.*,a.name AS reporter_name,a.phone AS reporter_phone,b.name AS reported_name,b.phone AS reported_phone FROM member_reports r JOIN users a ON a.id=r.reporter_user_id JOIN users b ON b.id=r.reported_user_id WHERE ($1='all' OR r.status=$1) ORDER BY r.created_at DESC LIMIT 500",[filter]);
+      res.json({reports:r.rows});
+    }catch(e){next(e);}
+  });
+  app.post("/api/admin/member-reports/:id/decision",ap("complaints:review"),async(req,res,next)=>{
+    try {
+      const id=String(req.params.id||""),action=String(req.body.action||""),note=String(req.body.note||"").trim().slice(0,1000),hours=Math.max(0,Math.min(720,Number(req.body.durationHours||0)));
+      if(!/^\d+$/.test(id)||!["dismiss","warning","restrict_posting","restrict_acceptance","suspend","restore"].includes(action))return res.status(400).json({error:"कार्रवाई सही नहीं है।"});
+      const rr=await pool.query("SELECT id,reported_user_id FROM member_reports WHERE id=$1",[id]);if(!rr.rowCount)return res.status(404).json({error:"शिकायत नहीं मिली।"});
+      const userId=rr.rows[0].reported_user_id;let restriction=null;
+      if(action==="restrict_posting")restriction="posting_restricted";if(action==="restrict_acceptance")restriction="acceptance_restricted";if(action==="suspend")restriction="suspended";
+      const c=await pool.connect();
+      try {
+        await c.query("BEGIN");
+        if(restriction){
+          await c.query("UPDATE user_account_restrictions SET lifted_at=now(),lifted_by=$2 WHERE user_id=$1 AND lifted_at IS NULL",[userId,req.admin&&req.admin.username||"admin"]);
+          await c.query("INSERT INTO user_account_restrictions(user_id,restriction_type,reason,expires_at,created_by) VALUES($1,$2,$3,$4,$5)",
+            [userId,restriction,note||action,hours?new Date(Date.now()+hours*3600000).toISOString():null,req.admin&&req.admin.username||"admin"]);
+        } else if(action==="dismiss"||action==="restore") {
+          await c.query("UPDATE user_account_restrictions SET lifted_at=now(),lifted_by=$2 WHERE user_id=$1 AND lifted_at IS NULL",[userId,req.admin&&req.admin.username||"admin"]);
+        }
+        const status=action==="dismiss"?"dismissed":"actioned";
+        await c.query("UPDATE member_reports SET status=$1,admin_action=$2,admin_note=$3,reviewed_by=$4,reviewed_at=now(),appeal_status=CASE WHEN $2='restore' THEN 'accepted' ELSE appeal_status END,updated_at=now() WHERE id=$5",
+          [status,action,note,req.admin&&req.admin.username||"admin",id]);
+        await c.query("INSERT INTO member_report_events(report_id,actor_admin,event_type,details) VALUES($1,$2,'admin_decision',$3)",[id,req.admin&&req.admin.username||"admin",JSON.stringify({action,note,durationHours:hours})]);
+        await c.query("INSERT INTO audit_log(actor_type,actor_admin,action,subject_type,subject_id,details) VALUES('admin',$1,'member_report_decision','member_report',$2,$3)",
+          [req.admin&&req.admin.username||"admin",id,JSON.stringify({action,note,targetUserId:userId,durationHours:hours})]);
+        await c.query("COMMIT");
+      }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
+      void sendPushToUserIds([userId],"Gudiya अकाउंट समीक्षा अपडेट",action==="dismiss"||action==="restore"?"आपके अकाउंट पर लगी समीक्षा/पाबंदी हटाई गई है।":"आपके अकाउंट पर Admin ने कार्रवाई की है। विवरण और अपील विकल्प ऐप में देखें।",{type:"account_review",action});
+      res.json({ok:true,action,userId});
+    }catch(e){next(e);}
+  });
+
+  app.get("/api/admin/duty-duplicates",ap("marketplace:read"),async(_req,res,next)=>{
+    try {
+      const r=await pool.query("SELECT a.id,a.user_id,a.matched_duty_id,a.alert_type,a.similarity_score,a.candidate_data,a.status,a.created_at,u.name AS poster_name,u.phone AS poster_phone,d.pickup_city AS matched_pickup,d.drop_city AS matched_drop FROM duplicate_duty_alerts a JOIN users u ON u.id=a.user_id LEFT JOIN duties d ON d.id=a.matched_duty_id ORDER BY a.created_at DESC LIMIT 500");
+      res.json({alerts:r.rows});
+    }catch(e){next(e);}
+  });
+  app.post("/api/admin/duty-duplicates/:id/review",ap("marketplace:review"),async(req,res,next)=>{
+    try {
+      const status=String(req.body.status||"");if(!["reviewed","dismissed","allowed"].includes(status))return res.status(400).json({error:"Review status गलत है।"});
+      const r=await pool.query("UPDATE duplicate_duty_alerts SET status=$1,reviewed_by=$2,review_note=$3,reviewed_at=now() WHERE id=$4 RETURNING id,status",[status,req.admin&&req.admin.username||"admin",String(req.body.note||"").slice(0,800),req.params.id]);
+      if(!r.rowCount)return res.status(404).json({error:"Duplicate alert नहीं मिला।"});
+      await audit(pool,{actorAdmin:req.admin&&req.admin.username||"admin",action:"duplicate_duty_review",subjectType:"duplicate_duty_alert",subjectId:req.params.id,details:{status,note:req.body.note||""}});
+      res.json({ok:true,alert:r.rows[0]});
+    }catch(e){next(e);}
+  });
+
+  app.get("/api/duties/:id/history",requireAuth,async(req,res,next)=>{
+    try {
+      const id=String(req.params.id||"");const d=await pool.query("SELECT id,user_id,accepted_by_user_id FROM duties WHERE id=$1",[id]);
+      if(!d.rowCount)return res.status(404).json({error:"ड्यूटी नहीं मिली।"});
+      if(![String(d.rows[0].user_id),String(d.rows[0].accepted_by_user_id||"")].includes(String(req.auth.user_id)))return res.status(403).json({error:"यह ड्यूटी इतिहास देखने की अनुमति नहीं है।"});
+      const r=await pool.query("SELECT id,event_type,old_values,new_values,created_at FROM duty_events WHERE duty_id=$1 ORDER BY created_at,id LIMIT 300",[id]);
+      res.set("Cache-Control","no-store");res.json({dutyId:id,history:r.rows});
+    }catch(e){next(e);}
+  });
+  app.get("/api/admin/duties/:id/history",ap("marketplace:read"),async(req,res,next)=>{
+    try {
+      const r=await pool.query("SELECT id,event_type,actor_user_id,actor_admin,old_values,new_values,created_at FROM duty_events WHERE duty_id=$1 ORDER BY created_at,id LIMIT 500",[req.params.id]);
+      res.json({history:r.rows});
+    }catch(e){next(e);}
+  });
+  app.get("/api/admin/available-vehicles",ap("vehicles:read"),async(req,res,next)=>{
+    try {
+      const status=["all","available","unavailable"].includes(String(req.query.status||""))?String(req.query.status):"all",city=String(req.query.city||"").trim().slice(0,120);
+      const r=await pool.query("SELECT v.*,u.name AS owner_name,u.phone AS owner_phone FROM available_vehicles v JOIN users u ON u.id=v.user_id WHERE ($1='all' OR v.status=$1) AND ($2='' OR v.city ILIKE '%'||$2||'%') ORDER BY v.available_from DESC LIMIT 500",[status,city]);
+      res.json({vehicles:r.rows});
+    }catch(e){next(e);}
+  });
+  app.post("/api/privacy/requests",requireAuth,async(req,res,next)=>{
+    try {
+      const type=String(req.body.requestType||""),details=String(req.body.details||"").trim().slice(0,1000);
+      if(!["access","export","delete"].includes(type))return res.status(400).json({error:"Privacy request का प्रकार सही नहीं है।"});
+      const r=await pool.query("INSERT INTO privacy_requests(user_id,request_type,details) VALUES($1,$2,$3) RETURNING id,status,created_at",[req.auth.user_id,type,details]);
+      await audit(pool,{actorUserId:req.auth.user_id,action:"privacy_request_submitted",subjectType:"privacy_request",subjectId:r.rows[0].id,details:{requestType:type}});
+      res.status(201).json({ok:true,request:r.rows[0],message:"आपका अनुरोध Admin को भेज दिया गया है।"});
+    }catch(e){next(e);}
+  });
+  app.get("/api/admin/privacy/requests",ap("security:read"),async(_req,res,next)=>{
+    try {const r=await pool.query("SELECT p.*,u.name,u.phone FROM privacy_requests p JOIN users u ON u.id=p.user_id ORDER BY p.created_at DESC LIMIT 300");res.json({requests:r.rows});}
+    catch(e){next(e);}
+  });
+  app.post("/api/admin/privacy/requests/:id/review",ap("security:manage"),async(req,res,next)=>{
+    try {
+      const status=String(req.body.status||"");if(!["reviewing","completed","rejected"].includes(status))return res.status(400).json({error:"Privacy request status गलत है।"});
+      const r=await pool.query("UPDATE privacy_requests SET status=$1,admin_note=$2,reviewed_by=$3,reviewed_at=now() WHERE id=$4 RETURNING id,status",[status,String(req.body.note||"").slice(0,1000),req.admin&&req.admin.username||"admin",req.params.id]);
+      if(!r.rowCount)return res.status(404).json({error:"Privacy request नहीं मिली।"});
+      await audit(pool,{actorAdmin:req.admin&&req.admin.username||"admin",action:"privacy_request_review",subjectType:"privacy_request",subjectId:req.params.id,details:{status,note:req.body.note||""}});
+      res.json({ok:true,request:r.rows[0]});
+    }catch(e){next(e);}
+  });
+
+  app.get("/api/admin/permissions",requireAdmin,(req,res)=>{
+    const role=req.admin&&req.admin.role||"super_admin";res.json({role,permissions:ROLE_PERMISSIONS[role]||[],roles:Object.keys(ROLE_PERMISSIONS)});
+  });
+  app.get("/api/admin/accounts",ap("security:manage"),async(_req,res,next)=>{
+    try {const r=await pool.query("SELECT id,username,role,is_active,created_by,created_at,updated_at FROM admin_accounts ORDER BY created_at");res.json({accounts:r.rows,roles:Object.keys(ROLE_PERMISSIONS)});}
+    catch(e){next(e);}
+  });
+  app.post("/api/admin/accounts",ap("security:manage"),async(req,res,next)=>{
+    try {
+      const username=String(req.body.username||"").trim(),password=String(req.body.password||""),role=String(req.body.role||"");
+      if(!/^[A-Za-z0-9._-]{3,50}$/.test(username)||password.length<12||!Object.prototype.hasOwnProperty.call(ROLE_PERMISSIONS,role)||role==="super_admin")return res.status(400).json({error:"Username, कम-से-कम 12 अक्षर का password और वैध non-super-admin role दें।"});
+      const hash=await bcrypt.hash(password,12);
+      const r=await pool.query("INSERT INTO admin_accounts(username,password_hash,role,created_by) VALUES($1,$2,$3,$4) RETURNING id,username,role,is_active,created_at",[username,hash,role,req.admin&&req.admin.username||"admin"]);
+      await audit(pool,{actorAdmin:req.admin&&req.admin.username||"admin",action:"admin_account_created",subjectType:"admin_account",subjectId:r.rows[0].id,details:{username,role}});
+      res.status(201).json({account:r.rows[0]});
+    }catch(e){if(e.code==="23505")return res.status(409).json({error:"यह Admin username पहले से मौजूद है।"});next(e);}
+  });
+  app.patch("/api/admin/accounts/:id",ap("security:manage"),async(req,res,next)=>{
+    try {
+      const role=req.body.role==null?null:String(req.body.role),active=req.body.isActive==null?null:req.body.isActive===true;
+      if(role!==null&&(!Object.prototype.hasOwnProperty.call(ROLE_PERMISSIONS,role)||role==="super_admin"))return res.status(400).json({error:"Role सही नहीं है।"});
+      const r=await pool.query("UPDATE admin_accounts SET role=COALESCE($1,role),is_active=COALESCE($2,is_active),updated_at=now() WHERE id=$3 RETURNING id,username,role,is_active,updated_at",[role,active,req.params.id]);
+      if(!r.rowCount)return res.status(404).json({error:"Admin account नहीं मिला।"});
+      await audit(pool,{actorAdmin:req.admin&&req.admin.username||"admin",action:"admin_account_updated",subjectType:"admin_account",subjectId:req.params.id,details:{role,isActive:active}});
+      res.json({account:r.rows[0]});
+    }catch(e){next(e);}
+  });
+}
+module.exports={registerMarketplaceRoutes,registerDutyEventMiddleware,ROLE_PERMISSIONS,hasPermission};
