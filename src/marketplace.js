@@ -333,7 +333,7 @@ function registerMarketplaceRoutes(deps) {
   app.post("/api/admin/privacy/requests/:id/review",ap("security:manage"),async(req,res,next)=>{
     try {
       const id=String(req.params.id||""),status=String(req.body.status||"");
-      if(!/^\\d+$/.test(id))return res.status(400).json({error:"Privacy request ID गलत है।"});
+      if(!/^\d+$/.test(id))return res.status(400).json({error:"Privacy request ID गलत है।"});
       if(!["reviewing","completed","rejected"].includes(status))return res.status(400).json({error:"Privacy request status गलत है।"});
       const request=await pool.query("SELECT id,user_id,request_type FROM privacy_requests WHERE id=$1",[id]);
       if(!request.rowCount)return res.status(404).json({error:"Privacy request नहीं मिली।"});
