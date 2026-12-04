@@ -85,7 +85,7 @@ jobs:
         with:
           node-version: "20"
       - name: Install API dependencies
-        run: npm ci --ignore-scripts
+        run: npm install --ignore-scripts --no-audit --no-fund
       - name: Run complete startup schema twice on disposable PostgreSQL
         env:
           DATABASE_URL: postgresql://gudiya_test:gudiya_test_password@127.0.0.1:5432/gudiya_test
