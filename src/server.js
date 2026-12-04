@@ -617,7 +617,7 @@ app.get("/api/admin/activity", marketplaceExtensions.permissionMiddleware(requir
   try {
     const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
     const result = await pool.query(
-      "SELECT id,action,subject_type,subject_id,details,created_at " +
+      "SELECT id,actor_type,actor_user_id,actor_admin,action,subject_type,subject_id,details,created_at " +
       "FROM audit_log ORDER BY created_at DESC LIMIT $1",
       [limit]
     );
