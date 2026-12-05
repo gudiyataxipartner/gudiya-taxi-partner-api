@@ -1703,17 +1703,19 @@ function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {
 }
 
 // Backend-side auto parsing keeps the currently installed Admin APK compatible.
-// Auto-publish requires Pickup, Drop, Date, Time, Contact, Vehicle and Trip Type.
-// Missing or ambiguous information is always left in Pending Review.
+// Pickup, Drop, Vehicle and one valid mobile are required. Trip Type is optional
+// and defaults to ONE WAY. If a genuine duty has no complete date/time pair,
+// it is treated as urgent and scheduled for 30 minutes from the current India time.
 function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()) {
   const original = String(raw || "").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "");
   const flat = original.replace(/\s+/g, " ").trim();
   const messagePhones = extractUniqueIndianMobiles(original);
   const parsed = {
-    pickupCity: "", dropCity: "", vehicleType: "", tripType: "",
+    pickupCity: "", dropCity: "", vehicleType: "", tripType: "one_way",
     dutyDate: "", dutyTime: "", payoutRupees: "",
-    contactPhone: messagePhones.length === 1 ? messagePhones[0] :
-      (messagePhones.length > 1 ? "" : extractIndianMobile(senderPhone) || "")
+    // A multi-number duty is valid: consistently accept the first unique
+    // Indian mobile appearing in the message, then fall back to the sender.
+    contactPhone: messagePhones[0] || extractIndianMobile(senderPhone) || ""
   };
 
   const lines = original.split(/\r?\n/)
@@ -1775,10 +1777,9 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     [/\b(?:local\s*(?:booking|duty)?|city\s*booking)\b|लोकल बुकिंग|सिटी बुकिंग/i, "local_booking"],
     [/\b(?:one[\s-]*way|one[\s-]*side|single\s*side|drop\s*only)\b|वन वे|वन साइड|वन साईड|ड्रॉप/i, "one_way"]
   ].filter(([rx]) => rx.test(flat));
-  const hasExplicitTripType = /\btrip\s*type\s*[:=]/i.test(flat) || /ट्रिप\s*टाइप\s*[:=]/i.test(flat);
-  parsed.tripTypeInvalid = hasExplicitTripType && tripOptions.length === 0;
+  // Trip Type never blocks import. When it is missing or conflicting, use ONE WAY.
   if (tripOptions.length === 1) parsed.tripType = tripOptions[0][1];
-  else if (tripOptions.length > 1) parsed.tripType = "";
+  else parsed.tripType = "one_way";
 
   let dm = flat.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2}|\d{2})\b/);
   if (dm) parsed.dutyDate = (dm[3].length === 2 ? "20" + dm[3] : dm[3]) + "-" + dm[2].padStart(2, "0") + "-" + dm[1].padStart(2, "0");
@@ -1826,7 +1827,20 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   if (fare) parsed.payoutRupees = fare[1].replace(/,/g, "");
 
   parsed.isDutyRequest = isWhatsAppDutyRequestMessage(original);
-  parsed.isUrgentRequest = parsed.isDutyRequest && isUrgentWhatsAppDutyRequest(original);
+  const sourceScheduleIncomplete = !parsed.dutyDate || !parsed.dutyTime;
+  parsed.isUrgentRequest = parsed.isDutyRequest &&
+    (isUrgentWhatsAppDutyRequest(original) || sourceScheduleIncomplete);
+  parsed.urgentAutoScheduled = false;
+  if (parsed.isDutyRequest && sourceScheduleIncomplete) {
+    // A partial schedule is not reliable enough to publish as a scheduled trip.
+    // Publish it as an urgent duty using a fresh India-local slot, 30 minutes ahead.
+    // Both values are replaced together so a stale lone date/time cannot expire
+    // the duty immediately after it reaches the Driver app.
+    const urgentSlot = getIndiaDutyTimeDefaults(now, 30);
+    parsed.dutyDate = urgentSlot.futureDate;
+    parsed.dutyTime = urgentSlot.futureTime;
+    parsed.urgentAutoScheduled = true;
+  }
 
   const parsedDate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
   const validDate = !!parsed.dutyDate && /^20\d{2}-\d{2}-\d{2}$/.test(parsed.dutyDate) &&
@@ -1839,8 +1853,6 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     parsed.dropCity &&
     parsed.pickupCity.toLocaleLowerCase("en-IN") !== parsed.dropCity.toLocaleLowerCase("en-IN") &&
     parsed.vehicleType &&
-    !parsed.tripTypeInvalid &&
-    (!parsed.tripType || ["one_way", "round_trip", "local_booking"].includes(parsed.tripType)) &&
     validDate && validTime && validContact
   );
   return parsed;
@@ -1862,8 +1874,6 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
         !parsed.pickupCity || !parsed.dropCity ||
         parsed.pickupCity.toLocaleLowerCase("en-IN") === parsed.dropCity.toLocaleLowerCase("en-IN") ||
         !parsed.vehicleType ||
-        parsed.tripTypeInvalid ||
-        (parsed.tripType && !["one_way", "round_trip", "local_booking"].includes(parsed.tripType)) ||
         !parsed.dutyDate || !parsed.dutyTime ||
         !/^[6-9]\d{9}$/.test(String(parsed.contactPhone || ""))) {
       await client.query("ROLLBACK"); open = false; return { published: false, reason: "incomplete_or_not_a_request" };
@@ -1871,7 +1881,8 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
     const vendor = await client.query("SELECT id FROM users WHERE right(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'),10)=$1 AND role_mode IN ('vendor','both') LIMIT 2", [vendorPhone]);
     if (vendor.rowCount !== 1) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "vendor_account_mismatch" }; }
     const sourceHash = createWhatsAppSourceMessageHash(source.message_text, parsed.contactPhone);
-    const tripType = parsed.tripType || "one_way";
+    const tripType = ["one_way", "round_trip", "local_booking"].includes(parsed.tripType)
+      ? parsed.tripType : "one_way";
     const sourceIdentityKey = createWhatsAppDutyIdentityKey({ ...parsed, tripType }, parsed.contactPhone);
     const duty = await client.query(
       'INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash,source_identity_key) ' +
@@ -1885,7 +1896,11 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
       dutyId = duty.rows[0].id; inserted = true;
       await client.query("UPDATE admin_whatsapp_duties SET status='published',duty_id=$2,reviewed_at=now() WHERE id=$1", [inboxId, dutyId]);
       await client.query("INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES('whatsapp_duty_published','duty',$1,$2)",
-        [String(dutyId), JSON.stringify({ inboxId, admin: adminName || "admin", autoPublished: true })]);
+        [String(dutyId), JSON.stringify({
+          inboxId, admin: adminName || "admin", autoPublished: true,
+          urgentAutoScheduled: parsed.urgentAutoScheduled === true,
+          dutyDate: parsed.dutyDate, dutyTime: parsed.dutyTime
+        })]);
     } else {
       const existing = await client.query(
         "SELECT id FROM duties WHERE ($1::text IS NOT NULL AND source_identity_key=$1) OR source_message_hash=$2 ORDER BY CASE WHEN source_identity_key=$1 THEN 0 ELSE 1 END LIMIT 1",
@@ -1895,7 +1910,11 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
       dutyId = existing.rows[0].id;
       await client.query("UPDATE admin_whatsapp_duties SET status='published',duty_id=$2,reviewed_at=now() WHERE id=$1", [inboxId, dutyId]);
       await client.query("INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES('whatsapp_duty_duplicate_skipped','duty',$1,$2)",
-        [String(dutyId), JSON.stringify({ inboxId, admin: adminName || "admin", autoPublished: true })]);
+        [String(dutyId), JSON.stringify({
+          inboxId, admin: adminName || "admin", autoPublished: true, duplicate: true,
+          urgentAutoScheduled: parsed.urgentAutoScheduled === true,
+          dutyDate: parsed.dutyDate, dutyTime: parsed.dutyTime
+        })]);
     }
     await client.query("COMMIT"); open = false;
   } catch (error) {
@@ -2015,7 +2034,18 @@ function enrichWhatsAppAdminReviewText(row) {
   if (!parsed.isDutyRequest) return raw;
 
   const additions = [];
-  const routeLineVisible = raw.split(/\r?\n/).some(line =>
+  let responseText = raw;
+  const acceptedPhone = String(parsed.contactPhone || "");
+  if (extractUniqueIndianMobiles(raw).length > 1 && /^[6-9]\d{9}$/.test(acceptedPhone)) {
+    // The installed APK parser only accepts one contact. Keep the first
+    // selected contact visible in the review response and mask alternatives.
+    responseText = raw.replace(/(?:\+?91[\s-]?)?([6-9]\d{9})(?!\d)/g, match => {
+      const digits = match.replace(/\D/g, "");
+      const mobile = digits.length > 10 ? digits.slice(-10) : digits;
+      return mobile === acceptedPhone ? acceptedPhone : "[alternate contact omitted]";
+    });
+  }
+  const routeLineVisible = responseText.split(/\r?\n/).some(line =>
     line.toLocaleLowerCase("en-IN").includes(String(parsed.pickupCity || "").toLocaleLowerCase("en-IN")) &&
     line.toLocaleLowerCase("en-IN").includes(String(parsed.dropCity || "").toLocaleLowerCase("en-IN")) &&
     /\b(?:to|se)\b|से/i.test(line)
@@ -2024,12 +2054,12 @@ function enrichWhatsAppAdminReviewText(row) {
     additions.push(parsed.pickupCity + " to " + parsed.dropCity);
 
   const hasAbsoluteDate =
-    /\b20\d{2}-\d{2}-\d{2}\b|\b\d{1,2}[\/.-]\d{1,2}[\/.-](?:20)?\d{2}\b/.test(raw);
+    /\b20\d{2}-\d{2}-\d{2}\b|\b\d{1,2}[\/.-]\d{1,2}[\/.-](?:20)?\d{2}\b/.test(responseText);
   if (parsed.dutyDate && !hasAbsoluteDate)
     additions.push("Date: " + parsed.dutyDate);
 
   const hasVisibleTime =
-    /\b(?:[01]?\d|2[0-3])[:.]\d{2}\s*(?:am|pm)?\b|\b(?:1[0-2]|0?[1-9])\s*(?:am|pm)\b/i.test(raw);
+    /\b(?:[01]?\d|2[0-3])[:.]\d{2}\s*(?:am|pm)?\b|\b(?:1[0-2]|0?[1-9])\s*(?:am|pm)\b/i.test(responseText);
   if (parsed.dutyTime && !hasVisibleTime)
     additions.push("Time: " + parsed.dutyTime);
 
@@ -2052,8 +2082,8 @@ function enrichWhatsAppAdminReviewText(row) {
     additions.push("Vehicle: " + parsed.vehicleType);
 
   return additions.length
-    ? raw + "\n\n[Server extracted details for Admin review]\n" + additions.join("\n")
-    : raw;
+    ? responseText + "\n\n[Server extracted details for Admin review]\n" + additions.join("\n")
+    : responseText;
 }
 
 app.get("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
@@ -2111,12 +2141,13 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
     const pickup = String(b.pickupCity || b.pickup || "").trim().slice(0,120);
     const drop = String(b.dropCity || b.drop || "").trim().slice(0,120);
     const vehicle = String(b.vehicleType || b.vehicle || "").trim().slice(0,80);
-    const trip = String(b.tripType || "one_way").trim() || "one_way";
+    const requestedTripType = String(b.tripType || "").trim();
+    const trip = ["one_way","round_trip","local_booking"].includes(requestedTripType)
+      ? requestedTripType : "one_way";
     const dutyTime = String(b.dutyTime || "").trim();
     const dutyDate = String(b.dutyDate || "").trim();
-    if (!pickup || !drop || !vehicle || /^not specified$/i.test(vehicle) ||
-        !["one_way","round_trip","local_booking"].includes(trip))
-      return res.status(400).json({error:"Pickup, drop, vehicle और trip type की सही जानकारी जरूरी है"});
+    if (!pickup || !drop || !vehicle || /^not specified$/i.test(vehicle))
+      return res.status(400).json({error:"Pickup, drop और vehicle की जानकारी जरूरी है"});
     if (!dutyTime) return res.status(422).json({error:"ड्यूटी का समय नहीं मिला। समय भरकर ही Publish करें; entry Pending Review में रहेगी।"});
     if (!dutyDate) return res.status(422).json({error:"ड्यूटी की तारीख नहीं मिली। तारीख भरकर ही Publish करें; entry Pending Review में रहेगी।"});
     if (!/^20\d{2}-\d{2}-\d{2}$/.test(dutyDate))
