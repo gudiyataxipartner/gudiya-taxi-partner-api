@@ -1142,22 +1142,30 @@ function isWhatsAppDutyRequestMessage(value) {
     /\b(?:chahiye|chahie|chaahiye|needed|required)\b.{0,35}\b(?:gaadi|gadi|vehicle|car|cab|taxi|innova|crysta|ertiga|dzire|sedan|suv)\b/i.test(message) ||
     /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
   const dutyAvailable = /\b(?:duty|trip|booking)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
-  const structuredRoute =
-    (/\bpickup\s*[:=-]/i.test(message) && /\bdrop\s*[:=-]/i.test(message)) ||
-    /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+to\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message) ||
-    /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+से\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message);
+  // WhatsApp groups contain many formats: labelled Pickup/Drop, Hindi "से",
+  // English "to", arrows, and short hyphen routes. Keep the broad match guarded
+  // by a vehicle/contact/schedule clue to avoid importing ordinary conversation.
+  const hasPickupDropLabels =
+    /\bpick\s*up(?:\s*city)?\s*[:=-]/i.test(message) &&
+    /\bdrop(?:\s*city)?\s*[:=-]/i.test(message);
+  const hasRouteSeparator =
+    /\b[\p{L}][\p{L}\p{M} .']{1,45}\s*(?:\bto\b|\bse\b|से|->|→|➡|➜|[-–—])\s*[\p{L}][\p{L}\p{M} .']{1,65}\b/iu.test(message);
+  const structuredRoute = hasPickupDropLabels || hasRouteSeparator;
   const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
   const urgentDuty = isUrgentWhatsAppDutyRequest(message);
   const hasContact = extractUniqueIndianMobiles(message).length > 0;
   const hasScheduleSignal =
     /\b(?:date|time|reporting|one[\s-]*way|round[\s-]*trip|local)\b/i.test(message) ||
     /\b\d{1,2}[\/.-]\d{1,2}[\/.-]20\d{2}\b|\b\d{1,2}[:.]\d{2}\s*(?:am|pm)\b/i.test(message);
-  // A route plus any duty clue is enough to keep an incomplete real duty in
-  // Pending Review. Do not require a vehicle/contact/date/time at classification
-  // time: those are the details the Admin must be able to complete.
+  // Keep incomplete leads for Admin review even if their WhatsApp wording is
+  // abbreviated. A known vehicle with a contact or schedule is also actionable
+  // when the route is written as a dash/arrow or split across message lines.
   const structuredDutyCandidate = structuredRoute && (hasVehicle || hasContact || hasScheduleSignal);
+  const vehicleLeadCandidate = hasVehicle && (hasContact || hasScheduleSignal);
+  const pickupDropCandidate = hasPickupDropLabels && (hasContact || hasVehicle || hasScheduleSignal);
 
-  return requiredDuty || vehicleWanted || dutyAvailable || urgentDuty || structuredDutyCandidate;
+  return requiredDuty || vehicleWanted || dutyAvailable || urgentDuty ||
+    structuredDutyCandidate || vehicleLeadCandidate || pickupDropCandidate;
 }
 function cleanWhatsAppPosterName(value) {
   let name = String(value || "").trim();
@@ -2099,10 +2107,35 @@ app.get("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
     await ensureWhatsAppInboxSchema();
     const status = ["pending","published","ignored"].includes(String(req.query.status||"")) ? String(req.query.status) : "pending";
 
-    // Retry complete pending records using the backend parser. This recovers
-    // records that arrived before a parser fix or whose first publish attempt
-    // temporarily failed. The publisher locks each inbox row and deduplicates duties.
+    // Restore recent, not-manually-reviewed messages that an older classifier
+    // incorrectly marked ignored. Parser improvements can recover them without
+    // requiring WhatsApp to resend the original notification.
     if (status === "pending") {
+      const ignoredCandidates = await pool.query(
+        "SELECT id,message_text,sender_phone FROM admin_whatsapp_duties " +
+        "WHERE status='ignored' AND reviewed_at IS NULL AND created_at >= now() - INTERVAL '14 days' " +
+        "ORDER BY created_at DESC LIMIT 500"
+      );
+      for (const item of ignoredCandidates.rows) {
+        if (!isWhatsAppDutyRequestMessage(item.message_text)) continue;
+        const restored = await pool.query(
+          "UPDATE admin_whatsapp_duties SET status='pending' WHERE id=$1 AND status='ignored' AND reviewed_at IS NULL RETURNING id",
+          [item.id]
+        );
+        if (restored.rowCount) {
+          const parsed = parseWhatsAppDutyForAutoPublish(item.message_text, item.sender_phone || "");
+          if (parsed.complete) {
+            try { await autoPublishWhatsAppInboxDuty(item.id, parsed, req.admin?.username || "admin"); }
+            catch (error) {
+              console.warn("Recovered WhatsApp candidate auto-publish deferred:", JSON.stringify({
+                inboxId: item.id, message: error.message || "Unknown error"
+              }));
+            }
+          }
+        }
+      }
+
+      // Retry complete pending records after earlier parser or temporary publish failures.
       const retry = await pool.query(
         "SELECT id,message_text,sender_phone FROM admin_whatsapp_duties WHERE status='pending' ORDER BY created_at ASC LIMIT 200"
       );
