@@ -598,6 +598,27 @@ for (const test of incompleteCases) {
   console.log((test.expected ? "AUTO-PUBLISH" : "PENDING/IGNORED") + " — " + test.label);
 }
 
+const arrowRouteDuty =
+  "URGENT INNOVA CRYSTA REQUIRED\nJaipur ➡ Delhi\nTime: 7 PM\nContact: 9876543210";
+assert.equal(production.isWhatsAppDutyRequestMessage(arrowRouteDuty), true,
+  "Arrow-separated route duty messages must enter Pending Review");
+assert.equal(production.parseWhatsAppDutyForAutoPublish(arrowRouteDuty).complete, true,
+  "Arrow-separated route with urgent schedule must be auto-publishable");
+
+const hyphenRouteDuty =
+  "Innova Crysta required Jaipur - Delhi 7 PM 9876543210";
+assert.equal(production.isWhatsAppDutyRequestMessage(hyphenRouteDuty), true,
+  "Hyphen-separated route duty messages must be retained");
+assert.equal(production.parseWhatsAppDutyForAutoPublish(hyphenRouteDuty).complete, true,
+  "Hyphen-separated route with missing date must use urgent schedule");
+
+const labelledRouteWithoutColons =
+  "Vehicle required: Ertiga\nPickup Jaipur\nDrop Delhi\nDate 06/12/2026\nTime 8:30 AM\nContact 9876543210";
+assert.equal(production.isWhatsAppDutyRequestMessage(labelledRouteWithoutColons), true,
+  "Vehicle duty with pickup/drop labels must be retained");
+assert.equal(production.parseWhatsAppDutyForAutoPublish(labelledRouteWithoutColons).complete, true,
+  "Pickup/drop label duty must be publishable");
+
 // The existing expiry policy is intentionally unchanged.
 assert(source.includes("((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') <= (now() - INTERVAL '30 minutes')"),
   "Scheduled duty expiry must remain pickup date/time + 30 minutes");
