@@ -2007,13 +2007,84 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
     return res.status(201).json({ok:true,duplicate:!result.rowCount,ignored:!isDutyCandidate,item:result.rows[0]||null,autoPublished:autoPublish?.published===true,dutyId:autoPublish?.dutyId||null});
   } catch(e) { next(e); }
 });
+// Add server-normalized hints to the existing Admin APK response without changing
+// its packaged UI or writing synthetic text back into the original inbox record.
+function enrichWhatsAppAdminReviewText(row) {
+  const raw = String(row?.message_text || "");
+  const parsed = parseWhatsAppDutyForAutoPublish(raw, row?.sender_phone || "");
+  if (!parsed.isDutyRequest) return raw;
+
+  const additions = [];
+  const routeLineVisible = raw.split(/\r?\n/).some(line =>
+    line.toLocaleLowerCase("en-IN").includes(String(parsed.pickupCity || "").toLocaleLowerCase("en-IN")) &&
+    line.toLocaleLowerCase("en-IN").includes(String(parsed.dropCity || "").toLocaleLowerCase("en-IN")) &&
+    /\b(?:to|se)\b|से/i.test(line)
+  );
+  if (parsed.pickupCity && parsed.dropCity && !routeLineVisible)
+    additions.push(parsed.pickupCity + " to " + parsed.dropCity);
+
+  const hasAbsoluteDate =
+    /\b20\d{2}-\d{2}-\d{2}\b|\b\d{1,2}[\/.-]\d{1,2}[\/.-](?:20)?\d{2}\b/.test(raw);
+  if (parsed.dutyDate && !hasAbsoluteDate)
+    additions.push("Date: " + parsed.dutyDate);
+
+  const hasVisibleTime =
+    /\b(?:[01]?\d|2[0-3])[:.]\d{2}\s*(?:am|pm)?\b|\b(?:1[0-2]|0?[1-9])\s*(?:am|pm)\b/i.test(raw);
+  if (parsed.dutyTime && !hasVisibleTime)
+    additions.push("Time: " + parsed.dutyTime);
+
+  // The installed APK parser reads numbers from message_text, not sender_phone.
+  // Use the sender number only when the original message contains no number;
+  // never choose one if multiple contact numbers are present.
+  if (extractUniqueIndianMobiles(raw).length === 0 &&
+      /^[6-9]\d{9}$/.test(String(parsed.contactPhone || "")))
+    additions.push("Contact Number: " + parsed.contactPhone);
+
+  // Exact aliases understood by the installed APK's existing parser can be
+  // surfaced as a hint; other vehicle names remain untouched for manual review.
+  const apkVehicleTypes = new Set([
+    "Innova Crysta", "Innova", "Ertiga", "Dzire", "Swift",
+    "Sedan", "SUV", "Hatchback", "Bolero", "Tempo Traveller"
+  ]);
+  const hasRecognizedVehicle =
+    /\b(?:innova|crysta|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|suv|hatchback|bolero|tempo|traveller)\b/i.test(raw);
+  if (apkVehicleTypes.has(parsed.vehicleType) && !hasRecognizedVehicle)
+    additions.push("Vehicle: " + parsed.vehicleType);
+
+  return additions.length
+    ? raw + "\n\n[Server extracted details for Admin review]\n" + additions.join("\n")
+    : raw;
+}
+
 app.get("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
   try {
     await ensureWhatsAppInboxSchema();
     const status = ["pending","published","ignored"].includes(String(req.query.status||"")) ? String(req.query.status) : "pending";
+
+    // Retry complete pending records using the backend parser. This recovers
+    // records that arrived before a parser fix or whose first publish attempt
+    // temporarily failed. The publisher locks each inbox row and deduplicates duties.
+    if (status === "pending") {
+      const retry = await pool.query(
+        "SELECT id,message_text,sender_phone FROM admin_whatsapp_duties WHERE status='pending' ORDER BY created_at ASC LIMIT 200"
+      );
+      for (const item of retry.rows) {
+        const parsed = parseWhatsAppDutyForAutoPublish(item.message_text, item.sender_phone || "");
+        if (!parsed.complete) continue;
+        try {
+          await autoPublishWhatsAppInboxDuty(item.id, parsed, req.admin?.username || "admin");
+        } catch (error) {
+          console.warn("WhatsApp pending auto-publish retry deferred:", JSON.stringify({
+            inboxId: item.id, message: error.message || "Unknown error"
+          }));
+        }
+      }
+    }
+
     const r = await pool.query(`SELECT id,group_name,sender_name,sender_phone,message_text,status,duty_id,created_at
       FROM admin_whatsapp_duties WHERE status=$1 ORDER BY created_at DESC LIMIT 2000`,[status]);
-    res.json({duties:r.rows});
+    const duties = r.rows.map(row => ({ ...row, message_text: enrichWhatsAppAdminReviewText(row) }));
+    res.json({duties});
   } catch(e) { next(e); }
 });
 app.post("/api/admin/whatsapp-duties/:id/ignore", requireAdmin, async(req,res,next) => {
