@@ -1067,7 +1067,7 @@ function createWhatsAppDutyIdentityKey(duty, contactPhone) {
   const pickup = normalizePart(duty?.pickupCity || duty?.pickup || "");
   const drop = normalizePart(duty?.dropCity || duty?.drop || "");
   const vehicle = normalizePart(duty?.vehicleType || duty?.vehicle || "");
-  const trip = normalizePart(duty?.tripType || duty?.trip || "");
+  const trip = normalizePart(duty?.tripType || duty?.trip || "one way");
   const date = String(duty?.dutyDate || duty?.date || "").trim();
   const rawTime = String(duty?.dutyTime || duty?.time || "").trim();
   const timeMatch = rawTime.match(/^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/);
@@ -1771,6 +1771,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     [/\b(?:local\s*(?:booking|duty)?|city\s*booking)\b|लोकल बुकिंग|सिटी बुकिंग/i, "local_booking"],
     [/\b(?:one[\s-]*way|one[\s-]*side|single\s*side|drop\s*only)\b|वन वे|वन साइड|वन साईड|ड्रॉप/i, "one_way"]
   ].filter(([rx]) => rx.test(flat));
+  const hasExplicitTripType = /\btrip\s*type\s*[:=]/i.test(flat) || /ट्रिप\s*टाइप\s*[:=]/i.test(flat);
+  parsed.tripTypeInvalid = hasExplicitTripType && tripOptions.length === 0;
   if (tripOptions.length === 1) parsed.tripType = tripOptions[0][1];
   else if (tripOptions.length > 1) parsed.tripType = "";
 
@@ -1833,7 +1835,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     parsed.dropCity &&
     parsed.pickupCity.toLocaleLowerCase("en-IN") !== parsed.dropCity.toLocaleLowerCase("en-IN") &&
     parsed.vehicleType &&
-    ["one_way", "round_trip", "local_booking"].includes(parsed.tripType) &&
+    !parsed.tripTypeInvalid &&
+    (!parsed.tripType || ["one_way", "round_trip", "local_booking"].includes(parsed.tripType)) &&
     validDate && validTime && validContact
   );
   return parsed;
@@ -1855,7 +1858,8 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
         !parsed.pickupCity || !parsed.dropCity ||
         parsed.pickupCity.toLocaleLowerCase("en-IN") === parsed.dropCity.toLocaleLowerCase("en-IN") ||
         !parsed.vehicleType ||
-        !["one_way", "round_trip", "local_booking"].includes(parsed.tripType) ||
+        parsed.tripTypeInvalid ||
+        (parsed.tripType && !["one_way", "round_trip", "local_booking"].includes(parsed.tripType)) ||
         !parsed.dutyDate || !parsed.dutyTime ||
         !/^[6-9]\d{9}$/.test(String(parsed.contactPhone || ""))) {
       await client.query("ROLLBACK"); open = false; return { published: false, reason: "incomplete_or_not_a_request" };
@@ -1863,12 +1867,13 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
     const vendor = await client.query("SELECT id FROM users WHERE right(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'),10)=$1 AND role_mode IN ('vendor','both') LIMIT 2", [vendorPhone]);
     if (vendor.rowCount !== 1) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "vendor_account_mismatch" }; }
     const sourceHash = createWhatsAppSourceMessageHash(source.message_text, parsed.contactPhone);
-    const sourceIdentityKey = createWhatsAppDutyIdentityKey(parsed, parsed.contactPhone);
+    const tripType = parsed.tripType || "one_way";
+    const sourceIdentityKey = createWhatsAppDutyIdentityKey({ ...parsed, tripType }, parsed.contactPhone);
     const duty = await client.query(
       'INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash,source_identity_key) ' +
       "VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी','whatsapp',NULL,$10,$11,$12,$13) " +
       "ON CONFLICT DO NOTHING RETURNING id",
-      [vendor.rows[0].id, parsed.pickupCity, parsed.dropCity, parsed.vehicleType, parsed.tripType, parsed.dutyDate || null, parsed.dutyTime ? parsed.dutyTime + ":00" : null,
+      [vendor.rows[0].id, parsed.pickupCity, parsed.dropCity, parsed.vehicleType, tripType, parsed.dutyDate || null, parsed.dutyTime ? parsed.dutyTime + ":00" : null,
        parsed.payoutRupees === "" ? null : Math.round(Number(parsed.payoutRupees) * 100), String(source.message_text).slice(0, 1000),
        getWhatsAppPosterName(source.sender_name, source.group_name), parsed.contactPhone, sourceHash, sourceIdentityKey]
     );
@@ -2028,7 +2033,7 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
     const pickup = String(b.pickupCity || b.pickup || "").trim().slice(0,120);
     const drop = String(b.dropCity || b.drop || "").trim().slice(0,120);
     const vehicle = String(b.vehicleType || b.vehicle || "").trim().slice(0,80);
-    const trip = String(b.tripType || "").trim();
+    const trip = String(b.tripType || "one_way").trim() || "one_way";
     const dutyTime = String(b.dutyTime || "").trim();
     const dutyDate = String(b.dutyDate || "").trim();
     if (!pickup || !drop || !vehicle || /^not specified$/i.test(vehicle) ||
@@ -2066,7 +2071,7 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
     }
     // This is the explicit Admin "Review complete – Publish" path.
     // The Admin has supplied and the API has already validated pickup, drop,
-    // vehicle, trip type, date, time and contact above. Do not reject a manually
+    // vehicle, optional trip type (defaulting to ONE WAY), date, time and contact above. Do not reject a manually
     // reviewed duty merely because its WhatsApp text omits REQUIRED/NEED wording.
     // Availability/empty-vehicle advertisements remain blocked by the guard above.
     // Either the message's listed contact number OR the WhatsApp sender's
@@ -2176,11 +2181,12 @@ app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
       });
     }
 
-    const sourceIdentityKey = createWhatsAppDutyIdentityKey(parsed, contactPhone);
+    const tripType = parsed.tripType || "one_way";
+    const sourceIdentityKey = createWhatsAppDutyIdentityKey({ ...parsed, tripType }, contactPhone);
     const inserted = await pool.query(
       "INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash,source_identity_key) VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी','whatsapp',NULL,$10,$11,$12,$13) ON CONFLICT DO NOTHING RETURNING id,created_at,status",
       [
-        req.auth.user_id, parsed.pickupCity, parsed.dropCity, parsed.vehicleType, parsed.tripType,
+        req.auth.user_id, parsed.pickupCity, parsed.dropCity, parsed.vehicleType, tripType,
         parsed.dutyDate, parsed.dutyTime + ":00",
         parsed.payoutRupees === "" ? null : Math.round(Number(parsed.payoutRupees) * 100),
         message, getWhatsAppPosterName(senderName, groupName), contactPhone, hash, sourceIdentityKey
