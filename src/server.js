@@ -1681,7 +1681,7 @@ app.get("/api/driver-verification", requireAuth, async (req, res, next) => {
 
 
 // Backend-side auto parsing keeps the currently installed Admin APK compatible.
-// Auto-publish only when Pickup, Drop, Date, Time, Mobile, Vehicle and Trip Type are all present and valid. Anything missing stays in Pending Review.
+// Auto-publish requires Pickup, Drop, Vehicle, a valid date/time slot and one valid contact. Trip Type is optional and defaults to ONE WAY; incomplete duties stay in Pending Review unless an urgent 30-minute slot is assigned.
 // Convert the current server time to India-local date/time without relying on the Render host timezone.
 function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {
   const parts = new Intl.DateTimeFormat("en-GB", {
