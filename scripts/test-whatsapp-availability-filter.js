@@ -16,6 +16,7 @@ const helpers = [
   section("function isWhatsAppAvailableVehicleMessage(value) {", "\nfunction cleanWhatsAppPosterName", "WhatsApp message classifiers"),
   section("function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {", "\nfunction parseWhatsAppDutyForAutoPublish", "India-local urgent time defaults"),
   section('function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()) {', '\nasync function autoPublishWhatsAppInboxDuty', 'WhatsApp auto parser'),
+  section('function enrichWhatsAppAdminReviewText(row) {', '\napp.get("/api/admin/whatsapp-duties"', 'Admin Pending Review response enrichment'),
 ].join("\n");
 
 const production = new Function(
@@ -188,6 +189,39 @@ const hindiRequest =
 assert.equal(production.parseWhatsAppDutyForAutoPublish(hindiRequest).complete, true,
   "Hindi gadi chahiye message with all details must auto-publish");
 console.log("AUTO-PUBLISH — Hindi गाड़ी चाहिए message with all six details");
+
+// The currently installed Admin APK parses message_text rather than sender_phone.
+// Verify the backend adds a review-only contact hint when the message itself has
+// no number, and normalizes separately labelled route fields for the old parser.
+const pendingWithoutInlinePhone =
+  "REQUIRED\\nPickup: Jaipur\\nDrop: Delhi\\nVehicle: Ertiga\\nDate: 05/12/2026\\nTime: 10:30 AM";
+const enrichedPending = production.enrichWhatsAppAdminReviewText({
+  message_text: pendingWithoutInlinePhone,
+  sender_phone: "9414212892"
+});
+assert.match(enrichedPending, /Jaipur to Delhi/i,
+  "Separate Pickup/Drop fields must be normalized into a route the installed APK can parse");
+assert.match(enrichedPending, /Contact Number: 9414212892/,
+  "A valid sender number must be surfaced when the message has no contact number");
+assert.doesNotMatch(enrichedPending, /Trip Type:/i,
+  "Server response enrichment must not add a Trip Type field");
+const twoPhonesMessage =
+  "REQUIRED Ertiga Jaipur to Delhi 05/12/2026 10:30 AM 9414212892 9876543210";
+const twoPhonesEnriched = production.enrichWhatsAppAdminReviewText({
+  message_text: twoPhonesMessage,
+  sender_phone: "9123456789"
+});
+assert.doesNotMatch(twoPhonesEnriched, /Contact Number:/i,
+  "The server must not choose between multiple numbers already in a message");
+assert.equal(
+  production.enrichWhatsAppAdminReviewText({message_text:"Good morning group",sender_phone:"9414212892"}),
+  "Good morning group",
+  "Ordinary chat must not receive synthetic duty details"
+);
+console.log("ADMIN COMPATIBILITY — normalized Pending Review route and contact hints without APK changes");
+
+assert.match(source, /await autoPublishWhatsAppInboxDuty\\(item\\.id, parsed/,
+  "Opening the existing Pending Review inbox must retry complete pending duties server-side");
 
 const requiredWithoutVehicle =
   "REQUIRED\nPickup: Jaipur\nDrop: Kota\nDate: 04/12/2026\nTime: 10:00 AM\nContact: 9876543210";
