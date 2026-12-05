@@ -1766,10 +1766,11 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     [/\bfortuner\b/i, "Fortuner"], [/\bxuv(?:\s*700|\s*500)?\b/i, "XUV"], [/\bthar\b/i, "Thar"],
     [/\bsmall\s+car\b/i, "Small Car"], [/\bmini\s*bus\b/i, "Mini Bus"], [/\bbus\b/i, "Bus"]
   ];
+  const vehicleText = flat.replace(/[.]{2,}/g, " ");
   const matchedVehicles = [];
   for (const [rx, value] of vehicles) {
-    if (!rx.test(flat)) continue;
-    if (value === "Innova" && /\binnova\s*(?:crysta|hycross)\b/i.test(flat)) continue;
+    if (!rx.test(vehicleText)) continue;
+    if (value === "Innova" && /\binnova\s*(?:crysta|hycross)\b/i.test(vehicleText)) continue;
     matchedVehicles.push(value);
   }
   const uniqueVehicles = [...new Set(matchedVehicles)];
