@@ -1710,7 +1710,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   const original = String(raw || "").normalize("NFKC")
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
     // Some Android notification payloads contain escaped line breaks literally.
-    .replace(/\\r?\\n/g, "\n");
+    .replace(/\\r\\n/g, "\n").replace(/\\n/g, "\n");
   const flat = original.replace(/\s+/g, " ").trim();
   const messagePhones = extractUniqueIndianMobiles(original);
   const parsed = {
