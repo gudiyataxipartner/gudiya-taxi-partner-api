@@ -209,6 +209,11 @@ assert.doesNotMatch(enrichedPending, /Trip Type:/i,
   "Server response enrichment must not add a Trip Type field");
 const twoPhonesMessage =
   "REQUIRED Ertiga Jaipur to Delhi 05/12/2026 10:30 AM 9414212892 9876543210";
+const twoPhonesParsed = production.parseWhatsAppDutyForAutoPublish(twoPhonesMessage, "9123456789");
+assert.equal(twoPhonesParsed.complete, true,
+  "Multiple valid phone numbers must not prevent auto-publish");
+assert.equal(twoPhonesParsed.contactPhone, "9414212892",
+  "First valid mobile number in the message must be selected over later numbers and sender phone");
 const twoPhonesEnriched = production.enrichWhatsAppAdminReviewText({
   message_text: twoPhonesMessage,
   sender_phone: "9123456789"
@@ -217,6 +222,10 @@ assert.match(twoPhonesEnriched, /9414212892/,
   "The server must retain the first valid mobile selected from a multi-number duty");
 assert.doesNotMatch(twoPhonesEnriched, /9876543210|9123456789/,
   "Alternative mobile numbers must be masked in the installed APK review response");
+const inlineRouteWithSchedule = production.parseWhatsAppDutyForAutoPublish(twoPhonesMessage, "9123456789");
+assert.equal(inlineRouteWithSchedule.pickupCity, "Jaipur");
+assert.equal(inlineRouteWithSchedule.dropCity, "Delhi",
+  "Date, time and phone values must not be absorbed into the Drop city");
 assert.equal(
   production.enrichWhatsAppAdminReviewText({message_text:"Good morning group",sender_phone:"9414212892"}),
   "Good morning group",
@@ -476,6 +485,11 @@ assert.equal(production.isWhatsAppDutyRequestMessage(jdToursRequest), true,
 const jdToursParsed = production.parseWhatsAppDutyForAutoPublish(jdToursRequest);
 assert.equal(jdToursParsed.complete, true,
   "A genuine Jd_tours duty without a complete schedule must auto-publish as urgent");
+assert.equal(jdToursParsed.pickupCity, "JAIPUR",
+  "Escaped notification line breaks must not become part of the pickup city");
+assert.equal(jdToursParsed.dropCity, "KOTA");
+assert.equal(jdToursParsed.vehicleType, "Innova Crysta",
+  "Dotted Innova Crysta spelling must normalize to one vehicle type");
 assert.equal(jdToursParsed.urgentAutoScheduled, true);
 console.log("AUTO-PUBLISH — Jd_tours REQUIRED duty without date uses urgent schedule");
 
@@ -507,11 +521,13 @@ const incompleteCases = [
   {
     label: "Missing both date and time is auto-published as urgent",
     expected: true,
+    requiresUrgent: true,
     message: "REQUIRED INNOVA CRYSTA\nPickup: Ranthambore\nDrop: Delhi Airport\nContact: 9414212892",
   },
   {
     label: "Missing time is auto-published as urgent",
     expected: true,
+    requiresUrgent: true,
     message: "REQUIRED INNOVA CRYSTA\nPickup: Ranthambore\nDrop: Delhi Airport\nDate: 04/12/2026\nContact: 9414212892",
   },
   {
@@ -551,8 +567,9 @@ for (const test of incompleteCases) {
   const parsed = production.parseWhatsAppDutyForAutoPublish(test.message);
   assert.equal(parsed.complete, test.expected, test.label);
   if (test.contact) assert.equal(parsed.contactPhone, test.contact, "Multiple numbers must select the first valid contact");
-  if (test.expected && (!/\d{4}-\d{2}-\d{2}/.test(test.message) || !/\d{1,2}[:.]\d{2}/.test(test.message))) {
+  if (test.requiresUrgent) {
     assert.equal(parsed.urgentAutoScheduled, true, test.label + " must use urgent auto-scheduling");
+    assert.equal(parsed.isUrgentRequest, true, test.label + " must be marked urgent");
   }
   console.log((test.expected ? "AUTO-PUBLISH" : "PENDING/IGNORED") + " — " + test.label);
 }
