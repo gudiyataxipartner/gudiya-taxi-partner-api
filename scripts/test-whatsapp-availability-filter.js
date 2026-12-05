@@ -129,6 +129,34 @@ for (const test of availabilityCases) {
   console.log((actual ? "IGNORED" : "DUTY-ELIGIBLE") + " — " + test.label);
 }
 
+// Ordinary group conversation must not clutter the duty Pending Review inbox.
+const ordinaryGroupMessages = [
+  "Good morning everyone",
+  "Thank you bhai",
+  "Payment received, thanks",
+  "Admin please check the group",
+  "Meeting kal 5 baje hai"
+];
+for (const message of ordinaryGroupMessages) {
+  assert.equal(production.isWhatsAppDutyRequestMessage(message), false,
+    "Ordinary group chat must be ignored instead of entering Pending Review: " + message);
+}
+assert.equal(production.isWhatsAppDutyRequestMessage("Good morning 9876543210"), false,
+  "A phone number by itself must not turn ordinary chat into a duty lead");
+console.log("IGNORED — ordinary group conversation and phone-only messages");
+
+// A route with schedule/contact details is a duty candidate even when vehicle type
+// is missing; it must be visible in Pending Review, never auto-published.
+const routeMissingVehicle =
+  "Pickup: Jaipur\\nDrop: Delhi\\nDate: 04/12/2026\\nTime: 7:30 AM\\nContact: 9414212892";
+const routeMissingVehicleParsed = production.parseWhatsAppDutyForAutoPublish(routeMissingVehicle);
+assert.equal(routeMissingVehicleParsed.isDutyRequest, true,
+  "Structured route/date/time/contact without vehicle must be a reviewable duty candidate");
+assert.equal(routeMissingVehicleParsed.complete, false,
+  "A duty without vehicle type must remain in Pending Review");
+assert.equal(routeMissingVehicleParsed.vehicleType, "");
+console.log("PENDING REVIEW — structured duty with missing vehicle type");
+
 const completeRequest =
   "REQUIRED\nINNOVA CRYSTA\nPickup: Ranthambore\nDrop: Delhi Airport\nDate: 04/12/2026\nTime: 7:30 AM\nContact Number: 9414212892";
 const parsedComplete = production.parseWhatsAppDutyForAutoPublish(completeRequest);
