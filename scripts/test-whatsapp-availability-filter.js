@@ -194,7 +194,7 @@ console.log("AUTO-PUBLISH — Hindi गाड़ी चाहिए message with
 // Verify the backend adds a review-only contact hint when the message itself has
 // no number, and normalizes separately labelled route fields for the old parser.
 const pendingWithoutInlinePhone =
-  "REQUIRED\\nPickup: Jaipur\\nDrop: Delhi\\nVehicle: Ertiga\\nDate: 05/12/2026\\nTime: 10:30 AM";
+  "REQUIRED\nPickup: Jaipur\nDrop: Delhi\nVehicle: Ertiga\nDate: 05/12/2026\nTime: 10:30 AM";
 const enrichedPending = production.enrichWhatsAppAdminReviewText({
   message_text: pendingWithoutInlinePhone,
   sender_phone: "9414212892"
