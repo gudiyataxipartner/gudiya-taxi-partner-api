@@ -220,7 +220,7 @@ assert.equal(
 );
 console.log("ADMIN COMPATIBILITY — normalized Pending Review route and contact hints without APK changes");
 
-assert.match(source, /await autoPublishWhatsAppInboxDuty\\(item\\.id, parsed/,
+assert.ok(source.includes("await autoPublishWhatsAppInboxDuty(item.id, parsed"),
   "Opening the existing Pending Review inbox must retry complete pending duties server-side");
 
 const requiredWithoutVehicle =
