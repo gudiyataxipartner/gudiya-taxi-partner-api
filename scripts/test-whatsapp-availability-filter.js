@@ -21,7 +21,7 @@ const helpers = [
 
 const production = new Function(
   helpers +
-  "\nreturn {isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,parseWhatsAppDutyForAutoPublish};"
+  "\nreturn {isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,parseWhatsAppDutyForAutoPublish,enrichWhatsAppAdminReviewText};"
 )();
 
 const availabilityCases = [
