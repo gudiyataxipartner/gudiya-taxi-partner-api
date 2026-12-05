@@ -1148,12 +1148,16 @@ function isWhatsAppDutyRequestMessage(value) {
     /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+से\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message);
   const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
   const urgentDuty = isUrgentWhatsAppDutyRequest(message);
-  const structuredDuty = structuredRoute &&
-    extractUniqueIndianMobiles(message).length === 1 &&
-    (/\b(?:date|time|reporting|one[\s-]*way|round[\s-]*trip|local)\b/i.test(message) ||
-      /\b\d{1,2}[\/.-]\d{1,2}[\/.-]20\d{2}\b|\b\d{1,2}[:.]\d{2}\s*(?:am|pm)\b/i.test(message));
+  const hasContact = extractUniqueIndianMobiles(message).length > 0;
+  const hasScheduleSignal =
+    /\b(?:date|time|reporting|one[\s-]*way|round[\s-]*trip|local)\b/i.test(message) ||
+    /\b\d{1,2}[\/.-]\d{1,2}[\/.-]20\d{2}\b|\b\d{1,2}[:.]\d{2}\s*(?:am|pm)\b/i.test(message);
+  // A route plus any duty clue is enough to keep an incomplete real duty in
+  // Pending Review. Do not require a vehicle/contact/date/time at classification
+  // time: those are the details the Admin must be able to complete.
+  const structuredDutyCandidate = structuredRoute && (hasVehicle || hasContact || hasScheduleSignal);
 
-  return requiredDuty || vehicleWanted || dutyAvailable || urgentDuty || (hasVehicle && structuredDuty);
+  return requiredDuty || vehicleWanted || dutyAvailable || urgentDuty || structuredDutyCandidate;
 }
 function cleanWhatsAppPosterName(value) {
   let name = String(value || "").trim();
@@ -1966,7 +1970,10 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
     const contactPhone = extractIndianMobile(message) || extractIndianMobile(senderPhone);
     const hash = createWhatsAppSourceMessageHash(message, contactPhone || senderPhone);
     const isAvailableVehicle = isWhatsAppAvailableVehicleMessage(message);
-    const initialStatus = isAvailableVehicle ? "ignored" : "pending";
+    const isDutyCandidate = !isAvailableVehicle && isWhatsAppDutyRequestMessage(message);
+    // Do not flood Pending Review with normal group conversation. Only messages
+    // that look like a duty request/lead enter the review workflow.
+    const initialStatus = isDutyCandidate ? "pending" : "ignored";
     const result = await queryWhatsAppInboxInsertWithRetry(`INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status)
       VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO UPDATE SET status='pending',reviewed_at=NULL WHERE admin_whatsapp_duties.status='ignored' AND admin_whatsapp_duties.reviewed_at IS NULL AND $6='pending' RETURNING id,status`,
       [groupName,senderName||null,/^[6-9]\d{9}$/.test(senderPhone)?senderPhone:null,message,hash,initialStatus]);
@@ -1997,7 +2004,7 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
         );
       }
     }
-    return res.status(201).json({ok:true,duplicate:!result.rowCount,ignored:isAvailableVehicle,item:result.rows[0]||null,autoPublished:autoPublish?.published===true,dutyId:autoPublish?.dutyId||null});
+    return res.status(201).json({ok:true,duplicate:!result.rowCount,ignored:!isDutyCandidate,item:result.rows[0]||null,autoPublished:autoPublish?.published===true,dutyId:autoPublish?.dutyId||null});
   } catch(e) { next(e); }
 });
 app.get("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
@@ -2154,6 +2161,9 @@ app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
     if (!groupName || !message) return res.status(400).json({ error: "WhatsApp group and message are required" });
     if (isWhatsAppAvailableVehicleMessage(message)) {
       return res.json({ ok: true, ignored: true, reason: "Available vehicle information is not a duty and was not published" });
+    }
+    if (!isWhatsAppDutyRequestMessage(message)) {
+      return res.json({ ok: true, ignored: true, reason: "WhatsApp message does not contain a recognizable duty request or booking lead" });
     }
 
     const parsed = parseWhatsAppDutyForAutoPublish(message, senderPhone);
