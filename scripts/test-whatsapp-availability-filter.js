@@ -309,30 +309,30 @@ console.log("AUTO-PUBLISH — Duty uplabdh hai keyword recognized");
 
 const urgentNow = new Date("2026-12-03T15:00:00.000Z"); // 20:30 Asia/Kolkata
 const urgentBothMissing =
-  "URGENT GADI CHAHIYE\nJaipur to Delhi\nContact 9414212892";
+  "URGENT GADI CHAHIYE\nJaipur to Delhi\nVehicle: Ertiga\nContact 9414212892";
 const urgentBothParsed = production.parseWhatsAppDutyForAutoPublish(urgentBothMissing, "", urgentNow);
 assert.equal(urgentBothParsed.isUrgentRequest, true);
-assert.equal(urgentBothParsed.complete, true,
-  "Urgent duty may fill only missing Date and Time with India-local defaults");
-assert.equal(urgentBothParsed.dutyDate, "2026-12-03");
-assert.equal(urgentBothParsed.dutyTime, "21:00");
-console.log("URGENT AUTO-PUBLISH — missing Date and Time default to today and current time + 30 minutes");
+assert.equal(urgentBothParsed.complete, false,
+  "Urgent wording must not invent missing Date or Time");
+assert.equal(urgentBothParsed.dutyDate, "");
+assert.equal(urgentBothParsed.dutyTime, "");
+console.log("PENDING REVIEW — urgent duty without Date and Time");
 
 const urgentDateOnlyMissing =
-  "GADI ABHI CHAHIYE\nJaipur to Delhi\nTime 9:30 PM\nCall 9001520070";
+  "GADI ABHI CHAHIYE\nJaipur to Delhi\nVehicle: Ertiga\nTime 9:30 PM\nCall 9001520070";
 const urgentDateParsed = production.parseWhatsAppDutyForAutoPublish(urgentDateOnlyMissing, "", urgentNow);
-assert.equal(urgentDateParsed.complete, true);
-assert.equal(urgentDateParsed.dutyDate, "2026-12-03");
+assert.equal(urgentDateParsed.complete, false);
+assert.equal(urgentDateParsed.dutyDate, "");
 assert.equal(urgentDateParsed.dutyTime, "21:30");
-console.log("URGENT AUTO-PUBLISH — only missing Date is defaulted");
+console.log("PENDING REVIEW — urgent duty without Date");
 
 const urgentTimeOnlyMissing =
-  "URGENT GADI CHAHIYE\nJaipur to Delhi\nDate 04/12/2026\nCall 9001520070";
+  "URGENT GADI CHAHIYE\nJaipur to Delhi\nVehicle: Ertiga\nDate 04/12/2026\nCall 9001520070";
 const urgentTimeParsed = production.parseWhatsAppDutyForAutoPublish(urgentTimeOnlyMissing, "", urgentNow);
-assert.equal(urgentTimeParsed.complete, true);
+assert.equal(urgentTimeParsed.complete, false);
 assert.equal(urgentTimeParsed.dutyDate, "2026-12-04");
-assert.equal(urgentTimeParsed.dutyTime, "21:00");
-console.log("URGENT AUTO-PUBLISH — only missing Time is defaulted");
+assert.equal(urgentTimeParsed.dutyTime, "");
+console.log("PENDING REVIEW — urgent duty without Time");
 
 const urgentStillMissingPickup =
   "URGENT GADI CHAHIYE\nDrop: Delhi\nCall 9001520070";
