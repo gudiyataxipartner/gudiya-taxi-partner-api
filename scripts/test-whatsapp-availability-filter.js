@@ -148,7 +148,7 @@ console.log("IGNORED — ordinary group conversation and phone-only messages");
 // A route with schedule/contact details is a duty candidate even when vehicle type
 // is missing; it must be visible in Pending Review, never auto-published.
 const routeMissingVehicle =
-  "Pickup: Jaipur\\nDrop: Delhi\\nDate: 04/12/2026\\nTime: 7:30 AM\\nContact: 9414212892";
+  "Pickup: Jaipur\nDrop: Delhi\nDate: 04/12/2026\nTime: 7:30 AM\nContact: 9414212892";
 const routeMissingVehicleParsed = production.parseWhatsAppDutyForAutoPublish(routeMissingVehicle);
 assert.equal(routeMissingVehicleParsed.isDutyRequest, true,
   "Structured route/date/time/contact without vehicle must be a reviewable duty candidate");
