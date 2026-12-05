@@ -1836,7 +1836,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   // a date/time already present in the group message. Always schedule it 30
   // minutes from India-local now so the duty is immediately actionable.
   const hasUrgencyMarker =
-    /\\b(?:urgent(?:ly)?|immediate(?:ly)?|asap|turant|turunt|turrant|tatkal|tatkaal|jaldi|foran|abhi)\\b|अभी|तुरंत|तत्काल|फौरन|जल्दी|अर्जेंट/i.test(original);
+    /\b(?:urgent(?:ly)?|immediate(?:ly)?|asap|turant|turunt|turrant|tatkal|tatkaal|jaldi|foran|abhi)\b|अभी|तुरंत|तत्काल|फौरन|जल्दी|अर्जेंट/i.test(original);
   const explicitUrgentDuty = parsed.isDutyRequest && hasUrgencyMarker;
   parsed.isUrgentRequest = parsed.isDutyRequest &&
     (isUrgentWhatsAppDutyRequest(original) || explicitUrgentDuty || sourceScheduleIncomplete);
