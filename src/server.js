@@ -1832,14 +1832,18 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
 
   parsed.isDutyRequest = isWhatsAppDutyRequestMessage(original);
   const sourceScheduleIncomplete = !parsed.dutyDate || !parsed.dutyTime;
+  // Any explicit URGENT/TURANT marker on a genuine duty takes priority over
+  // a date/time already present in the group message. Always schedule it 30
+  // minutes from India-local now so the duty is immediately actionable.
+  const hasUrgencyMarker =
+    /\\b(?:urgent(?:ly)?|immediate(?:ly)?|asap|turant|turunt|turrant|tatkal|tatkaal|jaldi|foran|abhi)\\b|अभी|तुरंत|तत्काल|फौरन|जल्दी|अर्जेंट/i.test(original);
+  const explicitUrgentDuty = parsed.isDutyRequest && hasUrgencyMarker;
   parsed.isUrgentRequest = parsed.isDutyRequest &&
-    (isUrgentWhatsAppDutyRequest(original) || sourceScheduleIncomplete);
+    (isUrgentWhatsAppDutyRequest(original) || explicitUrgentDuty || sourceScheduleIncomplete);
   parsed.urgentAutoScheduled = false;
-  if (parsed.isDutyRequest && sourceScheduleIncomplete) {
-    // A partial schedule is not reliable enough to publish as a scheduled trip.
-    // Publish it as an urgent duty using a fresh India-local slot, 30 minutes ahead.
-    // Both values are replaced together so a stale lone date/time cannot expire
-    // the duty immediately after it reaches the Driver app.
+  if (parsed.isDutyRequest && (sourceScheduleIncomplete || hasUrgencyMarker)) {
+    // A partial schedule or explicit urgency marker uses a fresh India-local
+    // slot 30 minutes ahead. Replace date and time together.
     const urgentSlot = getIndiaDutyTimeDefaults(now, 30);
     parsed.dutyDate = urgentSlot.futureDate;
     parsed.dutyTime = urgentSlot.futureTime;
