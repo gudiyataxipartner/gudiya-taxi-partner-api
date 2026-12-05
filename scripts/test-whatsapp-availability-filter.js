@@ -303,6 +303,30 @@ assert.equal(urgentOnlyTimeMissing.dutyDate, urgentSlot.futureDate);
 assert.equal(urgentOnlyTimeMissing.dutyTime, urgentSlot.futureTime);
 assert.equal(urgentOnlyTimeMissing.complete, true);
 
+const urgentWithCompleteSchedule =
+  "URGENT\nPickup: Jaipur\nDrop: Kota\nVehicle: Ertiga\nDate: 04/12/2026\nTime: 11:00 PM\nContact: 9876543210";
+const explicitUrgentComplete = production.parseWhatsAppDutyForAutoPublish(
+  urgentWithCompleteSchedule, "", testNow
+);
+assert.equal(explicitUrgentComplete.isUrgentRequest, true);
+assert.equal(explicitUrgentComplete.urgentAutoScheduled, true,
+  "An explicit URGENT marker must replace even a complete existing schedule");
+assert.equal(explicitUrgentComplete.dutyDate, urgentSlot.futureDate);
+assert.equal(explicitUrgentComplete.dutyTime, urgentSlot.futureTime);
+assert.equal(explicitUrgentComplete.complete, true);
+
+const turantWithCompleteSchedule =
+  "TURANT GADI CHAHIYE\nPickup: Jaipur\nDrop: Delhi\nVehicle: Innova Crysta\nDate: 10/12/2026\nTime: 06:00 AM\nContact: 9414212892";
+const explicitTurantComplete = production.parseWhatsAppDutyForAutoPublish(
+  turantWithCompleteSchedule, "", testNow
+);
+assert.equal(explicitTurantComplete.isUrgentRequest, true);
+assert.equal(explicitTurantComplete.urgentAutoScheduled, true,
+  "A TURANT marker must schedule a complete duty 30 minutes ahead");
+assert.equal(explicitTurantComplete.dutyDate, urgentSlot.futureDate);
+assert.equal(explicitTurantComplete.dutyTime, urgentSlot.futureTime);
+assert.equal(explicitTurantComplete.complete, true);
+
 const nonUrgentMissingDate =
   "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Kota\nTime: 10:00 AM\nContact: 9876543210";
 const nonUrgentDateParsed = production.parseWhatsAppDutyForAutoPublish(nonUrgentMissingDate, "", testNow);
