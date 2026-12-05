@@ -1733,11 +1733,13 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     .map(x => x.replace(/[📍🛣️🚘🚕🚖🚗🛄⏰📅💰☎️📞➡️🙏✨⭐🔥]/gu, " ").replace(/\*/g, "").trim())
     .filter(Boolean);
 
-  const pickupLine = lines.find(x => /^(?:pickup(?:[\s_-]*city)?|from)\s*[:=_-]+/i.test(x));
-  const dropLine = lines.find(x => /^(?:drop(?:[\s_-]*city)?|to|destination)\s*[:=_-]+/i.test(x));
+  const pickupLabel = /^(?:pickup(?:[\s_-]*city)?|from)(?:\s*[:=_-]\s*|\s+)(.+)$/i;
+  const dropLabel = /^(?:drop(?:[\s_-]*city)?|to|destination)(?:\s*[:=_-]\s*|\s+)(.+)$/i;
+  const pickupLine = lines.find(x => pickupLabel.test(x));
+  const dropLine = lines.find(x => dropLabel.test(x));
   if (pickupLine && dropLine) {
-    parsed.pickupCity = pickupLine.replace(/^(?:pickup(?:[\s_-]*city)?|from)\s*[:=_-]+\s*/i, "").trim();
-    parsed.dropCity = dropLine.replace(/^(?:drop(?:[\s_-]*city)?|to|destination)\s*[:=_-]+\s*/i, "").trim();
+    parsed.pickupCity = pickupLine.replace(pickupLabel, "$1").trim();
+    parsed.dropCity = dropLine.replace(dropLabel, "$1").trim();
   }
 
   if (!parsed.pickupCity || !parsed.dropCity) {
@@ -1751,7 +1753,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         .replace(/^(?:gaadi|gadi|vehicle|car|cab|taxi|गाड़ी|गाड़ी|गाडी|कार|वाहन)\s*(?:chahiye|chahie|chaahiye|required|needed|चाहिए|चाहिये)\s*/i, "")
         .replace(vehiclePrefix, "")
         .trim();
-      const m = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|\s+\d{1,2}[\/.-]\d{1,2}[\/.-](?:20)?\d{2}\b|\s+(?:[01]?\d|2[0-3])[:.]\d{2}\s*(?:am|pm)?\b|\s+(?:\+?91[\s-]?)?[6-9]\d{9}\b|[,;]|$)/i);
+      const m = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➡|➜|[-–—])\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|\s+\d{1,2}[\/.-]\d{1,2}[\/.-](?:20)?\d{2}\b|\s+(?:[01]?\d|2[0-3])[:.]\d{2}\s*(?:am|pm)?\b|\s+(?:\+?91[\s-]?)?[6-9]\d{9}\b|[,;]|$)/i);
       if (m) {
         parsed.pickupCity = m[1].replace(/^[\s.:-]+|[\s.:-]+$/g, "").trim();
         parsed.dropCity = m[2].replace(/^[\s.:-]+|[\s.:-]+$/g, "").trim();
