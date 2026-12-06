@@ -94,6 +94,11 @@ try {
 async function sendPushToUserIds(userIds, title, body, extraData = {}) {
   if (!firebaseMessaging || !Array.isArray(userIds) || !userIds.length) return;
   try {
+    // Enforce one canonical title for every new-duty push, regardless of
+    // which posting/import route initiated the notification.
+    const pushTitle = String(extraData?.type || "") === "new_duty"
+      ? "गुड़िया टैक्सी पार्टनर पर नई ड्यूटी"
+      : title;
     const ids = [...new Set(userIds.map(String))];
     const found = await pool.query(
       "SELECT token FROM push_tokens WHERE user_id = ANY($1::bigint[])",
@@ -104,7 +109,7 @@ async function sendPushToUserIds(userIds, title, body, extraData = {}) {
       const batch = tokens.slice(i, i + 500);
       const data = Object.fromEntries(
         Object.entries({
-          title,
+          title: pushTitle,
           body,
           ...extraData,
         }).map(([key, value]) => [key, String(value ?? "")])
@@ -114,7 +119,7 @@ async function sendPushToUserIds(userIds, title, body, extraData = {}) {
         // Include a standard notification payload so Android can render the
         // requested title in the system tray while the app is in the background.
         // Keep the data payload too for foreground handling and tap routing.
-        notification: { title, body },
+        notification: { title: pushTitle, body },
         data,
         android: {
           priority: "high",
