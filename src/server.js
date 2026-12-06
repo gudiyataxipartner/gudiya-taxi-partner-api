@@ -1949,7 +1949,7 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
   if (inserted) {
     broadcastDutyUpdate();
     void pool.query("SELECT id FROM users WHERE role_mode IN ('driver','both') AND id <> (SELECT user_id FROM duties WHERE id=$1)", [dutyId])
-      .then(r => sendPushToUserIds(r.rows.map(x => x.id), "नई WhatsApp ड्यूटी", parsed.pickupCity + " से " + parsed.dropCity + " के लिए नई ड्यूटी उपलब्ध है।", { type: "new_duty", dutyId }))
+      .then(r => sendPushToUserIds(r.rows.map(x => x.id), "गुड़िया टैक्सी पार्टनर पर नई ड्यूटी", parsed.pickupCity + " से " + parsed.dropCity + " के लिए नई ड्यूटी उपलब्ध है।", { type: "new_duty", dutyId }))
       .catch(e => console.warn("Auto-published WhatsApp duty notification failed:", e.message));
   }
   return { published: true, dutyId, duplicate: !inserted };
@@ -2280,7 +2280,7 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
     client.release(); client = null;
     broadcastDutyUpdate();
     const recipients = await pool.query("SELECT id FROM users WHERE id<>$1 AND role_mode IN ('driver','both')",[vendor.rows[0].id]);
-    void sendPushToUserIds(recipients.rows.map(r=>r.id),"नई WhatsApp ड्यूटी",pickup+" से "+drop+" के लिए नई ड्यूटी उपलब्ध है।",{type:"new_duty",dutyId:duty.rows[0].id});
+    void sendPushToUserIds(recipients.rows.map(r=>r.id),"गुड़िया टैक्सी पार्टनर पर नई ड्यूटी",pickup+" से "+drop+" के लिए नई ड्यूटी उपलब्ध है।",{type:"new_duty",dutyId:duty.rows[0].id});
     await recordWhatsAppAdminNotification(
       "WhatsApp ड्यूटी Publish हुई",
       pickup + " से " + drop + " — " + vehicle + " (Duty #" + duty.rows[0].id + ")",
