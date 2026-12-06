@@ -150,6 +150,11 @@ try {
 }
 
 async function sendPushToUserIds(userIds, title, body, extraData = {}) {
+  // Canonicalize every new-duty notification in the running API entrypoint.
+  // Render starts src/server.js (not the legacy root server.js).
+  const pushTitle = String(extraData?.type || "") === "new_duty"
+    ? "गुड़िया टैक्सी पार्टनर पर नई ड्यूटी"
+    : title;
   if (!Array.isArray(userIds) || !userIds.length) {
     console.warn("Push skipped: no eligible recipient users.", String(title || ""));
     return;
@@ -169,7 +174,7 @@ async function sendPushToUserIds(userIds, title, body, extraData = {}) {
       [ids]
     );
     const tokens = found.rows.map((row) => row.token).filter(Boolean);
-    console.log("Push dispatch check:", JSON.stringify({title:String(title || ""),recipientUsers:ids.length,registeredTokens:tokens.length}));
+    console.log("Push dispatch check:", JSON.stringify({title:String(pushTitle || ""),recipientUsers:ids.length,registeredTokens:tokens.length}));
     if (!tokens.length) {
       console.warn("Push skipped: no registered FCM tokens for recipient count:", ids.length);
       return;
@@ -177,14 +182,14 @@ async function sendPushToUserIds(userIds, title, body, extraData = {}) {
     for (let i = 0; i < tokens.length; i += 500) {
       const batch = tokens.slice(i, i + 500);
       const data = Object.fromEntries(
-        Object.entries({ title, body, ...extraData }).map(([key, value]) => [key, String(value ?? "")])
+        Object.entries({ ...extraData, title: pushTitle, body }).map(([key, value]) => [key, String(value ?? "")])
       );
       const result = await firebaseMessaging.sendEachForMulticast({
         // Attach the target device tokens to this multicast request.
         tokens: batch,
         // Notification payload lets Android display it while the app is in the background.
         // Data is retained for app-side handling while the app is in the foreground.
-        notification: { title: String(title), body: String(body) },
+        notification: { title: String(pushTitle), body: String(body) },
         data,
         android: {
           priority: "high",
@@ -2362,7 +2367,7 @@ app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
     );
     void sendPushToUserIds(
       recipients.rows.map(r => r.id),
-      "WhatsApp से नई ड्यूटी",
+      "गुड़िया टैक्सी पार्टनर पर नई ड्यूटी",
       parsed.pickupCity + " से " + parsed.dropCity + " के लिए नई ड्यूटी उपलब्ध है।",
       { type: "new_duty", dutyId: inserted.rows[0].id }
     );
@@ -2438,7 +2443,7 @@ app.post("/api/duties", requireAuth, async (req, res, next) => {
       .then((rows) =>
         sendPushToUserIds(
           rows.rows.map((row) => row.id),
-          "नई ड्यूटी उपलब्ध है",
+          "गुड़िया टैक्सी पार्टनर पर नई ड्यूटी",
           `${pickup} से ${drop} के लिए नई ड्यूटी पोस्ट हुई है।`,
           { type: "new_duty", dutyId: r.rows[0].id }
         )
