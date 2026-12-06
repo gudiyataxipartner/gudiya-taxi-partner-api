@@ -111,8 +111,15 @@ async function sendPushToUserIds(userIds, title, body, extraData = {}) {
       );
       const result = await firebaseMessaging.sendEachForMulticast({
         tokens: batch,
+        // Include a standard notification payload so Android can render the
+        // requested title in the system tray while the app is in the background.
+        // Keep the data payload too for foreground handling and tap routing.
+        notification: { title, body },
         data,
-        android: { priority: "high" },
+        android: {
+          priority: "high",
+          notification: { channelId: "gudiya_updates" },
+        },
       });
       const invalid = [];
       result.responses.forEach((response, index) => {
