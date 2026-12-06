@@ -957,7 +957,7 @@ app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
     if (!inserted.rowCount) return res.json({ ok:true, duplicate:true, imported:false });
     broadcastDutyUpdate();
     const recipients = await pool.query("SELECT id FROM users WHERE id<>$1 AND (role_mode='driver' OR role_mode='both')", [req.auth.user_id]);
-    void sendPushToUserIds(recipients.rows.map(r=>r.id), "WhatsApp से नई ड्यूटी", `${pickup} से ${drop} के लिए नई ड्यूटी उपलब्ध है।`, { type:"new_duty", dutyId:inserted.rows[0].id });
+    void sendPushToUserIds(recipients.rows.map(r=>r.id), "गुड़िया टैक्सी पार्टनर पर नई ड्यूटी", `${pickup} से ${drop} के लिए नई ड्यूटी उपलब्ध है।`, { type:"new_duty", dutyId:inserted.rows[0].id });
     res.status(201).json({ ok:true, imported:true, dutyId:inserted.rows[0].id });
   } catch (e) { next(e); }
 });
@@ -1024,7 +1024,7 @@ app.post("/api/duties", requireAuth, async (req, res, next) => {
       .then((rows) =>
         sendPushToUserIds(
           rows.rows.map((row) => row.id),
-          "नई ड्यूटी उपलब्ध है",
+          "गुड़िया टैक्सी पार्टनर पर नई ड्यूटी",
           `${pickup} से ${drop} के लिए नई ड्यूटी पोस्ट हुई है।`,
           { type: "new_duty", dutyId: r.rows[0].id }
         )
