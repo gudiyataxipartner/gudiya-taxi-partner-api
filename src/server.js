@@ -282,7 +282,7 @@ app.use(async (req, res, next) => {
   // These endpoints either perform their own health query or do not need Postgres.
   // Admin login validates configured credentials and signs a JWT; the audit write is best-effort,
   // so a sleeping Neon database must never block an administrator from signing in.
-  if (["/live", "/health", "/api/app-version", "/api/admin/app-version", "/api/admin/auth/login"].includes(req.path)) {
+  if (["/live", "/health", "/api/app-version", "/api/admin/app-version", "/api/admin/auth/login", "/api/admin/auth/refresh"].includes(req.path)) {
     return next();
   }
   const delays = [1000, 2500];
@@ -548,7 +548,11 @@ app.post("/api/admin/auth/login", adminLoginLimiter, async (req, res) => {
       );
     };
 
+    const adminEnabled = !["0", "false", "off", "no", "disabled"].includes(
+      String(process.env.ADMIN_ENABLED ?? "true").trim().toLowerCase()
+    );
     if (
+      !adminEnabled ||
       configuredUsername.length < 3 ||
       configuredPassword.length < 12 ||
       jwtSecret.length < 32
@@ -567,7 +571,7 @@ app.post("/api/admin/auth/login", adminLoginLimiter, async (req, res) => {
     const token = jwt.sign(
       { admin: true, purpose: "admin-session", username: configuredUsername },
       jwtSecret,
-      { expiresIn: "12h", issuer: "gudiya-taxi-partner-admin" }
+      { expiresIn: "365d", issuer: "gudiya-taxi-partner-admin" }
     );
     pool
       .query(
@@ -586,7 +590,7 @@ app.post("/api/admin/auth/login", adminLoginLimiter, async (req, res) => {
       .catch((error) =>
         console.error("Could not record admin login:", error.message)
       );
-    return res.json({ token, expiresIn: 43200, username: configuredUsername });
+    return res.json({ token, expiresIn: 31536000, username: configuredUsername });
   } catch (error) {
     console.error("Admin login failed:", error.message);
     return res
@@ -595,7 +599,54 @@ app.post("/api/admin/auth/login", adminLoginLimiter, async (req, res) => {
   }
 });
 
+function isAdminAccessEnabled() {
+  return !["0", "false", "off", "no", "disabled"].includes(
+    String(process.env.ADMIN_ENABLED ?? "true").trim().toLowerCase()
+  ) && String(process.env.ADMIN_USERNAME || "").trim().length >= 3;
+}
+
+const adminRefreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+app.post("/api/admin/auth/refresh", adminRefreshLimiter, (req, res) => {
+  if (!isAdminAccessEnabled()) {
+    return res.status(403).json({ error: "Admin access is disabled." });
+  }
+  const authorization = req.get("authorization") || "";
+  const match = authorization.match(/^Bearer\\s+(.+)$/i);
+  if (!match) return res.status(401).json({ error: "Admin session missing." });
+  try {
+    const decoded = jwt.verify(match[1], process.env.JWT_SECRET || "", {
+      issuer: "gudiya-taxi-partner-admin",
+    });
+    const configuredUsername = String(process.env.ADMIN_USERNAME || "").trim();
+    if (
+      decoded?.admin !== true ||
+      decoded?.purpose !== "admin-session" ||
+      !decoded?.username ||
+      String(decoded.username) !== configuredUsername
+    ) {
+      return res.status(403).json({ error: "Admin access is no longer authorized." });
+    }
+    const token = jwt.sign(
+      { admin: true, purpose: "admin-session", username: configuredUsername },
+      process.env.JWT_SECRET,
+      { expiresIn: "365d", issuer: "gudiya-taxi-partner-admin" }
+    );
+    return res.json({ token, expiresIn: 31536000, username: configuredUsername });
+  } catch (error) {
+    return res.status(401).json({ error: "Admin session expired. Please log in again." });
+  }
+});
+
 function requireAdmin(req, res, next) {
+  if (!isAdminAccessEnabled()) {
+    return res.status(403).json({ error: "Admin access is disabled." });
+  }
   const authorization = req.get("authorization") || "";
   const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (match) {
@@ -606,7 +657,8 @@ function requireAdmin(req, res, next) {
       if (
         decoded?.admin === true &&
         decoded?.purpose === "admin-session" &&
-        decoded?.username
+        decoded?.username &&
+        String(decoded.username) === String(process.env.ADMIN_USERNAME || "").trim()
       ) {
         req.admin = { username: decoded.username };
         return next();
