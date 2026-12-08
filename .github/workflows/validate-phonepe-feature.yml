@@ -1,0 +1,51 @@
+name: Validate PhonePe membership gateway
+
+on:
+  push:
+    branches: [phonepe-store-readiness-20261208]
+    paths:
+      - "src/server.js"
+      - "package.json"
+      - ".github/workflows/validate-phonepe-feature.yml"
+
+jobs:
+  api-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install API dependencies
+        run: npm install --no-audit --no-fund
+      - name: Syntax-check API server
+        run: npm run check
+      - name: Verify PhonePe SDK exports
+        run: |
+          node --input-type=module - <<'NODE'
+          import * as sdk from "@phonepe-pg/pg-sdk-node";
+          for (const name of ["StandardCheckoutClient", "StandardCheckoutPayRequest", "Env"]) {
+            if (!sdk[name]) throw new Error("Missing PhonePe SDK export: " + name);
+          }
+          console.log("PhonePe SDK exports verified.");
+          NODE
+      - name: Verify gateway route and migration guards
+        run: |
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const source = fs.readFileSync("src/server.js", "utf8");
+          const required = [
+            "/api/membership/phonepe/checkout",
+            "/api/membership/phonepe/callback",
+            "/api/membership/phonepe/orders/:merchantOrderId/status",
+            "membership_gateway_orders",
+            "phonePeReturnUrl",
+            "settlePhonePeMembershipOrder",
+            "phonepe_pg"
+          ];
+          for (const token of required) {
+            if (!source.includes(token)) throw new Error("Missing gateway implementation token: " + token);
+          }
+          console.log("PhonePe route, order table and subscription source verified.");
+          NODE
