@@ -239,7 +239,14 @@ app.use(
     },
   })
 );
-app.use(express.json({ limit: "25mb" }));
+app.use(express.json({
+  limit: "25mb",
+  verify(req, _res, buffer) {
+    if (String(req.originalUrl || "").split("?")[0] === "/api/membership/phonepe/callback") {
+      req.rawBody = buffer.toString("utf8");
+    }
+  },
+}));
 app.use(
   rateLimit({
     windowMs: 60_000,
@@ -971,7 +978,7 @@ async function hasActiveMembership(userId) {
         AND current_period_end IS NOT NULL
         AND current_period_end > now()
         AND (
-          lower(trim(provider)) IN ('admin_extension','admin_paid_as_admin','referral_reward')
+          lower(trim(provider)) IN ('admin_extension','admin_paid_as_admin','referral_reward','phonepe_pg')
           OR (
             lower(trim(provider))='manual_upi'
             AND provider_payment_id IS NOT NULL
@@ -3139,7 +3146,302 @@ app.get("/api/referrals", requireAuth, async (req, res, next) => {
   }
 });
 
-// Direct UPI payments: a submitted UTR stays pending until an admin verifies the money in the bank.
+// PhonePe Standard Checkout membership gateway.
+// Merchant credentials are Render secrets and must never be committed to this repository.
+const PHONEPE_PLANS = { 1: 51, 3: 151, 6: 301 };
+let phonePeSdkPromise = null;
+
+async function getPhonePeGateway() {
+  const clientId = String(process.env.PHONEPE_CLIENT_ID || "").trim();
+  const clientSecret = String(process.env.PHONEPE_CLIENT_SECRET || "").trim();
+  const clientVersion = Number(process.env.PHONEPE_CLIENT_VERSION);
+  if (!clientId || !clientSecret || !Number.isInteger(clientVersion) || clientVersion < 1) {
+    throw Object.assign(new Error("PhonePe Payment Gateway credentials are not configured on the server."), { status: 503 });
+  }
+  const environment = String(process.env.PHONEPE_ENV || "SANDBOX").trim().toUpperCase();
+  if (!["SANDBOX", "PRODUCTION"].includes(environment)) {
+    throw Object.assign(new Error("PHONEPE_ENV must be SANDBOX or PRODUCTION."), { status: 503 });
+  }
+  if (!phonePeSdkPromise) {
+    phonePeSdkPromise = import("@phonepe-pg/pg-sdk-node")
+      .then((sdk) => {
+        if (!sdk.StandardCheckoutClient || !sdk.StandardCheckoutPayRequest || !sdk.Env) {
+          throw new Error("PhonePe SDK exports are unavailable.");
+        }
+        const env = environment === "PRODUCTION" ? sdk.Env.PRODUCTION : sdk.Env.SANDBOX;
+        return {
+          client: sdk.StandardCheckoutClient.getInstance(clientId, clientSecret, clientVersion, env),
+          StandardCheckoutPayRequest: sdk.StandardCheckoutPayRequest,
+        };
+      })
+      .catch((error) => {
+        phonePeSdkPromise = null;
+        throw error;
+      });
+  }
+  return phonePeSdkPromise;
+}
+
+function phonePeReturnUrl(merchantOrderId) {
+  const publicBase = String(
+    process.env.PHONEPE_REDIRECT_BASE_URL ||
+    process.env.PUBLIC_API_BASE_URL ||
+    "https://gudiya-taxi-partner-api-1.onrender.com"
+  ).trim();
+  const redirect = new URL("/api/membership/phonepe/return", publicBase);
+  if (redirect.protocol !== "https:") {
+    throw Object.assign(new Error("PhonePe redirect base URL must use HTTPS."), { status: 503 });
+  }
+  redirect.searchParams.set("merchantOrderId", merchantOrderId);
+  return redirect.toString();
+}
+
+async function settlePhonePeMembershipOrder(merchantOrderId, gatewayStatus) {
+  const state = String(gatewayStatus?.state || "").trim().toUpperCase();
+  const gatewayAmount = Number(gatewayStatus?.amount);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const found = await client.query(
+      "SELECT id,user_id,plan_months,amount_rupees,amount_paise,status FROM membership_gateway_orders WHERE merchant_order_id=$1 FOR UPDATE",
+      [merchantOrderId]
+    );
+    if (!found.rowCount) {
+      await client.query("ROLLBACK");
+      return { found: false, status: "not_found" };
+    }
+    const order = found.rows[0];
+    if (String(order.status).toLowerCase() === "completed") {
+      await client.query("COMMIT");
+      return { found: true, status: "completed", alreadySettled: true };
+    }
+    if (Number.isFinite(gatewayAmount) && gatewayAmount > 0 && gatewayAmount !== Number(order.amount_paise)) {
+      await client.query(
+        "UPDATE membership_gateway_orders SET status='failed',gateway_state='AMOUNT_MISMATCH',updated_at=now() WHERE id=$1",
+        [order.id]
+      );
+      await client.query("COMMIT");
+      return { found: true, status: "failed", reason: "amount_mismatch" };
+    }
+    if (state !== "COMPLETED") {
+      const nextStatus = ["FAILED", "DECLINED"].includes(state) ? "failed"
+        : state === "EXPIRED" ? "expired"
+        : state === "CANCELLED" ? "cancelled" : "pending";
+      await client.query(
+        "UPDATE membership_gateway_orders SET status=$1,gateway_state=$2,updated_at=now() WHERE id=$3 AND status<>'completed'",
+        [nextStatus, state || "UNKNOWN", order.id]
+      );
+      await client.query("COMMIT");
+      return { found: true, status: nextStatus, gatewayState: state || "UNKNOWN" };
+    }
+
+    const detail = Array.isArray(gatewayStatus?.paymentDetails) ? gatewayStatus.paymentDetails[0] : null;
+    const transactionId = String(detail?.transactionId || gatewayStatus?.transactionId || merchantOrderId).slice(0, 180);
+    await client.query(
+      "UPDATE users SET first_paid_membership_at=COALESCE(first_paid_membership_at,now()) WHERE id=$1",
+      [order.user_id]
+    );
+    await client.query(
+      "INSERT INTO subscriptions(user_id,provider,provider_payment_id,plan_months,amount_rupees,status,current_period_end) VALUES($1,'phonepe_pg',$2,$3,$4,'active',GREATEST(now(),COALESCE((SELECT MAX(current_period_end) FROM subscriptions WHERE user_id=$1 AND status='active' AND current_period_end>now()),now())) + ($3::integer * interval '1 month'))",
+      [order.user_id, "PHONEPE:" + transactionId, order.plan_months, order.amount_rupees]
+    );
+    await client.query("DELETE FROM admin_membership_overrides WHERE user_id=$1", [order.user_id]);
+    await qualifyReferralIfEligible(client, order.user_id);
+    await client.query(
+      "UPDATE membership_gateway_orders SET status='completed',gateway_state='COMPLETED',gateway_transaction_id=$1,completed_at=now(),updated_at=now() WHERE id=$2",
+      [transactionId, order.id]
+    );
+    await client.query(
+      "INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES('phonepe_membership_payment_completed','membership_gateway_order',$1,$2)",
+      [String(order.id), JSON.stringify({ merchantOrderId, amountRupees: Number(order.amount_rupees), planMonths: Number(order.plan_months), gatewayState: state })]
+    );
+    await client.query("COMMIT");
+    return { found: true, status: "completed", alreadySettled: false };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function refreshPhonePeOrderStatus(merchantOrderId) {
+  const { client } = await getPhonePeGateway();
+  const gatewayStatus = await client.getOrderStatus(merchantOrderId);
+  const settlement = await settlePhonePeMembershipOrder(merchantOrderId, gatewayStatus);
+  return { gatewayStatus, settlement };
+}
+
+app.post(
+  "/api/membership/phonepe/checkout",
+  requireAuth,
+  rateLimit({ windowMs: 60 * 60_000, limit: 8 }),
+  async (req, res, next) => {
+    let reservationClient = null;
+    let merchantOrderId = "";
+    try {
+      const months = Number(req.body?.months);
+      const amountRupees = PHONEPE_PLANS[months];
+      if (!amountRupees) return res.status(400).json({ error: "कृपया सही सदस्यता प्लान चुनें।" });
+      const pendingManual = await pool.query(
+        "SELECT id FROM membership_payment_requests WHERE user_id=$1 AND status='pending' ORDER BY created_at DESC LIMIT 1",
+        [req.auth.user_id]
+      );
+      if (pendingManual.rowCount) {
+        return res.status(409).json({ error: "आपका पुराना UPI भुगतान अनुरोध Admin के पास Pending है। पहले उसका निर्णय पूरा होने दें।" });
+      }
+
+      const { client, StandardCheckoutPayRequest } = await getPhonePeGateway();
+      reservationClient = await pool.connect();
+      await reservationClient.query("BEGIN");
+      await reservationClient.query("SELECT pg_advisory_xact_lock($1::bigint)", [String(req.auth.user_id)]);
+      await reservationClient.query(
+        "UPDATE membership_gateway_orders SET status='expired',gateway_state='LOCAL_TIMEOUT',updated_at=now() WHERE user_id=$1 AND status IN ('created','pending') AND created_at < now() - interval '30 minutes'",
+        [req.auth.user_id]
+      );
+      const existing = await reservationClient.query(
+        "SELECT merchant_order_id,status FROM membership_gateway_orders WHERE user_id=$1 AND status IN ('created','pending') ORDER BY created_at DESC LIMIT 1",
+        [req.auth.user_id]
+      );
+      if (existing.rowCount) {
+        await reservationClient.query("ROLLBACK");
+        reservationClient.release();
+        reservationClient = null;
+        return res.status(409).json({
+          error: "आपका एक PhonePe भुगतान पहले से Pending है। पहले उसी भुगतान की स्थिति जाँचें।",
+          merchantOrderId: existing.rows[0].merchant_order_id,
+          status: existing.rows[0].status,
+        });
+      }
+      merchantOrderId = "GTP" + crypto.randomUUID().replace(/-/g, "").slice(0, 28).toUpperCase();
+      const amountPaise = amountRupees * 100;
+      await reservationClient.query(
+        "INSERT INTO membership_gateway_orders(merchant_order_id,user_id,plan_months,amount_rupees,amount_paise,status) VALUES($1,$2,$3,$4,$5,'created')",
+        [merchantOrderId, req.auth.user_id, months, amountRupees, amountPaise]
+      );
+      await reservationClient.query("COMMIT");
+      reservationClient.release();
+      reservationClient = null;
+
+      const request = StandardCheckoutPayRequest.builder()
+        .merchantOrderId(merchantOrderId)
+        .amount(amountPaise)
+        .redirectUrl(phonePeReturnUrl(merchantOrderId))
+        .build();
+      const response = await client.pay(request);
+      const checkoutUrl = String(response?.redirectUrl || "").trim();
+      if (!checkoutUrl || !checkoutUrl.startsWith("https://")) {
+        throw new Error("PhonePe did not return a valid secure checkout URL.");
+      }
+      await pool.query(
+        "UPDATE membership_gateway_orders SET status='pending',redirect_url=$1,updated_at=now() WHERE merchant_order_id=$2",
+        [checkoutUrl, merchantOrderId]
+      );
+      return res.status(201).json({
+        ok: true, merchantOrderId, checkoutUrl, amountRupees, planMonths: months,
+        status: "pending", paymentMethod: "phonepe_standard_checkout",
+      });
+    } catch (error) {
+      if (reservationClient) {
+        await reservationClient.query("ROLLBACK").catch(() => {});
+        reservationClient.release();
+      }
+      if (merchantOrderId) {
+        await pool.query(
+          "UPDATE membership_gateway_orders SET status='failed',gateway_state='INITIATION_FAILED',updated_at=now() WHERE merchant_order_id=$1",
+          [merchantOrderId]
+        ).catch(() => {});
+      }
+      next(error);
+    }
+  }
+);
+
+app.get(
+  "/api/membership/phonepe/orders/:merchantOrderId/status",
+  requireAuth,
+  rateLimit({ windowMs: 60_000, limit: 30 }),
+  async (req, res, next) => {
+    try {
+      const merchantOrderId = String(req.params.merchantOrderId || "");
+      if (!/^GTP[A-F0-9]{28}$/.test(merchantOrderId)) return res.status(400).json({ error: "Invalid PhonePe order ID." });
+      const found = await pool.query(
+        "SELECT merchant_order_id,status,amount_rupees,plan_months FROM membership_gateway_orders WHERE merchant_order_id=$1 AND user_id=$2",
+        [merchantOrderId, req.auth.user_id]
+      );
+      if (!found.rowCount) return res.status(404).json({ error: "यह भुगतान आपके अकाउंट में नहीं मिला।" });
+      const order = found.rows[0];
+      if (["created", "pending"].includes(String(order.status).toLowerCase())) {
+        const { settlement } = await refreshPhonePeOrderStatus(merchantOrderId);
+        return res.json({
+          merchantOrderId, status: settlement.status,
+          amountRupees: Number(order.amount_rupees), planMonths: Number(order.plan_months),
+          membershipActive: settlement.status === "completed" || await hasActiveMembership(req.auth.user_id),
+        });
+      }
+      return res.json({
+        merchantOrderId, status: order.status,
+        amountRupees: Number(order.amount_rupees), planMonths: Number(order.plan_months),
+        membershipActive: await hasActiveMembership(req.auth.user_id),
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// PhonePe calls this public endpoint. Callback authenticity is checked with the official SDK.
+app.post(
+  "/api/membership/phonepe/callback",
+  rateLimit({ windowMs: 60_000, limit: 120 }),
+  async (req, res) => {
+    const username = String(process.env.PHONEPE_CALLBACK_USERNAME || "");
+    const password = String(process.env.PHONEPE_CALLBACK_PASSWORD || "");
+    const authorization = String(req.get("authorization") || "");
+    if (!username || !password || !authorization || !req.rawBody) {
+      return res.status(503).json({ error: "PhonePe callback verification is not configured." });
+    }
+    let client;
+    let merchantOrderId;
+    try {
+      const gateway = await getPhonePeGateway();
+      client = gateway.client;
+      const callback = await client.validateCallback(username, password, authorization, req.rawBody);
+      const payload = callback?.payload || callback?.data?.payload || {};
+      merchantOrderId = String(payload.orderId || payload.merchantOrderId || "");
+      if (!/^GTP[A-F0-9]{28}$/.test(merchantOrderId)) {
+        return res.status(400).json({ error: "PhonePe callback order ID is invalid." });
+      }
+    } catch (error) {
+      console.warn("PhonePe callback authentication failed:", error.message || error);
+      return res.status(401).json({ error: "PhonePe callback authentication failed." });
+    }
+    try {
+      const found = await pool.query(
+        "SELECT merchant_order_id FROM membership_gateway_orders WHERE merchant_order_id=$1",
+        [merchantOrderId]
+      );
+      if (!found.rowCount) return res.status(404).json({ error: "Unknown PhonePe order." });
+      const gatewayStatus = await client.getOrderStatus(merchantOrderId);
+      await settlePhonePeMembershipOrder(merchantOrderId, gatewayStatus);
+      return res.status(200).json({ ok: true });
+    } catch (error) {
+      console.error("PhonePe callback processing failed:", error.message || error);
+      return res.status(500).json({ error: "PhonePe callback processing failed; retry is safe." });
+    }
+  }
+);
+
+app.get("/api/membership/phonepe/return", (req, res) => {
+  const orderId = String(req.query.merchantOrderId || "");
+  if (!/^GTP[A-F0-9]{28}$/.test(orderId)) return res.status(400).type("text").send("Payment return reference is invalid.");
+  res.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+  return res.type("html").send(
+    "<!doctype html><html lang='hi'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Gudiya Taxi Partner — Payment Return</title><body style='font:16px Arial,sans-serif;max-width:520px;margin:35px auto;padding:0 18px;line-height:1.6;color:#143247'><h2>Gudiya Taxi Partner</h2><p>PhonePe checkout से वापसी हो गई है। भुगतान की अंतिम पुष्टि server callback / order-status से की जाएगी।</p><p>ऐप में लौटने के लिए मोबाइल का Back बटन दबाएँ और Membership पेज पर स्थिति जाँचें।</p><p style='font-size:12px;color:#6b7280'>Payment reference: " + orderId + "</p></body></html>"
+  );
+});
+
+// Legacy Direct UPI payments: retain this route for historical requests; new app checkouts use PhonePe.
 const UPI_PLANS = { 1: 51, 3: 151, 6: 301 };
 app.post(
   "/api/membership/payments",
@@ -3210,6 +3512,10 @@ app.get("/api/membership", requireAuth, async (req, res, next) => {
        FROM membership_payment_requests WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1`,
       [req.auth.user_id]
     );
+    const latestGatewayOrder = await pool.query(
+      "SELECT merchant_order_id,status,plan_months,amount_rupees,created_at,completed_at FROM membership_gateway_orders WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1",
+      [req.auth.user_id]
+    );
     let subscription = r.rows[0] || null;
     const overrideResult = await pool.query(
       `SELECT status, note, updated_at FROM admin_membership_overrides
@@ -3241,14 +3547,14 @@ app.get("/api/membership", requireAuth, async (req, res, next) => {
       };
     } else if (
       subscription &&
-      !["manual_upi", "admin_extension", "admin_paid_as_admin", "referral_reward"].includes(
+      !["manual_upi", "admin_extension", "admin_paid_as_admin", "referral_reward", "phonepe_pg"].includes(
         subscription.provider
       ) &&
       subscription.status === "active"
     ) {
       subscription = { ...subscription, status: "payment_required" };
     } else if (
-      ["manual_upi", "admin_extension", "admin_paid_as_admin", "referral_reward"].includes(
+      ["manual_upi", "admin_extension", "admin_paid_as_admin", "referral_reward", "phonepe_pg"].includes(
         subscription?.provider
       ) &&
       subscription.status === "active" &&
@@ -3265,8 +3571,9 @@ app.get("/api/membership", requireAuth, async (req, res, next) => {
       ],
       autopayOnly: false,
       paymentAvailable: true,
-      paymentMethod: "direct_upi_manual_verification",
+      paymentMethod: "phonepe_standard_checkout",
       active,
+      latestGatewayOrder: latestGatewayOrder.rows[0] || null,
       adminOverride: adminOverride
         ? {
             status: adminOverride.status,
@@ -4521,7 +4828,24 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
       await client.query("ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_status_check");
       await client.query("ALTER TABLE duties ADD CONSTRAINT duties_status_check CHECK (status IN ('open','accepted','booked','expired','completed','cancelled'))");
       await client.query("CREATE INDEX IF NOT EXISTS duties_auto_booked_cleanup_idx ON duties(auto_booked_at, id) WHERE auto_booked_at IS NOT NULL");
-      await client.query("CREATE INDEX IF NOT EXISTS duties_missing_schedule_expiry_idx ON duties(created_at,id) WHERE status IN ('open','accepted') AND (duty_date IS NULL OR duty_time IS NULL)"); await client.query( "ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_trip_type_check" ); await client.query( "ALTER TABLE duties ADD CONSTRAINT duties_trip_type_check CHECK (trip_type IN ('one_way','round_trip','local_booking'))" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_paid_membership_at TIMESTAMPTZ" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_qualified_at TIMESTAMPTZ" ); await client.query(` UPDATE users SET referral_code='GTP' || upper(substr(md5(id::text || random()::text),1,10)) WHERE referral_code IS NULL `); await client.query( "CREATE UNIQUE INDEX IF NOT EXISTS users_referral_code_unique ON users(referral_code)" ); await client.query(` CREATE TABLE IF NOT EXISTS referral_reward_events ( id BIGSERIAL PRIMARY KEY, referrer_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, milestone INTEGER NOT NULL CHECK (milestone IN (15,50)), months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,2)), subscription_id BIGINT REFERENCES subscriptions(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(referrer_user_id,milestone) ) `); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS vendor_verification TEXT NOT NULL DEFAULT 'not_submitted'" ); await client.query( "ALTER TABLE driver_documents ADD COLUMN IF NOT EXISTS encrypted_payload TEXT" ); await client.query( "ALTER TABLE driver_documents DROP CONSTRAINT IF EXISTS driver_documents_document_type_check" ); await client.query( "ALTER TABLE driver_documents ADD CONSTRAINT driver_documents_document_type_check CHECK (document_type IN ('aadhaar','vendor_aadhaar','driving_licence','vehicle_rc','vendor_gst','vendor_pan'))" ); await client.query(` CREATE TABLE IF NOT EXISTS membership_payment_requests ( id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, plan_months INTEGER NOT NULL CHECK (plan_months IN (1,3,6)), amount_rupees INTEGER NOT NULL CHECK (amount_rupees IN (51,151,301)), utr VARCHAR(40) NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')), admin_note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), reviewed_at TIMESTAMPTZ, reviewed_by TEXT ) `); await client.query(` CREATE TABLE IF NOT EXISTS admin_membership_overrides ( user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK (status IN ('paid','unpaid')), note TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT now() ) `); await client.query("CREATE TABLE IF NOT EXISTS admin_notifications (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'info', is_read BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now())");
+      await client.query("CREATE INDEX IF NOT EXISTS duties_missing_schedule_expiry_idx ON duties(created_at,id) WHERE status IN ('open','accepted') AND (duty_date IS NULL OR duty_time IS NULL)"); await client.query( "ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_trip_type_check" ); await client.query( "ALTER TABLE duties ADD CONSTRAINT duties_trip_type_check CHECK (trip_type IN ('one_way','round_trip','local_booking'))" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_paid_membership_at TIMESTAMPTZ" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_qualified_at TIMESTAMPTZ" ); await client.query(` UPDATE users SET referral_code='GTP' || upper(substr(md5(id::text || random()::text),1,10)) WHERE referral_code IS NULL `); await client.query( "CREATE UNIQUE INDEX IF NOT EXISTS users_referral_code_unique ON users(referral_code)" ); await client.query(` CREATE TABLE IF NOT EXISTS referral_reward_events ( id BIGSERIAL PRIMARY KEY, referrer_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, milestone INTEGER NOT NULL CHECK (milestone IN (15,50)), months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,2)), subscription_id BIGINT REFERENCES subscriptions(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(referrer_user_id,milestone) ) `); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS vendor_verification TEXT NOT NULL DEFAULT 'not_submitted'" ); await client.query( "ALTER TABLE driver_documents ADD COLUMN IF NOT EXISTS encrypted_payload TEXT" ); await client.query( "ALTER TABLE driver_documents DROP CONSTRAINT IF EXISTS driver_documents_document_type_check" ); await client.query( "ALTER TABLE driver_documents ADD CONSTRAINT driver_documents_document_type_check CHECK (document_type IN ('aadhaar','vendor_aadhaar','driving_licence','vehicle_rc','vendor_gst','vendor_pan'))" ); await client.query(` CREATE TABLE IF NOT EXISTS membership_payment_requests ( id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, plan_months INTEGER NOT NULL CHECK (plan_months IN (1,3,6)), amount_rupees INTEGER NOT NULL CHECK (amount_rupees IN (51,151,301)), utr VARCHAR(40) NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')), admin_note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), reviewed_at TIMESTAMPTZ, reviewed_by TEXT ) `); await client.query(` CREATE TABLE IF NOT EXISTS membership_gateway_orders (
+  id BIGSERIAL PRIMARY KEY,
+  merchant_order_id TEXT NOT NULL UNIQUE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  plan_months INTEGER NOT NULL CHECK (plan_months IN (1,3,6)),
+  amount_rupees INTEGER NOT NULL CHECK (amount_rupees IN (51,151,301)),
+  amount_paise BIGINT NOT NULL CHECK (amount_paise IN (5100,15100,30100)),
+  status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created','pending','completed','failed','cancelled','expired')),
+  gateway_state TEXT,
+  gateway_transaction_id TEXT,
+  redirect_url TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  completed_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS membership_gateway_orders_user_created_idx ON membership_gateway_orders(user_id,created_at DESC);
+CREATE INDEX IF NOT EXISTS membership_gateway_orders_pending_idx ON membership_gateway_orders(created_at) WHERE status IN ('created','pending');
+CREATE TABLE IF NOT EXISTS admin_membership_overrides ( user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK (status IN ('paid','unpaid')), note TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT now() ) `); await client.query("CREATE TABLE IF NOT EXISTS admin_notifications (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'info', is_read BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now())");
       await client.query(`CREATE TABLE IF NOT EXISTS membership_global_reset_events (
         event_key TEXT PRIMARY KEY,
         scheduled_at TIMESTAMPTZ NOT NULL,
