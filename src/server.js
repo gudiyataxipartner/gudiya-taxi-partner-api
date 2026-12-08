@@ -777,7 +777,8 @@ app.get("/api/admin/export/users.csv", requireAdmin, async (_req, res, next) => 
       "COALESCE(o.status,CASE WHEN EXISTS(SELECT 1 FROM subscriptions s WHERE s.user_id=u.id " +
       "AND s.status='active' AND s.current_period_end>now() " +
       "AND (s.provider IN ('referral_reward','admin_extension','admin_paid_as_admin') OR " +
-      "(s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL))) " +
+      "(s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL) OR " +
+      "(s.provider='phonepe_pg' AND s.provider_payment_id IS NOT NULL))) " +
       "THEN 'paid' ELSE 'unpaid' END) AS membership_status " +
       "FROM users u LEFT JOIN admin_membership_overrides o ON o.user_id=u.id " +
       "ORDER BY u.created_at DESC LIMIT 10000"
@@ -1055,7 +1056,7 @@ async function qualifyReferralIfEligible(client, userId) {
          GREATEST(now(), COALESCE(
            (SELECT MAX(current_period_end) FROM subscriptions
             WHERE user_id=$1 AND status='active'
-              AND provider IN ('manual_upi','referral_reward')), now()
+              AND provider IN ('manual_upi','referral_reward','phonepe_pg')), now()
          )) + ($2::integer * interval '1 month'))
        RETURNING id`,
       [referrerId, reward.months]
@@ -4112,7 +4113,7 @@ app.get("/api/admin/dashboard", requireAdmin, async (_req, res, next) => {
       pool.query(`SELECT COUNT(*)::int AS total FROM users u LEFT JOIN admin_membership_overrides o ON o.user_id=u.id
         WHERE COALESCE(o.status,CASE WHEN EXISTS(SELECT 1 FROM subscriptions s WHERE s.user_id=u.id
           AND s.status='active' AND s.current_period_end>now()
-          AND (s.provider='referral_reward' OR s.provider='admin_extension' OR s.provider='admin_paid_as_admin' OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL)))
+          AND (s.provider='referral_reward' OR s.provider='admin_extension' OR s.provider='admin_paid_as_admin' OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL) OR (s.provider='phonepe_pg' AND s.provider_payment_id IS NOT NULL)))
           THEN 'paid' ELSE 'unpaid' END)='paid'`),
       pool.query(`SELECT COUNT(*) FILTER(WHERE created_at>=date_trunc('day',now()))::int AS today,
         COUNT(*) FILTER(WHERE created_at>=now()-interval '7 days')::int AS last7days,
@@ -4193,7 +4194,7 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
         END AS admin_override_status,
         CASE WHEN o.status IS NOT NULL THEN o.status
           WHEN EXISTS(SELECT 1 FROM subscriptions s WHERE s.user_id=u.id AND s.status='active'
-            AND s.current_period_end>now() AND (s.provider='referral_reward' OR s.provider='admin_extension' OR s.provider='admin_paid_as_admin' OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL))) THEN 'paid' ELSE 'unpaid' END AS membership_status,
+            AND s.current_period_end>now() AND (s.provider='referral_reward' OR s.provider='admin_extension' OR s.provider='admin_paid_as_admin' OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL) OR (s.provider='phonepe_pg' AND s.provider_payment_id IS NOT NULL))) THEN 'paid' ELSE 'unpaid' END AS membership_status,
         CASE
           WHEN EXISTS(
             SELECT 1 FROM subscriptions admin_paid_as_admin
@@ -4291,6 +4292,8 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
                   AND p.current_period_end>now()
                   AND (p.provider='referral_reward'
                     OR (p.provider='manual_upi' AND p.provider_payment_id IS NOT NULL
+                      AND length(trim(p.provider_payment_id))>0)
+                    OR (p.provider='phonepe_pg' AND p.provider_payment_id IS NOT NULL
                       AND length(trim(p.provider_payment_id))>0))
               ) THEN 'paid'
               ELSE 'unpaid'
