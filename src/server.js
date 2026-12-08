@@ -4482,7 +4482,7 @@ app.get("/api/admin/users/:id", requireAdmin, async (req, res, next) => {
           SELECT 1 FROM subscriptions s
           WHERE s.user_id=u.id
             AND s.status='active' AND s.current_period_end > now()
-            AND (s.provider='referral_reward' OR s.provider='admin_extension' OR s.provider='admin_paid_as_admin' OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL))
+            AND (s.provider='referral_reward' OR s.provider='admin_extension' OR s.provider='admin_paid_as_admin' OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL) OR (s.provider='phonepe_pg' AND s.provider_payment_id IS NOT NULL))
         ) THEN 'paid' ELSE 'unpaid' END) AS membership_status,
         CASE WHEN EXISTS(
           SELECT 1 FROM device_sessions ds WHERE ds.user_id=u.id
@@ -4660,7 +4660,7 @@ app.get(
   async (_req, res, next) => {
     try {
       const r = await pool.query(
-        ` SELECT u.id, u.name, u.phone, u.role_mode, u.driver_verification, u.vendor_verification, u.created_at, COALESCE(o.status, CASE WHEN EXISTS ( SELECT 1 FROM subscriptions s WHERE s.user_id=u.id AND s.status='active' AND s.current_period_end > now() AND (s.provider IN ('referral_reward','admin_extension','admin_paid_as_admin') OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL)) ) THEN 'paid' ELSE 'unpaid' END) AS membership_status FROM users u LEFT JOIN admin_membership_overrides o ON o.user_id=u.id ORDER BY u.created_at DESC LIMIT 10000 `
+        ` SELECT u.id, u.name, u.phone, u.role_mode, u.driver_verification, u.vendor_verification, u.created_at, COALESCE(o.status, CASE WHEN EXISTS ( SELECT 1 FROM subscriptions s WHERE s.user_id=u.id AND s.status='active' AND s.current_period_end > now() AND (s.provider IN ('referral_reward','admin_extension','admin_paid_as_admin') OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL) OR (s.provider='phonepe_pg' AND s.provider_payment_id IS NOT NULL)) ) THEN 'paid' ELSE 'unpaid' END) AS membership_status FROM users u LEFT JOIN admin_membership_overrides o ON o.user_id=u.id ORDER BY u.created_at DESC LIMIT 10000 `
       );
       sendCsv(
         res,
