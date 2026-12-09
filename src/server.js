@@ -1236,7 +1236,7 @@ function isWhatsAppNonPassengerMessage(value) {
 // Automatic posting is intentionally stricter than Pending Review classification.
 // Only an explicit vehicle/passenger requirement can be auto-published.
 function isExplicitWhatsAppPassengerDemand(value) {
-  const message = normalizeWhatsAppMessageForDedup(value);
+  const message = normalizeWhatsAppMessageForDedup(String(value || "").replace(/\\r\\n|\\n|\\r/g, " "));
   if (!message || isWhatsAppNonPassengerMessage(message)) return false;
   const vehiclePattern = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|sedan|suv|tempo|traveller|urbania|eeco|etios|bolero|carens|xl6)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i;
   const demandPattern = /\b(?:required|reqd|req|need|needed|chahiye|chahie|chaahiye)\b/i;
