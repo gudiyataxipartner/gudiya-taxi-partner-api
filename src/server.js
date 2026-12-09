@@ -1179,6 +1179,31 @@ function isWhatsAppAvailableVehicleMessage(value) {
   return explicitVehicleAvailable || modelAvailable;
 }
 
+function isWhatsAppPromotionalMessage(value) {
+  const message = normalizeWhatsAppMessageForDedup(value);
+  if (!message) return false;
+  // Clear marketplace/app advertising calls-to-action are not duty requests.
+  const bookingPostCta =
+    /\b(?:booking|duty|trip|lead)\s+(?:post|share|upload)\s+(?:karo|kijiye|karein|kare|करो|करें|now|here)\b/i.test(message) ||
+    /\b(?:post|share|upload)\s+(?:your\s+)?(?:booking|duty|trip|lead)\b/i.test(message) ||
+    /(?:अपनी|अपना)\s*(?:बुकिंग|ड्यूटी|ट्रिप)\s*(?:पोस्ट|शेयर)\s*(?:करो|करें|कीजिए)/i.test(message);
+  const directConnectCta =
+    /\b(?:driver|vendor|traveller|travel\s+partner)\b.{0,55}\b(?:direct\s+connect|connect\s+directly)\b/i.test(message) ||
+    /\b(?:direct\s+connect|connect\s+directly)\s+(?:karo|kijiye|karein|करो|करें)\b/i.test(message) ||
+    /(?:ड्राइवर|ड्राइवरों|वेंडर)\s*(?:से\s*)?(?:सीधे\s*)?(?:जुड़ें|कनेक्ट)/i.test(message);
+  const appInstallCta =
+    /\b(?:download|install)\s+(?:(?:our|the)\s+)?(?:mobile\s+)?(?:app|apk)\b/i.test(message) ||
+    /\b(?:app|apk)\s+(?:download|install)\b/i.test(message) ||
+    /(?:ऐप|एप|एप्लिकेशन|एपीके).{0,35}(?:डाउनलोड|इंस्टॉल|जुड़ें|रजिस्टर)/i.test(message) ||
+    /(?:डाउनलोड|इंस्टॉल).{0,35}(?:ऐप|एप|एप्लिकेशन|एपीके)/i.test(message);
+  const joinRegisterCta =
+    /\b(?:join\s+now|register\s+now|sign\s*up|click\s+here|scan\s+(?:the\s+)?qr|refer\s+and\s+earn)\b/i.test(message) ||
+    /(?:अभी\s*जुड़ें|रजिस्टर\s*करें|क्यूआर\s*स्कैन)/i.test(message);
+  const offerAdWithCta =
+    /\b(?:membership|subscription|special\s+offer|limited\s+offer|discount|promotion|promotional|advertisement|advertising|refer\s+and\s+earn)\b/i.test(message) &&
+    /\b(?:join|register|download|install|click|contact|call|visit|connect|karo|kijiye|now)\b|(?:जुड़ें|रजिस्टर|डाउनलोड|इंस्टॉल|संपर्क|कॉल|कनेक्ट)/i.test(message);
+  return bookingPostCta || directConnectCta || appInstallCta || joinRegisterCta || offerAdWithCta;
+}
 function isUrgentWhatsAppDutyRequest(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   const urgency = /\b(?:urgent|urgently|immediate|immediately|asap|right\s+now|now|abhi|turant|tatkal|tatkaal|jaldi|foran)\b|अभी|तुरंत|तत्काल|फौरन|जल्दी|अर्जेंट/i.test(message);
@@ -1190,7 +1215,7 @@ function isUrgentWhatsAppDutyRequest(value) {
 }
 function isWhatsAppDutyRequestMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
-  if (!message || isWhatsAppAvailableVehicleMessage(message)) return false;
+  if (!message || isWhatsAppPromotionalMessage(message) || isWhatsAppAvailableVehicleMessage(message)) return false;
 
   const hasVehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i.test(message);
   const requiredKeyword = /\b(?:required|reqd|req|requirement|need|needed)\b/i.test(message);
@@ -1898,7 +1923,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   const fare = flat.match(/(?:driver\s*payment|payment|payout|fare|amount|भाड़ा|किराया|पेमेंट)\s*[:=₹-]?\s*₹?\s*([\d,]+)/i);
   if (fare) parsed.payoutRupees = fare[1].replace(/,/g, "");
 
-  parsed.isDutyRequest = isWhatsAppDutyRequestMessage(original);
+  parsed.isPromotional = isWhatsAppPromotionalMessage(original);
+  parsed.isDutyRequest = !parsed.isPromotional && isWhatsAppDutyRequestMessage(original);
   const sourceScheduleIncomplete = !parsed.dutyDate || !parsed.dutyTime;
   // Any explicit URGENT/TURANT marker on a genuine duty takes priority over
   // a date/time already present in the group message. Always schedule it 30
@@ -1935,6 +1961,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
 }
 async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
   if (!isWhatsAppDutyImportEnabled()) return { published: false, reason: "whatsapp_import_paused" };
+  if (parsed?.isPromotional) return { published: false, reason: "promotional_message" };
   if (!parsed?.complete) return { published: false, reason: "incomplete" };
   const vendorPhone = String(process.env.WHATSAPP_VENDOR_PHONE || "").replace(/\D/g, "").slice(-10);
   if (!/^[6-9]\d{9}$/.test(vendorPhone)) return { published: false, reason: "vendor_not_configured" };
@@ -1945,6 +1972,7 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
     const found = await client.query("SELECT * FROM admin_whatsapp_duties WHERE id=$1 AND status='pending' FOR UPDATE", [inboxId]);
     if (!found.rowCount) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "not_pending" }; }
     const source = found.rows[0];
+    if (isWhatsAppPromotionalMessage(source.message_text)) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "promotional_message" }; }
     if (isWhatsAppAvailableVehicleMessage(source.message_text)) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "availability_only" }; }
     if (!isWhatsAppDutyRequestMessage(source.message_text) ||
         !parsed.pickupCity || !parsed.dropCity ||
@@ -2064,14 +2092,18 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
     if (!groupName || !message) return res.status(400).json({error:"WhatsApp group and message are required"});
     const contactPhone = extractIndianMobile(message) || extractIndianMobile(senderPhone);
     const hash = createWhatsAppSourceMessageHash(message, contactPhone || senderPhone);
+    const isPromotional = isWhatsAppPromotionalMessage(message);
     const isAvailableVehicle = isWhatsAppAvailableVehicleMessage(message);
-    const isDutyCandidate = !isAvailableVehicle && isWhatsAppDutyRequestMessage(message);
+    const isDutyCandidate = !isPromotional && !isAvailableVehicle && isWhatsAppDutyRequestMessage(message);
     // Do not flood Pending Review with normal group conversation. Only messages
     // that look like a duty request/lead enter the review workflow.
     const initialStatus = isDutyCandidate ? "pending" : "ignored";
     const result = await queryWhatsAppInboxInsertWithRetry(`INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status)
       VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO UPDATE SET status='pending',reviewed_at=NULL WHERE admin_whatsapp_duties.status='ignored' AND admin_whatsapp_duties.reviewed_at IS NULL AND $6='pending' RETURNING id,status`,
       [groupName,senderName||null,/^[6-9]\d{9}$/.test(senderPhone)?senderPhone:null,message,hash,initialStatus]);
+    if (isPromotional) {
+      await pool.query("UPDATE admin_whatsapp_duties SET status='ignored',duty_id=NULL,reviewed_at=now() WHERE message_hash=$1 AND status='pending'",[hash]);
+    }
     let autoPublish = null;
     let parsed = null;
     if (result.rowCount && initialStatus === "pending") {
@@ -2177,7 +2209,7 @@ app.get("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
         "ORDER BY created_at DESC LIMIT 500"
       );
       for (const item of ignoredCandidates.rows) {
-        if (!isWhatsAppDutyRequestMessage(item.message_text)) continue;
+        if (isWhatsAppPromotionalMessage(item.message_text) || !isWhatsAppDutyRequestMessage(item.message_text)) continue;
         const restored = await pool.query(
           "UPDATE admin_whatsapp_duties SET status='pending' WHERE id=$1 AND status='ignored' AND reviewed_at IS NULL RETURNING id",
           [item.id]
@@ -2200,6 +2232,10 @@ app.get("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
         "SELECT id,message_text,sender_phone FROM admin_whatsapp_duties WHERE status='pending' ORDER BY created_at ASC LIMIT 200"
       );
       for (const item of retry.rows) {
+        if (isWhatsAppPromotionalMessage(item.message_text)) {
+          await pool.query("UPDATE admin_whatsapp_duties SET status='ignored',duty_id=NULL,reviewed_at=now() WHERE id=$1 AND status='pending'",[item.id]);
+          continue;
+        }
         const parsed = parseWhatsAppDutyForAutoPublish(item.message_text, item.sender_phone || "");
         if (!parsed.complete) continue;
         try {
@@ -2272,6 +2308,12 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
     if (!inbox.rowCount) {
       await client.query("ROLLBACK"); transactionOpen = false;
       return res.status(404).json({error:"Pending WhatsApp duty not found"});
+    }
+    if (isWhatsAppPromotionalMessage(inbox.rows[0].message_text)) {
+      await client.query("UPDATE admin_whatsapp_duties SET status='ignored',duty_id=NULL,reviewed_at=now() WHERE id=$1",[id]);
+      await client.query("COMMIT"); transactionOpen = false;
+      client.release(); client = null;
+      return res.json({ok:true,ignored:true,reason:"Promotional or advertising WhatsApp messages are not duties and cannot be published"});
     }
     if (isWhatsAppAvailableVehicleMessage(inbox.rows[0].message_text)) {
       await client.query("UPDATE admin_whatsapp_duties SET status='ignored',reviewed_at=now() WHERE id=$1",[id]);
@@ -2362,6 +2404,9 @@ app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
     const senderPhone = String(req.body.senderPhone || "").replace(/\D/g, "").slice(-10);
     const message = String(req.body.message || "").trim().slice(0, 5000);
     if (!groupName || !message) return res.status(400).json({ error: "WhatsApp group and message are required" });
+    if (isWhatsAppPromotionalMessage(message)) {
+      return res.json({ ok: true, ignored: true, reason: "Promotional or advertising WhatsApp messages are not duties and were not published" });
+    }
     if (isWhatsAppAvailableVehicleMessage(message)) {
       return res.json({ ok: true, ignored: true, reason: "Available vehicle information is not a duty and was not published" });
     }
