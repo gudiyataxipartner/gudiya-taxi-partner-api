@@ -1206,6 +1206,51 @@ function isWhatsAppPromotionalMessage(value) {
     /\b(?:join|register|download|install|click|contact|call|visit|connect|karo|kijiye|now)\b|(?:जुड़ें|रजिस्टर|डाउनलोड|इंस्टॉल|संपर्क|कॉल|कनेक्ट)/i.test(message);
   return bookingPostCta || directConnectCta || appInstallCta || joinRegisterCta || offerAdWithCta;
 }
+function isWhatsAppDriverRecruitmentMessage(value) {
+  const message = normalizeWhatsAppMessageForDedup(value);
+  const mentionsDriver = /\b(?:driver|chauffeur)\b|ड्राइवर|चालक/i.test(message);
+  const recruitmentSignals =
+    /\b(?:job|vacancy|hiring|salary|fixed\s+salary|monthly\s+salary|per\s+month|experience|experienced|commercial\s+licen[cs]e|reference\s+required|accommodation|stay\s+facility)\b/i.test(message) ||
+    /नौकरी|भर्ती|सैलरी|वेतन|फिक्स\s*सैलरी|अनुभवी|कमर्शियल\s*लाइसेंस|रहने\s+की\s+सुविधा/i.test(message);
+  return mentionsDriver && recruitmentSignals;
+}
+
+function isWhatsAppSupplyOfferMessage(value) {
+  const message = normalizeWhatsAppMessageForDedup(value);
+  const explicitOffer =
+    /\b(?:any\s+extra\s+drop|extra\s+booking\s+call|call\s+for\s+booking|available\s+in\b|going\s+to\b.{0,120}(?:extra\s+drop|booking)|if\s+any\s+(?:one[\s-]*way\s+)?booking|koi\s+booking\s+ho|booking\s+ho\s+to|any\s+bookings?\s+call)\b/i.test(message) ||
+    /मुझे\s+दे\s+सकते|हमें\s+दे\s+सकते|कोई\s+बुकिंग\s+हो|बुकिंग\s+हो\s+तो|वापसी\s+में\s+खाली|खाली\s+जा\s+रहे/i.test(message);
+  const fareForDriverAudience =
+    /(?:\b(?:fare|rate|भाड़ा|किराया)\b).{0,100}(?:\bdriver\b|ड्राइवर)/i.test(message) ||
+    /(?:\bdriver\b|ड्राइवर).{0,100}(?:\b(?:fare|rate)\b|भाड़ा|किराया)/i.test(message);
+  return explicitOffer || fareForDriverAudience;
+}
+
+function isWhatsAppNonPassengerMessage(value) {
+  return isWhatsAppPromotionalMessage(value) ||
+    isWhatsAppAvailableVehicleMessage(value) ||
+    isWhatsAppDriverRecruitmentMessage(value) ||
+    isWhatsAppSupplyOfferMessage(value);
+}
+
+// Automatic posting is intentionally stricter than Pending Review classification.
+// Only an explicit vehicle/passenger requirement can be auto-published.
+function isExplicitWhatsAppPassengerDemand(value) {
+  const message = normalizeWhatsAppMessageForDedup(value);
+  if (!message || isWhatsAppNonPassengerMessage(message)) return false;
+  const vehiclePattern = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|sedan|suv|tempo|traveller|urbania|eeco|etios|bolero|carens|xl6)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i;
+  const demandPattern = /\b(?:required|reqd|req|need|needed|chahiye|chahie|chaahiye)\b/i;
+  const vehicleThenDemand =
+    vehiclePattern.test(message) &&
+    new RegExp(vehiclePattern.source + ".{0,55}" + demandPattern.source, "i").test(message);
+  const demandThenVehicle =
+    demandPattern.test(message) &&
+    new RegExp(demandPattern.source + ".{0,65}" + vehiclePattern.source, "i").test(message);
+  const hindiVehicleDemand =
+    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
+  return vehicleThenDemand || demandThenVehicle || hindiVehicleDemand;
+}
+
 function isUrgentWhatsAppDutyRequest(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   const urgency = /\b(?:urgent|urgently|immediate|immediately|asap|right\s+now|now|abhi|turant|tatkal|tatkaal|jaldi|foran)\b|अभी|तुरंत|तत्काल|फौरन|जल्दी|अर्जेंट/i.test(message);
@@ -1217,7 +1262,7 @@ function isUrgentWhatsAppDutyRequest(value) {
 }
 function isWhatsAppDutyRequestMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
-  if (!message || isWhatsAppPromotionalMessage(message) || isWhatsAppAvailableVehicleMessage(message)) return false;
+  if (!message || isWhatsAppNonPassengerMessage(message)) return false;
 
   const hasVehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i.test(message);
   const requiredKeyword = /\b(?:required|reqd|req|requirement|need|needed)\b/i.test(message);
@@ -1926,25 +1971,14 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   if (fare) parsed.payoutRupees = fare[1].replace(/,/g, "");
 
   parsed.isPromotional = isWhatsAppPromotionalMessage(original);
-  parsed.isDutyRequest = !parsed.isPromotional && isWhatsAppDutyRequestMessage(original);
-  const sourceScheduleIncomplete = !parsed.dutyDate || !parsed.dutyTime;
-  // Any explicit URGENT/TURANT marker on a genuine duty takes priority over
-  // a date/time already present in the group message. Always schedule it 30
-  // minutes from India-local now so the duty is immediately actionable.
-  const hasUrgencyMarker =
-    /\b(?:urgent(?:ly)?|immediate(?:ly)?|asap|turant|turunt|turrant|tatkal|tatkaal|jaldi|foran|abhi)\b|अभी|तुरंत|तत्काल|फौरन|जल्दी|अर्जेंट/i.test(original);
-  const explicitUrgentDuty = parsed.isDutyRequest && hasUrgencyMarker;
-  parsed.isUrgentRequest = parsed.isDutyRequest &&
-    (isUrgentWhatsAppDutyRequest(original) || explicitUrgentDuty || sourceScheduleIncomplete);
+  parsed.isDriverRecruitment = isWhatsAppDriverRecruitmentMessage(original);
+  parsed.isSupplyOffer = isWhatsAppSupplyOfferMessage(original);
+  parsed.isNonPassengerMessage = isWhatsAppNonPassengerMessage(original);
+  parsed.isDutyRequest = !parsed.isNonPassengerMessage && isWhatsAppDutyRequestMessage(original);
+  parsed.isPassengerDemand = parsed.isDutyRequest && isExplicitWhatsAppPassengerDemand(original);
+  parsed.isUrgentRequest = parsed.isPassengerDemand && isUrgentWhatsAppDutyRequest(original);
+  // Never fabricate date/time. Messages without an explicit schedule stay in Pending Review.
   parsed.urgentAutoScheduled = false;
-  if (parsed.isDutyRequest && (sourceScheduleIncomplete || hasUrgencyMarker)) {
-    // A partial schedule or explicit urgency marker uses a fresh India-local
-    // slot 30 minutes ahead. Replace date and time together.
-    const urgentSlot = getIndiaDutyTimeDefaults(now, 30);
-    parsed.dutyDate = urgentSlot.futureDate;
-    parsed.dutyTime = urgentSlot.futureTime;
-    parsed.urgentAutoScheduled = true;
-  }
 
   const parsedDate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
   const validDate = !!parsed.dutyDate && /^20\d{2}-\d{2}-\d{2}$/.test(parsed.dutyDate) &&
@@ -1952,7 +1986,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   const validTime = !!parsed.dutyTime && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(parsed.dutyTime);
   const validContact = /^[6-9]\d{9}$/.test(String(parsed.contactPhone || ""));
   parsed.complete = Boolean(
-    parsed.isDutyRequest &&
+    parsed.isPassengerDemand &&
     parsed.pickupCity &&
     parsed.dropCity &&
     parsed.pickupCity.toLocaleLowerCase("en-IN") !== parsed.dropCity.toLocaleLowerCase("en-IN") &&
@@ -1974,6 +2008,14 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
     const found = await client.query("SELECT * FROM admin_whatsapp_duties WHERE id=$1 AND status='pending' FOR UPDATE", [inboxId]);
     if (!found.rowCount) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "not_pending" }; }
     const source = found.rows[0];
+    if (isWhatsAppNonPassengerMessage(source.message_text)) {
+      await client.query("ROLLBACK"); open = false;
+      return { published: false, reason: "non_passenger_message" };
+    }
+    if (!isExplicitWhatsAppPassengerDemand(source.message_text)) {
+      await client.query("ROLLBACK"); open = false;
+      return { published: false, reason: "passenger_demand_not_explicit" };
+    }
     if (isWhatsAppPromotionalMessage(source.message_text)) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "promotional_message" }; }
     if (isWhatsAppAvailableVehicleMessage(source.message_text)) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "availability_only" }; }
     if (!isWhatsAppDutyRequestMessage(source.message_text) ||
@@ -2311,17 +2353,11 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
       await client.query("ROLLBACK"); transactionOpen = false;
       return res.status(404).json({error:"Pending WhatsApp duty not found"});
     }
-    if (isWhatsAppPromotionalMessage(inbox.rows[0].message_text)) {
+    if (isWhatsAppNonPassengerMessage(inbox.rows[0].message_text)) {
       await client.query("UPDATE admin_whatsapp_duties SET status='ignored',duty_id=NULL,reviewed_at=now() WHERE id=$1",[id]);
       await client.query("COMMIT"); transactionOpen = false;
       client.release(); client = null;
-      return res.json({ok:true,ignored:true,reason:"Promotional or advertising WhatsApp messages are not duties and cannot be published"});
-    }
-    if (isWhatsAppAvailableVehicleMessage(inbox.rows[0].message_text)) {
-      await client.query("UPDATE admin_whatsapp_duties SET status='ignored',reviewed_at=now() WHERE id=$1",[id]);
-      await client.query("COMMIT"); transactionOpen = false;
-      client.release(); client = null;
-      return res.json({ok:true,ignored:true,reason:"Available vehicle information is not a duty and was not published"});
+      return res.json({ok:true,ignored:true,reason:"Recruitment, availability, supply-offer and promotional messages are not passenger bookings"});
     }
     // This is the explicit Admin "Review complete – Publish" path.
     // The Admin has supplied and the API has already validated pickup, drop,
