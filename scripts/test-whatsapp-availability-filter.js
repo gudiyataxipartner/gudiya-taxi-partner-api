@@ -487,8 +487,6 @@ assert(!manualPublishRoute.includes("isWhatsAppDutyRequestMessage("),
   "Manual reviewed duties must not be blocked by the WhatsApp keyword classifier");
 assert(manualPublishRoute.includes("isWhatsAppNonPassengerMessage("),
   "Manual reviewed duties must block recruitment, supply-offer, availability and promotion source messages");
-assert(manualPublishRoute.includes("isWhatsAppNonPassengerMessage("),
-  "Manual reviewed duties must reject non-passenger source messages even when an Admin supplies route fields");
 assert(manualPublishRoute.includes("if (!pickup || !drop || !vehicle"),
   "Manual reviewed duties must still require Pickup, Drop and Vehicle");
 assert(manualPublishRoute.includes('const requestedTripType = String(b.tripType || "").trim()') &&
@@ -682,6 +680,10 @@ assert(directRoute.includes("recordWhatsAppAdminNotification("),
 
 assert(source.includes("Never fabricate date/time"),
   "The parser must explicitly keep missing Date/Time in Pending Review");
+assert(source.includes("isExplicitWhatsAppPassengerDemand(source.message_text)"),
+  "Automatic publish must re-check explicit passenger demand from the original WhatsApp message");
+assert(source.includes("isWhatsAppNonPassengerMessage(inbox.rows[0].message_text)"),
+  "Manual publish must block recruitment, service-offer and advertising messages");
 assert(!source.includes("const sourceScheduleIncomplete = !parsed.dutyDate || !parsed.dutyTime"),
   "The old automatic date/time fabrication fallback must be removed");
 assert(source.includes("contactPhone: messagePhones[0] || extractIndianMobile(senderPhone) ||"),
