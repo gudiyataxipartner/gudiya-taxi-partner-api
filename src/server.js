@@ -1242,10 +1242,10 @@ function isExplicitWhatsAppPassengerDemand(value) {
   const demandPattern = /\b(?:required|reqd|req|need|needed|chahiye|chahie|chaahiye)\b/i;
   const vehicleThenDemand =
     vehiclePattern.test(message) &&
-    new RegExp(vehiclePattern.source + ".{0,55}" + demandPattern.source, "i").test(message);
+    new RegExp("(?:" + vehiclePattern.source + ").{0,55}(?:" + demandPattern.source + ")", "i").test(message);
   const demandThenVehicle =
     demandPattern.test(message) &&
-    new RegExp(demandPattern.source + ".{0,65}" + vehiclePattern.source, "i").test(message);
+    new RegExp("(?:" + demandPattern.source + ").{0,65}(?:" + vehiclePattern.source + ")", "i").test(message);
   const hindiVehicleDemand =
     /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
   return vehicleThenDemand || demandThenVehicle || hindiVehicleDemand;
