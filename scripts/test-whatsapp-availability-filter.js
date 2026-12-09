@@ -21,7 +21,7 @@ const helpers = [
 
 const production = new Function(
   helpers +
-  "\nreturn {isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,parseWhatsAppDutyForAutoPublish,enrichWhatsAppAdminReviewText,getIndiaDutyTimeDefaults,extractUniqueIndianMobiles};"
+  "\nreturn {isWhatsAppAvailableVehicleMessage,isWhatsAppPromotionalMessage,isWhatsAppDutyRequestMessage,parseWhatsAppDutyForAutoPublish,enrichWhatsAppAdminReviewText,getIndiaDutyTimeDefaults,extractUniqueIndianMobiles};"
 )();
 
 const availabilityCases = [
@@ -129,6 +129,40 @@ for (const test of availabilityCases) {
     test.label + " must never enter Pending Review or auto-publish");
   console.log((actual ? "IGNORED" : "DUTY-ELIGIBLE") + " — " + test.label);
 }
+
+// Advertising/marketing copy must never be interpreted as a route duty, even
+// when a model, route, date, time, or contact number appears in the same text.
+const promotionalMessages = [
+  {
+    label: "CABZZY booking-post/direct-connect promotion that caused Duty 2050",
+    message: "CABZZY – Booking Post Karo, Driver Direct Connect Karo!\\nInnova Crysta\\nJaipur to Delhi\\nDate: 09/12/2026\\nTime: 11:41 AM\\nContact: 9414212892"
+  },
+  {
+    label: "App download/install advertisement",
+    message: "Download our Gudiya Taxi Partner App, install now and register today."
+  },
+  {
+    label: "Membership offer advertisement with join CTA",
+    message: "Special membership offer. Join now and refer and earn!"
+  },
+  {
+    label: "Hindi app promotion",
+    message: "हमारा ऐप डाउनलोड करें और अभी रजिस्टर करें। ड्राइवर से सीधे जुड़ें।"
+  }
+];
+for (const test of promotionalMessages) {
+  assert.equal(production.isWhatsAppPromotionalMessage(test.message), true, test.label);
+  assert.equal(production.isWhatsAppDutyRequestMessage(test.message), false,
+    test.label + " must be ignored, not Pending Review or auto-published");
+  const parsed = production.parseWhatsAppDutyForAutoPublish(test.message, "9414212892");
+  assert.equal(parsed.isPromotional, true, test.label + " must retain promotional classification");
+  assert.equal(parsed.isDutyRequest, false, test.label + " must not be parsed as a duty");
+  assert.equal(parsed.complete, false, test.label + " must never be complete/publishable");
+  console.log("IGNORED PROMOTION — " + test.label);
+}
+const genuineCabDutyDoesNotMatchPromo = "PREMIUM CAB DUTY\\nVehicle: Sedan\\nPickup: Shimla\\nDrop: Jalandhar\\nReporting Time: 09:00 AM\\nDate: 10/12/2026\\nSAM: 8146483947";
+assert.equal(production.isWhatsAppPromotionalMessage(genuineCabDutyDoesNotMatchPromo), false,
+  "A genuine structured Premium Cab Duty must not be blocked as an advertisement");
 
 // Ordinary group conversation must not clutter the duty Pending Review inbox.
 const ordinaryGroupMessages = [
@@ -457,6 +491,8 @@ assert(!manualPublishRoute.includes("isWhatsAppDutyRequestMessage("),
   "Manual reviewed duties must not be blocked by the WhatsApp keyword classifier");
 assert(manualPublishRoute.includes("isWhatsAppAvailableVehicleMessage("),
   "Manual reviewed duties must still block availability-only vehicle advertisements");
+assert(manualPublishRoute.includes("isWhatsAppPromotionalMessage("),
+  "Manual reviewed duties must reject promotional source messages even when an Admin supplies route fields");
 assert(manualPublishRoute.includes("if (!pickup || !drop || !vehicle"),
   "Manual reviewed duties must still require Pickup, Drop and Vehicle");
 assert(manualPublishRoute.includes('const requestedTripType = String(b.tripType || "").trim()') &&
@@ -484,6 +520,8 @@ assert(adminInboxRoute.includes("if (!isWhatsAppDutyImportEnabled())"),
   "Admin notification import must stop when the pause flag is off");
 assert(adminInboxRoute.indexOf("if (!isWhatsAppDutyImportEnabled())")<adminInboxRoute.indexOf("INSERT INTO admin_whatsapp_duties"),
   "Paused notifications must be discarded before they are written to the inbox");
+assert(adminInboxRoute.includes("isWhatsAppPromotionalMessage(message)"),
+  "Promotional WhatsApp messages must be stored as ignored, never as pending duty candidates");
 assert(adminInboxRoute.includes("duplicate: true")&&adminInboxRoute.includes("paused: true"),
   "Paused notifications must be acknowledged quietly so the installed Admin APK does not retry or show HTTP errors");
 
@@ -496,6 +534,8 @@ assert(directImportStart>=0&&directImportEnd>directImportStart,"Direct WhatsApp 
 const directImportRoute=source.slice(directImportStart,directImportEnd);
 assert(directImportRoute.includes("if (!isWhatsAppDutyImportEnabled())"),
   "Direct WhatsApp import API must also be disabled while paused");
+assert(directImportRoute.includes("isWhatsAppPromotionalMessage(message)"),
+  "Direct WhatsApp import must discard promotional messages before duty parsing");
 console.log("WHATSAPP IMPORT PAUSE — Admin inbox, auto-publish, manual publish and direct import are blocked");
 
 
