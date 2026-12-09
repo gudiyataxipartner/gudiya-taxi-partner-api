@@ -1194,8 +1194,10 @@ function isWhatsAppPromotionalMessage(value) {
   const appInstallCta =
     /\b(?:download|install)\s+(?:(?:our|the)\s+)?(?:mobile\s+)?(?:app|apk)\b/i.test(message) ||
     /\b(?:app|apk)\s+(?:download|install)\b/i.test(message) ||
-    /(?:ऐप|एप|एप्लिकेशन|एपीके).{0,35}(?:डाउनलोड|इंस्टॉल|जुड़ें|रजिस्टर)/i.test(message) ||
-    /(?:डाउनलोड|इंस्टॉल).{0,35}(?:ऐप|एप|एप्लिकेशन|एपीके)/i.test(message);
+    /\b(?:download|install)\b.{0,80}\b(?:app|apk)\b/i.test(message) ||
+    /\b(?:app|apk)\b.{0,80}\b(?:download|install)\b/i.test(message) ||
+    /(?:ऐप|एप|एप्लिकेशन|एपीके).{0,80}(?:डाउनलोड|इंस्टॉल|जुड़ें|रजिस्टर)/i.test(message) ||
+    /(?:डाउनलोड|इंस्टॉल).{0,80}(?:ऐप|एप|एप्लिकेशन|एपीके)/i.test(message);
   const joinRegisterCta =
     /\b(?:join\s+now|register\s+now|sign\s*up|click\s+here|scan\s+(?:the\s+)?qr|refer\s+and\s+earn)\b/i.test(message) ||
     /(?:अभी\s*जुड़ें|रजिस्टर\s*करें|क्यूआर\s*स्कैन)/i.test(message);
