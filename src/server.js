@@ -5097,9 +5097,67 @@ async function ensureExpiredDutiesBooked() {
   return dutyExpiryOnDemandPromise;
 }
 
+// Reprocess complete WhatsApp bookings on the server even when the Admin
+// screen is not open. Import still arrives through the existing Admin phone
+// notification listener; this retry only handles rows already saved in inbox.
+let whatsappPendingAutoRetryPromise = null;
+async function retryPendingWhatsAppAutoPublish() {
+  if (!databaseReady || !isWhatsAppDutyImportEnabled()) return 0;
+  if (whatsappPendingAutoRetryPromise) return whatsappPendingAutoRetryPromise;
+
+  whatsappPendingAutoRetryPromise = (async () => {
+    const retry = await pool.query(
+      "SELECT id,group_name,message_text,sender_phone FROM admin_whatsapp_duties " +
+      "WHERE status='pending' ORDER BY created_at ASC LIMIT 200"
+    );
+    let publishedCount = 0;
+    for (const item of retry.rows) {
+      if (isWhatsAppNonPassengerMessage(item.message_text) ||
+          !isWhatsAppDutyRequestMessage(item.message_text)) {
+        await pool.query(
+          "UPDATE admin_whatsapp_duties SET status='ignored',duty_id=NULL,reviewed_at=now() " +
+          "WHERE id=$1 AND status='pending'",
+          [item.id]
+        );
+        continue;
+      }
+      const parsed = parseWhatsAppDutyForAutoPublish(item.message_text, item.sender_phone || "");
+      if (!parsed.complete) continue;
+      try {
+        const result = await autoPublishWhatsAppInboxDuty(item.id, parsed, "server_auto_retry");
+        if (result?.published) {
+          publishedCount++;
+          await recordWhatsAppAdminNotification(
+            "WhatsApp ड्यूटी Auto-Publish हुई",
+            String(item.group_name || "WhatsApp Group") + " — " +
+              parsed.pickupCity + " से " + parsed.dropCity + " (Duty #" + result.dutyId + ")",
+            "whatsapp_published"
+          );
+        }
+      } catch (error) {
+        console.warn("Scheduled WhatsApp auto-publish retry deferred:", JSON.stringify({
+          inboxId: item.id, message: error.message || "Unknown error"
+        }));
+      }
+    }
+    return publishedCount;
+  })().finally(() => {
+    whatsappPendingAutoRetryPromise = null;
+  });
+  return whatsappPendingAutoRetryPromise;
+}
+
 function startDutyAutoBookingScheduler() {
   if (dutyAutoBookingTimer) return;
   const run = async () => {
+    // Retry already-imported complete WhatsApp duties independently of the Admin UI.
+    try {
+      const published = await retryPendingWhatsAppAutoPublish();
+      if (published > 0) console.log("Scheduled WhatsApp pending auto-publish completed:", published);
+    } catch (error) {
+      console.error("Scheduled WhatsApp pending auto-publish failed:", error.message);
+    }
+
     // Duty expiry is its own task: membership maintenance or cleanup failures
     // must never prevent overdue duties from changing to Expired/Booked.
     try {
