@@ -285,6 +285,23 @@ app.use(async (req, res, next) => {
   if (["/live", "/health", "/api/app-version", "/api/admin/app-version", "/api/admin/auth/login", "/api/admin/auth/refresh"].includes(req.path)) {
     return next();
   }
+
+  // Render and Neon can both cold-start. The HTTP listener comes up before
+  // initializeDatabase() finishes, so an immediate Admin dashboard request
+  // must wait for the schema-ready flag instead of racing the startup migration.
+  if (!databaseReady) {
+    const databaseReadyDeadline = Date.now() + 80_000;
+    while (!databaseReady && Date.now() < databaseReadyDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+    if (!databaseReady) {
+      return res
+        .status(503)
+        .set("Retry-After", "5")
+        .json({ error: "Database is still starting. Please retry shortly." });
+    }
+  }
+
   const delays = [1000, 2500];
   let lastError = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
