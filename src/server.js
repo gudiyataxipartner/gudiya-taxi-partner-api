@@ -2023,10 +2023,15 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     [/\bsmall\s+car\b/i, "Small Car"], [/\bmini\s*bus\b/i, "Mini Bus"], [/\bbus\b/i, "Bus"]
   ];
   const vehicleText = flat.replace(/[.]{2,}/g, " ");
+  // "Swift Dzire" is one vehicle model, not two separate booking vehicles.
+  // Without this guard, a complete Swift Dzire duty was incorrectly held
+  // in Pending Review as an ambiguous multi-vehicle message.
+  const compoundSwiftDzire = /\bswift\s+(?:dzire|desire|dezire)\b/i.test(vehicleText);
   const matchedVehicles = [];
   for (const [rx, value] of vehicles) {
     if (!rx.test(vehicleText)) continue;
     if (value === "Innova" && /\binnova\s*(?:crysta|hycross)\b/i.test(vehicleText)) continue;
+    if (value === "Swift" && compoundSwiftDzire) continue;
     matchedVehicles.push(value);
   }
   const uniqueVehicles = [...new Set(matchedVehicles)];
