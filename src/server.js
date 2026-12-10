@@ -1969,10 +1969,13 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   const dropLabel = /^(?:drop(?:[\s_-]*(?:city|location|address))?|drop[\s_-]*off|to|destination)(?:\s*[:=_-]\s*|\s+(?!date\b|time\b|date\s*(?:&|and)\s*time\b|type\b|only\b))(.+)$/i;
   const pickupLine = lines.find(x => pickupLabel.test(x));
   const dropLine = lines.find(x => dropLabel.test(x));
-  if (pickupLine && dropLine) {
+  // Extract either labelled endpoint independently. Many group posts wrap
+  // a city across lines and provide only "Pickup", then "Nagar To Ludhiana";
+  // requiring both labels here discarded the valid "Delhi Laxmi" prefix.
+  if (pickupLine)
     parsed.pickupCity = pickupLine.replace(pickupLabel, "$1").trim().replace(/^[📍:=-]+\s*/, "");
+  if (dropLine)
     parsed.dropCity = dropLine.replace(dropLabel, "$1").trim().replace(/^[📍:=-]+\s*/, "");
-  }
 
   if (!parsed.pickupCity || !parsed.dropCity) {
     const vehiclePrefix = /^(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|अर्टिगा|एर्टिगा|dzire|desire|dezire|डिजायर|swift|tempo(?:\s+traveller)?|traveller|urbania|तेंपो|टेंपो|अर्बनिया|tavera|etios|xcent|aura|eeco|ईको|carens|clavis|xl6|bolero|बोलेरो|sedan|seadan|sadan|sedaan|सेडान|suv|एसयूवी|hatchback|xylo|wagonr|alto|celerio|scorpio|स्कॉर्पियो|fortuner|xuv(?:\s*700|\s*500)?|thar|small\s+car|mini\s*bus|bus)\s+/i;
