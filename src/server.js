@@ -1208,9 +1208,11 @@ function createWhatsAppDutyIdentityKey(duty, contactPhone) {
 // Availability advertisements are always ignored before duty-keyword matching.
 function isWhatsAppAvailableVehicleMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
-  const vehicleNoun = /(?:\b(?:vehicle|car|cab|taxi|gaadi|gadi)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i;
-  const vehicleModel = /\b(?:innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b/i;
   const dutyAvailable = /\b(?:duty|trip)\s+(?:is\s+)?(?:available|uplabdh)\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
+  const romanVehicleModel = /\b(?:innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|seadan|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b/i;
+  const hindiVehicleModel = /इनोवा|क्रिस्टा|अर्टिगा|एर्टिगा|डिजायर|दिजायर|सेडान|एसयूवी|टेंपो|तेंपो|अर्बनिया|ईको|बोलेरो|स्कॉर्पियो|कैरेन्स/i;
+  const anyVehicleModel = romanVehicleModel.test(message) || hindiVehicleModel.test(message);
+  const vehicleNoun = /(?:\b(?:vehicle|car|cab|taxi|gaadi|gadi)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
 
   // Explicit vehicle-availability wording wins over other booking/request words.
   const explicitVehicleAvailable =
@@ -1221,17 +1223,25 @@ function isWhatsAppAvailableVehicleMessage(value) {
     /\b(?:gaadi|gadi)\s+(?:available|uplabdh|khali|khaali|free|empty|ja\s+r(?:ahi|hi)|aa\s+r(?:ahi|hi))\b/i.test(message) ||
     /\b(?:khali|khaali|empty|vacant|free)\b.{0,55}\b(?:gaadi|gadi|vehicle|car|cab|taxi)\b/i.test(message) ||
     /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\b.{0,55}\b(?:khali|khaali|empty|vacant|mil\s+jayegi?|mil\s+sakti|ja\s+r(?:ahi|hi)|aa\s+r(?:ahi|hi))\b/i.test(message) ||
-    /\b(?:innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b.{0,55}\b(?:khali|khaali|empty|vacant|free|available|ready|ja\s+r(?:ahi|hi)|aa\s+r(?:ahi|hi)|mil\s+jayegi?|mil\s+sakti)\b/i.test(message) ||
-    /(?:खाली\s*(?:जा|आ)\s*रही|खाली\s*जा\s*रही|खाली\s*आ\s*रही).{0,25}(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी)|(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी).{0,25}खाली\s*(?:जा|आ)\s*रही/i.test(message);
+    /\b(?:innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|seadan|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b.{0,55}\b(?:khali|khaali|empty|vacant|free|available|ready|ja\s+r(?:ahi|hi)|aa\s+r(?:ahi|hi)|mil\s+jayegi?|mil\s+sakti)\b/i.test(message) ||
+    /(?:खाली\s*(?:जा|आ)\s*रही|खाली\s*जा\s*रही|खाली\s*आ\s*रही).{0,25}(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी)|(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी).{0,25}खाली\s*(?:जा|आ)\s*रही/i.test(message) ||
+    // Roman Hindi and Devanagari spellings commonly used by drivers.
+    /(?:अवेलेबल|अवैलेबल|अवेलेबल|फ्री|रेडी)\s*(?:अवेलेबल|अवैलेबल|है)?/i.test(message) && anyVehicleModel;
 
-  // "Duty available" is a duty lead, not an available-vehicle advertisement.
-  // Do not let a model name beside that phrase turn it into an availability ad.
+  // Driver-side supply posts are not passenger bookings, even when a route is listed.
+  const supplyOffer =
+    anyVehicleModel &&
+    (/(?:मिल\s*जाएगी|मिल\s*जायेगी|मिल\s*जाएगा|मिल\s*जायेगा|दे\s*देंगे|दे\s*दूंगा|दे\s*सकते|bookings?\s+ho\s+to|booking\s+hai\s+to\s+contact|ड्रॉप\s+हो\s+तो\s+संपर्क|drop\s+ho\s+to\s+call)/i.test(message));
+
+  // "Duty available" / "trip available" is a duty lead, not an available-vehicle ad.
   const modelAvailable = !dutyAvailable && (
     /\b(?:available|free|vacant|empty|ready)\b.{0,45}\b(?:innova|crysta|hycross|ertiga|dzire|swift|sedan|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|scorpio|fortuner|xuv|thar)\b/i.test(message) ||
     /\b(?:innova|crysta|hycross|ertiga|dzire|swift|sedan|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|scorpio|fortuner|xuv|thar)\b.{0,45}\b(?:available|free|vacant|empty|ready)\b/i.test(message)
   );
+  const devanagariAvailable = !dutyAvailable && anyVehicleModel &&
+    /(?:अवेलेबल|अवैलेबल|फ्री|खाली|रेडी)/i.test(message);
 
-  return explicitVehicleAvailable || modelAvailable;
+  return !dutyAvailable && (explicitVehicleAvailable || modelAvailable || supplyOffer || devanagariAvailable);
 }
 
 function isWhatsAppPromotionalMessage(value) {
@@ -1273,19 +1283,31 @@ function isWhatsAppDriverRecruitmentMessage(value) {
 function isWhatsAppSupplyOfferMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   const explicitOffer =
-    /\b(?:any\s+extra\s+drop|extra\s+booking\s+call|call\s+for\s+booking|available\s+in\b|going\s+to\b.{0,120}(?:extra\s+drop|booking)|if\s+any\s+(?:one[\s-]*way\s+)?booking|koi\s+booking\s+ho|booking\s+ho\s+to|any\s+bookings?\s+call)\b/i.test(message) ||
-    /मुझे\s+दे\s+सकते|हमें\s+दे\s+सकते|कोई\s+बुकिंग\s+हो|बुकिंग\s+हो\s+तो|वापसी\s+में\s+खाली|खाली\s+जा\s+रहे/i.test(message);
+    /\b(?:any\s+extra\s+drop|extra\s+booking\s+call|call\s+for\s+booking|available\s+in\b|going\s+to\b.{0,120}(?:extra\s+drop|booking)|if\s+any\s+(?:one[\s-]*way\s+)?booking|koi\s+booking\s+ho|booking\s+ho\s+to|any\s+bookings?\s+call|drop\s+ho\s+to\s+call|koi\s+drop\s+ho\s+to)\b/i.test(message) ||
+    /मुझे\s+दे\s+सकते|हमें\s+दे\s+सकते|कोई\s+बुकिंग\s+हो|बुकिंग\s+हो\s+तो|वापसी\s+में\s+खाली|खाली\s+जा\s+रहे|ड्रॉप\s+हो\s+तो\s+संपर्क|कोई\s+ड्रॉप\s+हो\s+तो/i.test(message);
+  const hasVehicle = /\b(?:innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|seadan|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar|gaadi|gadi|vehicle|car|cab|taxi)\b|इनोवा|क्रिस्टा|अर्टिगा|डिजायर|सेडान|एसयूवी|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i.test(message);
+  const hasSupplyAvailability =
+    /(?:मिल\s*जाएगी|मिल\s*जायेगी|मिल\s*जाएगा|मिल\s*जायेगा|खाली\s*है|फ्री\s*है|अवेलेबल|अवैलेबल)/i.test(message) ||
+    /\b(?:mil\s+jayegi|mil\s+jayega|free\s+hai|khali\s+hai|available\s+hai)\b/i.test(message);
   const fareForDriverAudience =
     /(?:\b(?:fare|rate|भाड़ा|किराया)\b).{0,100}(?:\bdriver\b|ड्राइवर)/i.test(message) ||
     /(?:\bdriver\b|ड्राइवर).{0,100}(?:\b(?:fare|rate)\b|भाड़ा|किराया)/i.test(message);
-  return explicitOffer || fareForDriverAudience;
+  return explicitOffer || fareForDriverAudience || (hasVehicle && hasSupplyAvailability && /(?:contact|call|संपर्क|कॉल)/i.test(message));
 }
 
 function isWhatsAppNonPassengerMessage(value) {
+  const message = normalizeWhatsAppMessageForDedup(value);
+  const explicitDutyLanguage =
+    /\b(?:booking|booked|reservation|required|reqd|need|needed|duty|trip|pickup|pick\s*up|drop|urgent|asap)\b/i.test(message) ||
+    /बुकिंग|ड्यूटी|पिकअप|ड्रॉप|चाहिए|चाहिये|जरूरत/i.test(message);
+  const publicInformationNotice =
+    /(?:जरूरी\s+सूचना|महत्वपूर्ण\s+सूचना|नियमों\s+के\s+तहत|चालान|इम्पाउंड|इंपाउंड|जब्त|पुलिस\s+सख्ती|वाहन\s+चालकों\s+से\s+अपील|सावधान\s+रहें|traffic\s+rules|public\s+notice)/i.test(message) &&
+    !explicitDutyLanguage;
   return isWhatsAppPromotionalMessage(value) ||
     isWhatsAppAvailableVehicleMessage(value) ||
     isWhatsAppDriverRecruitmentMessage(value) ||
-    isWhatsAppSupplyOfferMessage(value);
+    isWhatsAppSupplyOfferMessage(value) ||
+    publicInformationNotice;
 }
 
 // Automatic posting is intentionally stricter than Pending Review classification.
@@ -2461,7 +2483,7 @@ app.get("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
         "SELECT id,message_text,sender_phone FROM admin_whatsapp_duties WHERE status='pending' ORDER BY created_at ASC LIMIT 200"
       );
       for (const item of retry.rows) {
-        if (isWhatsAppPromotionalMessage(item.message_text)) {
+        if (isWhatsAppNonPassengerMessage(item.message_text) || !isWhatsAppDutyRequestMessage(item.message_text)) {
           await pool.query("UPDATE admin_whatsapp_duties SET status='ignored',duty_id=NULL,reviewed_at=now() WHERE id=$1 AND status='pending'",[item.id]);
           continue;
         }
