@@ -2128,9 +2128,23 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === parsed.dutyDate;
   const validTime = !!parsed.dutyTime && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(parsed.dutyTime);
   const validContact = /^[6-9]\d{9}$/.test(String(parsed.contactPhone || ""));
+  // Do not auto-publish a stale message whose scheduled pickup is already
+  // more than 48 hours past. The duty retention job would remove it almost
+  // immediately, leaving the WhatsApp inbox marked Published with no User-App
+  // duty. Keep it for Admin review instead. A booking within the 48-hour
+  // retention window still follows the normal Booked/Expired lifecycle.
+  const scheduledAtIst = validDate && validTime
+    ? new Date(parsed.dutyDate + "T" + parsed.dutyTime + ":00+05:30")
+    : null;
+  parsed.scheduleTooOld = Boolean(
+    scheduledAtIst &&
+    !Number.isNaN(scheduledAtIst.getTime()) &&
+    scheduledAtIst.getTime() <= now.getTime() - 48 * 60 * 60 * 1000
+  );
   parsed.complete = Boolean(
     parsed.isPassengerDemand &&
     !parsed.multipleBookingCandidate &&
+    !parsed.scheduleTooOld &&
     parsed.pickupCity &&
     parsed.dropCity &&
     parsed.pickupCity.toLocaleLowerCase("en-IN") !== parsed.dropCity.toLocaleLowerCase("en-IN") &&
@@ -2333,17 +2347,21 @@ function enrichWhatsAppAdminReviewText(row) {
 
   const additions = [];
   let responseText = raw;
-  if (parsed.multipleBookingCandidate) {
-    // Old installed Admin APKs auto-publish whenever they can parse one vehicle,
-    // one route and one phone. Space the contact digits in this review-only
-    // response so that an ambiguous multi-booking message cannot be auto-posted.
-    // The original message remains unchanged in the database; Admin can enter
-    // the chosen contact manually after separating the booking details.
+  if (parsed.multipleBookingCandidate || parsed.scheduleTooOld) {
+    // The installed APK auto-publishes any message it can parse as complete.
+    // Space the contact digits only in the review response for ambiguous
+    // multi-booking or >48-hour-stale messages so they cannot bypass review.
+    // The original inbox message remains unchanged in the database.
     responseText = raw.replace(/(?:\+?91[\s-]?)?([6-9]\d{9})(?!\d)/g, match => {
       const digits = match.replace(/\D/g, "").slice(-10);
       return digits.length === 10 ? digits.slice(0, 5) + " " + digits.slice(5) : match;
     });
-    additions.push("एक संदेश में एक से अधिक booking/vehicle/date/time मिले हैं। गलत route मिलाकर publish होने से रोकने के लिए इसे Pending Review में रखा है। एक booking चुनकर details जाँचें और contact number manually भरें।");
+    if (parsed.multipleBookingCandidate) {
+      additions.push("एक संदेश में एक से अधिक booking/vehicle/date/time मिले हैं। गलत route मिलाकर publish होने से रोकने के लिए इसे Pending Review में रखा है। एक booking चुनकर details जाँचें और contact number manually भरें।");
+    }
+    if (parsed.scheduleTooOld) {
+      additions.push("इस booking का pickup time 48 घंटे से ज्यादा पुराना है। Auto-publish नहीं की गई; तारीख और समय Admin से जाँचें।");
+    }
   }
   const acceptedPhone = String(parsed.contactPhone || "");
   if (extractUniqueIndianMobiles(raw).length > 1 && /^[6-9]\d{9}$/.test(acceptedPhone)) {
