@@ -2045,7 +2045,11 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   const pickupLabelCount = lines.filter(x => pickupLabel.test(x)).length;
   const dropLabelCount = lines.filter(x => dropLabel.test(x)).length;
   const dateMentions = flat.match(/\b\d{1,2}[\/.-]\d{1,2}[\/.-](?:20)?\d{2}\b|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?[,]?\s+20\d{2}\b/gi) || [];
-  const timeMentions = flat.match(/\b(?:[01]?\d|2[0-3])[:.]\d{2}\s*(?:am|pm)?\b|\b(?:1[0-2]|0?[1-9])\s*(?:am|pm)\b/gi) || [];
+  // A numeric date such as 10.12.2026 begins with a dot-separated pair
+  // that also looks like a clock time (10.12). Remove date tokens before
+  // counting distinct time mentions, or a single booking looks ambiguous.
+  const flatWithoutDates = flat.replace(/\b\d{1,2}[\/.-]\d{1,2}[\/.-](?:20)?\d{2}\b/g, " ");
+  const timeMentions = flatWithoutDates.match(/\b(?:[01]?\d|2[0-3])[:.]\d{2}\s*(?:am|pm)?\b|\b(?:1[0-2]|0?[1-9])\s*(?:am|pm)\b/gi) || [];
   // A single WhatsApp message can advertise two separate bookings. The old
   // Admin APK selects the first vehicle but can combine it with the last route;
   // keep such messages in Review rather than publishing a mixed duty.
