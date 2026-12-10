@@ -1954,6 +1954,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     const vehiclePrefix = /^(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|अर्टिगा|एर्टिगा|dzire|desire|dezire|डिजायर|swift|tempo(?:\s+traveller)?|traveller|urbania|तेंपो|टेंपो|अर्बनिया|tavera|etios|xcent|aura|eeco|ईको|carens|clavis|xl6|bolero|बोलेरो|sedan|seadan|sadan|sedaan|सेडान|suv|एसयूवी|hatchback|xylo|wagonr|alto|celerio|scorpio|स्कॉर्पियो|fortuner|xuv(?:\s*700|\s*500)?|thar|small\s+car|mini\s*bus|bus)\s+/i;
     for (let rawLine of lines) {
       let line = rawLine
+        .replace(/([)\]}])(?=(?:to|se)\b)/gi, "$1 ")
         .replace(/[.]{2,}\s*(?:to|से)\s*[.]{2,}/ig, " to ")
         .replace(/[.]{2,}/g, " ")
         .replace(/^(?:route|from)\s*[-:]\s*/i, "")
@@ -1972,18 +1973,24 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   }
 
   const vehicles = [
-    [/\binnova\s*hycross\b|\bhycross\b/i, "Innova Hycross"],
-    [/\binnova\s*crysta\b|\bcrysta\b/i, "Innova Crysta"],
-    [/\binnova\b|\bइनोवा\b/i, "Innova"], [/\b(?:ertiga|ertica|artiga|अर्टिगा|एर्टिगा)\b/i, "Ertiga"],
-    [/\b(?:dzire|desire|dezire|डिजायर)\b/i, "Dzire"], [/\b(?:tempo\s*traveller|tempo|traveller|टेंपो|तेंपो)\b/i, "Tempo Traveller"],
-    [/\burbania\b/i, "Urbania"], [/\btavera\b/i, "Tavera"], [/\betios\b/i, "Etios"],
-    [/\bxcent\b/i, "Xcent"], [/\baura\b/i, "Aura"], [/\beeco\b/i, "Eeco"],
-    [/\b(?:carens|clavis)\b/i, "Carens"], [/\bxl6\b/i, "XL6"], [/\bbolero\b/i, "Bolero"],
-    [/\bswift\b/i, "Swift"], [/\b(?:seadan|sedan|sadan|sedaan|सेडान)\b/i, "Sedan"], [/\b(?:suv|एसयूवी)\b/i, "SUV"],
-    [/\bhatchback\b/i, "Hatchback"], [/\bxylo\b/i, "Xylo"], [/\b(?:wagonr|wagon\s*r)\b/i, "WagonR"],
-    [/\balto\b/i, "Alto"], [/\bcelerio\b/i, "Celerio"], [/\bscorpio\b/i, "Scorpio"],
-    [/\bfortuner\b/i, "Fortuner"], [/\bxuv(?:\s*700|\s*500)?\b/i, "XUV"], [/\bthar\b/i, "Thar"],
-    [/\bsmall\s+car\b/i, "Small Car"], [/\bmini\s*bus\b/i, "Mini Bus"], [/\bbus\b/i, "Bus"]
+    // Keep ASCII word-boundaries around Roman spellings only. JavaScript \\b
+    // does not treat Devanagari letters as word characters.
+    [/\\binnova\\s*hycross\\b|\\bhycross\\b|इनोवा\\s*हाइक्रॉस/i, "Innova Hycross"],
+    [/\\binnova\\s*crysta\\b|\\bcrysta\\b|इनोवा\\s*क्रिस्टा/i, "Innova Crysta"],
+    [/\\binnova\\b|इनोवा/i, "Innova"],
+    [/\\b(?:ertiga|ertica|artiga)\\b|अर्टिगा|एर्टिगा/i, "Ertiga"],
+    [/\\b(?:dzire|desire|dezire)\\b|डिजायर/i, "Dzire"],
+    [/\\b(?:tempo\\s*traveller|tempo|traveller)\\b|टेंपो|तेंपो/i, "Tempo Traveller"],
+    [/\\burbania\\b|अर्बनिया/i, "Urbania"], [/\\btavera\\b/i, "Tavera"], [/\\betios\\b/i, "Etios"],
+    [/\\bxcent\\b/i, "Xcent"], [/\\baura\\b/i, "Aura"], [/\\beeco\\b|ईको/i, "Eeco"],
+    [/\\b(?:carens|clavis)\\b|कैरेंस/i, "Carens"], [/\\bxl6\\b/i, "XL6"],
+    [/\\bbolero\\b|बोलेरो/i, "Bolero"], [/\\bswift\\b/i, "Swift"],
+    [/\\b(?:seadan|sedan|sadan|sedaan)\\b|सेडान/i, "Sedan"], [/\\bsuv\\b|एसयूवी/i, "SUV"],
+    [/\\bhatchback\\b/i, "Hatchback"], [/\\bxylo\\b/i, "Xylo"],
+    [/\\b(?:wagonr|wagon\\s*r)\\b/i, "WagonR"], [/\\balto\\b/i, "Alto"],
+    [/\\bcelerio\\b/i, "Celerio"], [/\\bscorpio\\b|स्कॉर्पियो/i, "Scorpio"],
+    [/\\bfortuner\\b/i, "Fortuner"], [/\\bxuv(?:\\s*700|\\s*500)?\\b/i, "XUV"], [/\\bthar\\b/i, "Thar"],
+    [/\\bsmall\\s+car\\b/i, "Small Car"], [/\\bmini\\s*bus\\b/i, "Mini Bus"], [/\\bbus\\b/i, "Bus"]
   ];
   const vehicleText = flat.replace(/[.]{2,}/g, " ");
   const matchedVehicles = [];
@@ -2379,7 +2386,8 @@ function enrichWhatsAppAdminReviewText(row) {
     "Sedan", "SUV", "Hatchback", "Bolero", "Tempo Traveller"
   ]);
   const hasRecognizedVehicle =
-    /\b(?:innova|crysta|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|suv|hatchback|bolero|tempo|traveller)\b/i.test(raw);
+    /\b(?:innova|crysta|ertiga|ertica|artiga|dzire|desire|dezire|swift|seadan|sedan|sadan|sedaan|suv|hatchback|bolero|tempo|traveller)\b/i.test(raw) ||
+    /इनोवा|क्रिस्टा|अर्टिगा|एर्टिगा|डिजायर|सेडान|एसयूवी|बोलेरो|टेंपो|तेंपो/i.test(raw);
   if (apkVehicleTypes.has(parsed.vehicleType) && !hasRecognizedVehicle)
     additions.push("Vehicle: " + parsed.vehicleType);
 
