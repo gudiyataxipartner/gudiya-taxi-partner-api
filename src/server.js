@@ -1225,6 +1225,8 @@ function isWhatsAppAvailableVehicleMessage(value) {
     /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\b.{0,55}\b(?:khali|khaali|empty|vacant|mil\s+jayegi?|mil\s+sakti|ja\s+r(?:ahi|hi)|aa\s+r(?:ahi|hi))\b/i.test(message) ||
     /\b(?:innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|seadan|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b.{0,55}\b(?:khali|khaali|empty|vacant|free|available|ready|ja\s+r(?:ahi|hi)|aa\s+r(?:ahi|hi)|mil\s+jayegi?|mil\s+sakti)\b/i.test(message) ||
     /(?:खाली\s*(?:जा|आ)\s*रही|खाली\s*जा\s*रही|खाली\s*आ\s*रही).{0,25}(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी)|(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी).{0,25}खाली\s*(?:जा|आ)\s*रही/i.test(message) ||
+    /(?:\b(?:innova|crysta|ertiga|dzire|sedan|suv|tempo|traveller|etios|bolero)\b|इनोवा|क्रिस्टा|अर्टिगा|डिजायर|सेडान|एसयूवी).{0,55}\b(?:khadi|khari|khada)\s+hai\b/i.test(message) ||
+    /(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी).{0,40}(?:खड़ी|खड़ा|खड़ी हुई)\s*है/i.test(message) ||
     // Roman Hindi and Devanagari spellings commonly used by drivers.
     /(?:अवेलेबल|अवैलेबल|अवेलेबल|फ्री|रेडी)\s*(?:अवेलेबल|अवैलेबल|है)?/i.test(message) && anyVehicleModel;
 
@@ -1287,7 +1289,7 @@ function isWhatsAppSupplyOfferMessage(value) {
     /मुझे\s+दे\s+सकते|हमें\s+दे\s+सकते|कोई\s+बुकिंग\s+हो|बुकिंग\s+हो\s+तो|वापसी\s+में\s+खाली|खाली\s+जा\s+रहे|ड्रॉप\s+हो\s+तो\s+संपर्क|कोई\s+ड्रॉप\s+हो\s+तो/i.test(message);
   const hasVehicle = /\b(?:innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|seadan|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar|gaadi|gadi|vehicle|car|cab|taxi)\b|इनोवा|क्रिस्टा|अर्टिगा|डिजायर|सेडान|एसयूवी|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i.test(message);
   const hasSupplyAvailability =
-    /(?:मिल\s*जाएगी|मिल\s*जायेगी|मिल\s*जाएगा|मिल\s*जायेगा|खाली\s*है|फ्री\s*है|अवेलेबल|अवैलेबल)/i.test(message) ||
+    /(?:मिल\s*जाएगी|मिल\s*जायेगी|मिल\s*जाएगा|मिल\s*जायेगा|खाली\s*है|फ्री\s*है|अवेलेबल|अवैलेबल|\b(?:khadi|khari|khada)\s+hai\b|खड़ी\s*है)/i.test(message) ||
     /\b(?:mil\s+jayegi|mil\s+jayega|free\s+hai|khali\s+hai|available\s+hai)\b/i.test(message);
   const fareForDriverAudience =
     /(?:\b(?:fare|rate|भाड़ा|किराया)\b).{0,100}(?:\bdriver\b|ड्राइवर)/i.test(message) ||
