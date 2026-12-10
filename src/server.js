@@ -2022,6 +2022,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         let routeDrop = m[2].replace(/^(?:[01]?\d|2[0-3])[:.]\d{2}\s*(?:am|pm|बजे|baje)?\s*/i, "").trim();
         routeDrop = routeDrop.replace(/\s+(?:ke\s+liye|for|के\s+लिए)\b.*$/i, "")
           .replace(/\s+(?:का\s+ड्रॉप|ड्रॉप|ड्रॉपिंग|drop)\b.*$/i, "")
+          .replace(/\s+का$/i, "")
           .trim();
         if (routeDrop) m[2] = routeDrop;
         // Preserve any pickup already read from an explicit Pickup label.
@@ -2145,8 +2146,13 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     parsed.dutyTime = String(h).padStart(2, "0") + ":" + tm[2];
   } else {
     tm = timeSourceWithoutDates.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
-    if (tm) parsed.dutyTime = String(+tm[1]).padStart(2, "0") + ":" + tm[2];
-    else {
+    if (tm) {
+      let h = +tm[1];
+      // Interpret bare clock times with Hindi/English day-part context.
+      if (/(दोपहर|शाम|रात|evening|night|pm)/i.test(timeSourceText) && h < 12) h += 12;
+      if (/(सुबह|morning|am)/i.test(timeSourceText) && h === 12) h = 0;
+      parsed.dutyTime = String(h).padStart(2, "0") + ":" + tm[2];
+    } else {
       tm = timeSourceWithoutDates.match(/\b(1[0-2]|0?[1-9])[\s-]*(am|pm)\b/i);
       if (tm) {
         let h = +tm[1];
