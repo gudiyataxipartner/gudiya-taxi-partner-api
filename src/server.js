@@ -1966,17 +1966,31 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   // "Pickup Time:" and "Pickup Date & Time:" are schedule labels, never
   // pickup locations. The older optional-label regex treated "Time: ..." as
   // the pickup city and then published a corrupt route.
-  const pickupLabel = /^(?:pick[\s_-]*up(?:[\s_-]*(?:city|location|address))?|pikup(?:[\s_-]*(?:city|location|address))?|from)(?:\s*[:=_-]\s*|\s+(?!date\b|time\b|date\s*(?:&|and)\s*time\b|reporting\b))(.+)$/i;
-  const dropLabel = /^(?:drop(?:[\s_-]*(?:city|location|address))?|drop[\s_-]*off|to|destination)(?:\s*[:=_-]\s*|\s+(?!date\b|time\b|date\s*(?:&|and)\s*time\b|type\b|only\b))(.+)$/i;
-  const pickupLine = lines.find(x => pickupLabel.test(x));
-  const dropLine = lines.find(x => dropLabel.test(x));
-  // Extract either labelled endpoint independently. Many group posts wrap
-  // a city across lines and provide only "Pickup", then "Nagar To Ludhiana";
-  // requiring both labels here discarded the valid "Delhi Laxmi" prefix.
-  if (pickupLine)
-    parsed.pickupCity = pickupLine.replace(pickupLabel, "$1").trim().replace(/^[📍:=-]+\s*/, "");
-  if (dropLine)
-    parsed.dropCity = dropLine.replace(dropLabel, "$1").trim().replace(/^[📍:=-]+\s*/, "");
+  const pickupLabel = /^(?:pick[\s_-]*up(?:[\s_-]*(?:city|location|address))?|pikup(?:[\s_-]*(?:city|location|address))?|from)(?:\s*[:=_-]\s*|\s+(?!date\b|time\b|date\s*(?:&|and)\s*time\b|reporting\b))(.*)$/i;
+  const dropLabel = /^(?:drop(?:[\s_-]*(?:city|location|address))?|drop[\s_-]*off|to|destination)(?:\s*[:=_-]\s*|\s+(?!date\b|time\b|date\s*(?:&|and)\s*time\b|type\b|only\b))(.*)$/i;
+  const pickupLineIndex = lines.findIndex(x => pickupLabel.test(x));
+  const dropLineIndex = lines.findIndex(x => dropLabel.test(x));
+  const pickupLine = pickupLineIndex >= 0 ? lines[pickupLineIndex] : null;
+  const dropLine = dropLineIndex >= 0 ? lines[dropLineIndex] : null;
+  // Some group booking templates put the location on the line after its label,
+  // e.g. "Pickup Location:" followed by "➡ Ranchi". Read that value while
+  // refusing to consume another metadata label as a city.
+  const nextLabelValue = (index, line, labelRegex) => {
+    if (index < 0 || !line) return "";
+    const inlineValue = line.replace(labelRegex, "$1").trim();
+    if (inlineValue) return inlineValue;
+    const nextLine = String(lines[index + 1] || "").trim();
+    if (!nextLine || /^(?:pickup|pick\s*up|pikup|from|drop|destination|to|date|time|vehicle|cab|car|trip|fare|payment|payout|amount|driver|contact|mobile|phone|booking)\b/i.test(nextLine)) return "";
+    return nextLine.replace(/^[\s\u27A1\uFE0F\u279C\u2192\u27A4]+/u, "").trim();
+  };
+  // Extract either labelled endpoint independently. Long pickup cities can also
+  // wrap over two lines: "Pickup Delhi Laxmi" then "Nagar To Ludhiana".
+  const pickupValue = nextLabelValue(pickupLineIndex, pickupLine, pickupLabel);
+  const dropValue = nextLabelValue(dropLineIndex, dropLine, dropLabel);
+  if (pickupValue)
+    parsed.pickupCity = pickupValue.replace(/^[📍:=-]+\s*/, "");
+  if (dropValue)
+    parsed.dropCity = dropValue.replace(/^[📍:=-]+\s*/, "");
 
   if (!parsed.pickupCity || !parsed.dropCity) {
     const vehiclePrefix = /^(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|अर्टिगा|एर्टिगा|dzire|desire|dezire|डिजायर|swift|tempo(?:\s+traveller)?|traveller|urbania|तेंपो|टेंपो|अर्बनिया|tavera|etios|xcent|aura|eeco|ईको|carens|clavis|xl6|bolero|बोलेरो|sedan|seadan|sadan|sedaan|सेडान|suv|एसयूवी|hatchback|xylo|wagonr|alto|celerio|scorpio|स्कॉर्पियो|fortuner|xuv(?:\s*700|\s*500)?|thar|small\s+car|mini\s*bus|bus)\s+/i;
@@ -2101,9 +2115,12 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     parsed.dutyDate = getIndiaDutyTimeDefaults(now, 0).todayDate;
   }
 
-  const combinedDateTimeLine = lines.find(x => /^(?:pickup\s+)?date\s*(?:&|and)\s*time\s*[:=_-]/i.test(x));
-  const explicitTimeLine = lines.find(x => /^(?:pickup\s+)?time\s*[:=_-]/i.test(x));
-  const timeSourceText = combinedDateTimeLine || explicitTimeLine || flat;
+  const combinedDateTimeLineIndex = lines.findIndex(x => /^(?:pickup\s+)?date\s*(?:&|and)\s*time\s*[:=_-]/i.test(x));
+  const explicitTimeLineIndex = lines.findIndex(x => /^(?:pickup\s+)?time\s*[:=_-]/i.test(x));
+  const timeSourceLineIndex = combinedDateTimeLineIndex >= 0 ? combinedDateTimeLineIndex : explicitTimeLineIndex;
+  const timeSourceText = timeSourceLineIndex >= 0
+    ? [lines[timeSourceLineIndex], lines[timeSourceLineIndex + 1] || ""].join(" ")
+    : flat;
   let tm = timeSourceText.match(/\b(1[0-2]|0?[1-9])[:.]([0-5]\d)\s*(am|pm)\b/i);
   if (tm) {
     let h = +tm[1];
