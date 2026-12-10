@@ -1207,11 +1207,20 @@ function createWhatsAppDutyIdentityKey(duty, contactPhone) {
 function isWhatsAppAvailableVehicleMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   if (!message) return false;
-  return (
-    /\bvehicle\s+(?:is\s+)?available\b/i.test(message) ||
-    /\b(?:gaadi|gadi)\s+(?:uplabdh\s*(?:hai)?|khali\s+(?:ja|aa)\s+r(?:ahi|hi)\s+(?:hai|he))\b/i.test(message) ||
-    /(?:गाड़ी|गाड़ी|गाडी)\s*(?:उपलब्ध\s*(?:है)?|खाली\s*(?:जा|आ)\s*रही\s*(?:है)?)/i.test(message)
-  );
+  const dutyAvailable =
+    /\b(?:duty|trip)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
+  if (dutyAvailable) return false;
+
+  const vehiclePattern =
+    /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|suv|hatchback|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar|aura|rumion|tufan)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|कैब|टैक्सी|इनोवा|क्रिस्टा|अर्टिगा|डिजायर|सेडान|एसयूवी|टेंपो|अर्बनिया|अमेज|ईको|बोलेरो|स्कॉर्पियो/i;
+  const availabilityPattern =
+    /\b(?:available|free|empty|vacant|ready|uplabdh|khali|khaali)\b|खाली|खली|फ्री|उपलब्ध|रेडी|खड़ी|खड़ा/i;
+  const vehicleAvailable =
+    new RegExp("(?:" + vehiclePattern.source + ").{0,100}(?:" + availabilityPattern.source + ")", "i").test(message) ||
+    new RegExp("(?:" + availabilityPattern.source + ").{0,100}(?:" + vehiclePattern.source + ")", "i").test(message);
+  const driverSupplyWording =
+    /\b(?:kisi\s+(?:bhai\s+)?ke\s+pass|kisi\s+bhai\s+ko|koi\s+booking\s+ho\s+to|booking\s+ho\s+to|any\s+(?:one\s+way\s+)?booking|if\s+any\s+booking|any\s+drop\s+ho)\b|किसी\s+(?:भाई|के\s+पास)|कोई\s+बुकिंग\s+हो\s+तो|बुकिंग\s+हो\s+तो/i.test(message);
+  return vehicleAvailable || (driverSupplyWording && vehiclePattern.test(message) && availabilityPattern.test(message));
 }
 
 function isWhatsAppPromotionalMessage(value) {
@@ -1271,30 +1280,25 @@ function isWhatsAppNonPassengerMessage(value) {
 
 function isExplicitWhatsAppPassengerDemand(value) {
   const message = normalizeWhatsAppMessageForDedup(String(value || "").replace(/\\r\\n|\\n|\\r/g, " "));
-  if (!message || isWhatsAppNonPassengerMessage(message)) return false;
-  const vehiclePattern = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|sedan|sadan|sedaan|suv|tempo|traveller|urbania|eeco|etios|bolero|carens|xl6)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i;
-  const demandPattern = /\b(?:required|reqd|req|need|needed|chahiye|chahie|chaahiye)\b/i;
-  const vehicleThenDemand =
-    vehiclePattern.test(message) &&
-    new RegExp("(?:" + vehiclePattern.source + ").{0,55}(?:" + demandPattern.source + ")", "i").test(message);
-  const demandThenVehicle =
-    demandPattern.test(message) &&
-    new RegExp("(?:" + demandPattern.source + ").{0,65}(?:" + vehiclePattern.source + ")", "i").test(message);
-  const hindiVehicleDemand =
-    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
-  // The duty-request classifier already rejects promotions, recruitment and
-  // vehicle-availability offers. Keep the user's "Required / gadi chahiye /
-  // duty uplabdh hai" wording even when the keyword and vehicle are far apart.
-  const requiredVehicleDemand = demandPattern.test(message) && vehiclePattern.test(message);
-  const clearVehicleNeed =
-    /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\s*(?:chahiye|chahie|chaahiye|needed|required)\b/i.test(message) ||
-    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,55}(?:चाहिए|चाहिये|आवश्यकता|जरूरत)/i.test(message);
+  if (!message || isWhatsAppNonPassengerMessage(message) ||
+      isWhatsAppPromotionalMessage(message) ||
+      isWhatsAppDriverRecruitmentMessage(message) ||
+      isWhatsAppSupplyOfferMessage(message)) return false;
+
+  const vehiclePattern =
+    /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|dzire|sedan|sadan|sedaan|suv|tempo|traveller|urbania|eeco|etios|bolero|carens|xl6|swift|aura|rumion)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|सेडान|एसयूवी/i;
+  const hasVehicle = vehiclePattern.test(message);
+  const demandKeyword =
+    /\b(?:required|reqd|req|requirement|need|needed|chahiye|chahie|chaahiye)\b|चाहिए|चाहिये|जरूरत|आवश्यकता/i.test(message);
   const dutyAvailable =
-    /\b(?:duty|trip|booking)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
-  const hasRoute = /\b[\p{L}][\p{L}\p{M} .']{1,45}\s*(?:\bto\b|\bse\b|से|->|→|[-–—])\s*[\p{L}][\p{L}\p{M} .']{1,65}\b/iu.test(message);
-  const dutyAvailableLead = dutyAvailable && (vehiclePattern.test(message) || hasRoute);
-  return vehicleThenDemand || demandThenVehicle || hindiVehicleDemand ||
-    requiredVehicleDemand || clearVehicleNeed || dutyAvailableLead;
+    /\b(?:duty|trip)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
+  const hasRoute =
+    /[\p{L}\p{N}][\p{L}\p{M}\p{N} .,'()\/&-]{1,65}?\s*(?:\bto\b|\bse\b|से|->|→|➡|➜|[-–—])\s*[\p{L}\p{N}][\p{L}\p{M}\p{N} .,'()\/&-]{1,80}/iu.test(message) ||
+    (/\b(?:pickup|pick\s*up|from)\s*[:=-]?/i.test(message) && /\b(?:drop|destination)\s*[:=-]?/i.test(message));
+  const bookingLead = /\b(?:booking|booked|reservation)\b|बुकिंग/i.test(message) &&
+    hasRoute && hasVehicle;
+
+  return (hasVehicle && demandKeyword) || dutyAvailable || bookingLead;
 }
 
 function isUrgentWhatsAppDutyRequest(value) {
@@ -2029,9 +2033,10 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   // A single WhatsApp message can advertise two separate bookings. The old
   // Admin APK selects the first vehicle but can combine it with the last route;
   // keep such messages in Review rather than publishing a mixed duty.
+  const routeSeparatorCount = (flat.match(/\b(?:to|se)\b|से|->|→|➡|➜/gi) || []).length;
   parsed.multipleBookingCandidate = uniqueVehicles.length > 1 ||
     pickupLabelCount > 1 || dropLabelCount > 1 ||
-    dateMentions.length > 1 || timeMentions.length > 1;
+    dateMentions.length > 1 || timeMentions.length > 1 || routeSeparatorCount > 1;
   parsed.vehicleType = uniqueVehicles.length === 1 ? uniqueVehicles[0] : "Any Vehicle";
 
   const tripOptions = [
@@ -2124,26 +2129,9 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   parsed.isNonPassengerMessage = isWhatsAppNonPassengerMessage(original);
   parsed.isDutyRequest = !parsed.isNonPassengerMessage && isWhatsAppDutyRequestMessage(original);
   const urgentSignal = /\b(?:urgent|urgently|immediate|immediately|asap|right\s+now|now|abhi|turant|tatkal|tatkaal|jaldi|foran)\b|अभी|तुरंत|तत्काल|फौरन|जल्दी|अर्जेंट/i.test(original);
-  const structuredScheduledDuty = Boolean(
-    parsed.pickupCity && parsed.dropCity && parsed.vehicleType &&
-    parsed.dutyDate && parsed.dutyTime && parsed.contactPhone
-  );
-  const structuredUrgentDuty = Boolean(
-    parsed.pickupCity && parsed.dropCity && parsed.vehicleType &&
-    parsed.contactPhone && urgentSignal
-  );
-  // A complete, structured booking is a genuine duty even when the group
-  // writes "Booking" instead of the word "Required". Explicit availability,
-  // empty-vehicle, recruitment and promotional messages remain excluded by
-  // the existing duty/non-passenger classifiers.
-  parsed.isPassengerDemand = parsed.isDutyRequest && (
-    isExplicitWhatsAppPassengerDemand(original) ||
-    structuredScheduledDuty ||
-    structuredUrgentDuty
-  );
-  parsed.isUrgentRequest = parsed.isPassengerDemand && (
-    isUrgentWhatsAppDutyRequest(original) || structuredUrgentDuty
-  );
+  parsed.isPassengerDemand = parsed.isDutyRequest &&
+    isExplicitWhatsAppPassengerDemand(original);
+  parsed.isUrgentRequest = parsed.isPassengerDemand && isUrgentWhatsAppDutyRequest(original);
   // Do not invent a pickup time for urgent messages. Both date and time are
   // mandatory for publishing; incomplete urgent requests remain in Pending Review.
   parsed.urgentAutoScheduled = false;
@@ -2153,21 +2141,20 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === parsed.dutyDate;
   const validTime = !!parsed.dutyTime && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(parsed.dutyTime);
   const validContact = /^[6-9]\d{9}$/.test(String(parsed.contactPhone || ""));
-  // Do not auto-publish a stale message whose scheduled pickup is already
-  // more than 48 hours past. The duty retention job would remove it almost
-  // immediately, leaving the WhatsApp inbox marked Published with no User-App
-  // duty. Keep it for Admin review instead. A booking within the 48-hour
-  // retention window still follows the normal Booked/Expired lifecycle.
+  // Follow the app's existing expiry rule: a pickup more than 30 minutes
+  // past is already due to move to Booked/Expired and must not auto-publish.
   const scheduledAtIst = validDate && validTime
     ? new Date(parsed.dutyDate + "T" + parsed.dutyTime + ":00+05:30")
     : null;
   parsed.scheduleTooOld = Boolean(
     scheduledAtIst &&
     !Number.isNaN(scheduledAtIst.getTime()) &&
-    scheduledAtIst.getTime() <= now.getTime() - 48 * 60 * 60 * 1000
+    scheduledAtIst.getTime() <= now.getTime() - 30 * 60 * 1000
   );
   parsed.complete = Boolean(
-    parsed.isDutyRequest &&
+    parsed.isPassengerDemand &&
+    !parsed.multipleBookingCandidate &&
+    !parsed.scheduleTooOld &&
     parsed.pickupCity &&
     parsed.dropCity &&
     parsed.vehicleType &&
@@ -2415,34 +2402,6 @@ app.get("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
   try {
     await ensureWhatsAppInboxSchema();
     const status = ["pending","published","ignored"].includes(String(req.query.status||"")) ? String(req.query.status) : "pending";
-
-    // Restore recent, not-manually-reviewed messages that an older classifier
-    // incorrectly marked ignored. Parser improvements can recover them without
-    // requiring WhatsApp to resend the original notification.
-    if (status === "pending") {
-      const ignoredCandidates = await pool.query(
-        "SELECT id,message_text,sender_phone FROM admin_whatsapp_duties " +
-        "WHERE status='ignored' AND reviewed_at IS NULL AND created_at >= now() - INTERVAL '14 days' " +
-        "ORDER BY created_at DESC LIMIT 500"
-      );
-      for (const item of ignoredCandidates.rows) {
-        if (isWhatsAppAvailableVehicleMessage(item.message_text) || !isWhatsAppDutyRequestMessage(item.message_text)) continue;
-        const restored = await pool.query(
-          "UPDATE admin_whatsapp_duties SET status='pending' WHERE id=$1 AND status='ignored' AND reviewed_at IS NULL RETURNING id",
-          [item.id]
-        );
-        if (restored.rowCount) {
-          const parsed = parseWhatsAppDutyForAutoPublish(item.message_text, item.sender_phone || "");
-          if (parsed.complete) {
-            try { await autoPublishWhatsAppInboxDuty(item.id, parsed, req.admin?.username || "admin"); }
-            catch (error) {
-              console.warn("Recovered WhatsApp candidate auto-publish deferred:", JSON.stringify({
-                inboxId: item.id, message: error.message || "Unknown error"
-              }));
-            }
-          }
-        }
-      }
 
       // Retry complete pending records after earlier parser or temporary publish failures.
       const retry = await pool.query(
@@ -5055,20 +5014,6 @@ async function retryPendingWhatsAppAutoPublish() {
   if (whatsappPendingAutoRetryPromise) return whatsappPendingAutoRetryPromise;
 
   whatsappPendingAutoRetryPromise = (async () => {
-    const recover = await pool.query(
-      "SELECT id,message_text FROM admin_whatsapp_duties " +
-      "WHERE status='ignored' AND reviewed_at IS NULL AND created_at >= now() - INTERVAL '14 days' " +
-      "ORDER BY created_at ASC LIMIT 500"
-    );
-    for (const item of recover.rows) {
-      if (isWhatsAppAvailableVehicleMessage(item.message_text) ||
-          !isWhatsAppDutyRequestMessage(item.message_text)) continue;
-      await pool.query(
-        "UPDATE admin_whatsapp_duties SET status='pending' WHERE id=$1 AND status='ignored' AND reviewed_at IS NULL",
-        [item.id]
-      );
-    }
-
     const retry = await pool.query(
       "SELECT id,group_name,message_text,sender_phone FROM admin_whatsapp_duties " +
       "WHERE status='pending' ORDER BY created_at ASC LIMIT 200"

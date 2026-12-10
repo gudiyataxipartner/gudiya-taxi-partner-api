@@ -11,65 +11,78 @@ const helpers = [
   section("function extractIndianMobile(value) {", "\n\n// Shared canonical message hashing", "mobile helpers"),
   section("function normalizeWhatsAppMessageForDedup(value) {", "\nfunction createWhatsAppSourceMessageHash", "normalizer"),
   section("function isWhatsAppAvailableVehicleMessage(value) {", "\nfunction cleanWhatsAppPosterName", "WhatsApp classifiers"),
-  section("function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {", "\nasync function autoPublishWhatsAppInboxDuty", "parser")
+  section("function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {", "\nasync function autoPublishWhatsAppInboxDuty", "WhatsApp parser")
 ].join("\n");
 const production = new Function(helpers + "\nreturn {isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,parseWhatsAppDutyForAutoPublish};")();
-const excluded = [
+const now = new Date("2026-12-10T12:00:00Z");
+
+const availabilityMessages = [
   "Vehicle available Jaipur to Delhi Innova 9414212892",
   "Gadi uplabdh hai Jaipur to Delhi 9414212892",
   "Gadi khali ja rahi hai Jaipur to Delhi 9414212892",
-  "गाड़ी खाली जा रही है जयपुर से दिल्ली 9414212892"
+  "गाड़ी खाली जा रही है जयपुर से दिल्ली 9414212892",
+  "AVAILABLE AVAILABLE\nMandawa to Jaipur Airport\nTaxi Ertiga\nOne way drop\nToday\nTime 11:00\n9414213750",
+  "Available Available\nGadi Innova Crysta\nUdaipur to Jaipur\n9 pm\nKoi Booking ho to call 9001581167",
+  "Current free Ertiga in Delhi but exchange only"
 ];
-for (const message of excluded) {
+for (const message of availabilityMessages) {
   assert.equal(production.isWhatsAppAvailableVehicleMessage(message), true, message);
   assert.equal(production.isWhatsAppDutyRequestMessage(message), false, message);
 }
-const completeMessages = [
+
+const validMessages = [
   "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 11/12/2026\nTime: 8:00 AM\nContact: 9414212892",
-  "Gadi chahiye\nPickup: Jaipur\nDrop: Ajmer\nDate: 11/12/2026\nTime: 9:30 AM\nContact: 9414212892",
+  "Gadi chahiye\nPickup: Jaipur\nDrop: Ajmer\nDate: 11/12/2026\nTime: 9:30 AM\nContact: 9414213267",
   "Duty uplabdh hai\nPickup: Jaipur\nDrop: Kota\nVehicle: Ertiga\nDate: 11/12/2026\nTime: 8:15 AM\nContact: 9414212892",
   "Booking booking\nPickup: Burhanpur\nDrop: Indore\nVehicle: Sedan\nDate: 11/12/2026\nTime: 10:00 AM\nContact: 9414212892"
 ];
-for (const message of completeMessages) {
+for (const message of validMessages) {
   assert.equal(production.isWhatsAppDutyRequestMessage(message), true, message);
-  const parsed = production.parseWhatsAppDutyForAutoPublish(message);
+  const parsed = production.parseWhatsAppDutyForAutoPublish(message, "", now);
   assert.equal(parsed.complete, true, JSON.stringify({message,parsed}));
   assert.equal(parsed.dutyDate, "2026-12-11");
-  assert.equal(parsed.contactPhone, "9414212892");
 }
-assert.equal(production.parseWhatsAppDutyForAutoPublish(completeMessages[2]).tripType, "one_way");
-const missingFieldCases = [
+assert.equal(production.parseWhatsAppDutyForAutoPublish(validMessages[2], "", now).tripType, "one_way");
+
+const missingFields = [
   "REQUIRED INNOVA CRYSTA\nDrop: Delhi\nDate: 11/12/2026\nTime: 8:00 AM\nContact: 9414212892",
   "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDate: 11/12/2026\nTime: 8:00 AM\nContact: 9414212892",
   "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nTime: 8:00 AM\nContact: 9414212892",
   "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 11/12/2026\nContact: 9414212892",
   "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 11/12/2026\nTime: 8:00 AM"
 ];
-for (const message of missingFieldCases) {
-  assert.equal(production.isWhatsAppDutyRequestMessage(message), true, message);
-  assert.equal(production.parseWhatsAppDutyForAutoPublish(message).complete, false, message);
+for (const message of missingFields) {
+  assert.equal(production.isWhatsAppDutyRequestMessage(message), true);
+  assert.equal(production.parseWhatsAppDutyForAutoPublish(message, "", now).complete, false, message);
 }
-const noVehicle = "Gadi chahiye\nPickup: Jaipur\nDrop: Ajmer\nDate: 11/12/2026\nTime: 9:30 AM\nContact: 9414212892";
-const noVehicleParsed = production.parseWhatsAppDutyForAutoPublish(noVehicle);
+const noVehicle = "Gadi chahiye\nPickup: Jaipur\nDrop: Ajmer\nDate: 11/12/2026\nTime: 9:30 AM\nContact: 9414213267";
+const noVehicleParsed = production.parseWhatsAppDutyForAutoPublish(noVehicle, "", now);
 assert.equal(noVehicleParsed.complete, true);
 assert.equal(noVehicleParsed.vehicleType, "Any Vehicle");
-const multipleModels = "REQUIRED Innova Crysta or Ertiga\nPickup: Jaipur\nDrop: Delhi\nDate: 11/12/2026\nTime: 8:00 AM\nContact: 9414212892";
-const multipleParsed = production.parseWhatsAppDutyForAutoPublish(multipleModels);
-assert.equal(multipleParsed.complete, true);
-assert.equal(multipleParsed.vehicleType, "Any Vehicle");
+
 const urgentMissingSchedule = "URGENT GADI CHAHIYE\nPickup: Jaipur\nDrop: Delhi\nVehicle: Ertiga\nContact: 9414212892";
-const urgentParsed = production.parseWhatsAppDutyForAutoPublish(urgentMissingSchedule);
+const urgentParsed = production.parseWhatsAppDutyForAutoPublish(urgentMissingSchedule, "", now);
 assert.equal(urgentParsed.complete, false);
 assert.equal(urgentParsed.dutyDate, "");
 assert.equal(urgentParsed.dutyTime, "");
-const inboxStart = source.indexOf('app.post("/api/admin/whatsapp-duties",');
-const inboxEnd = source.indexOf('app.get("/api/admin/whatsapp-duties"', inboxStart);
-const directStart = source.indexOf('app.post("/api/duties/import/whatsapp"');
-const directEnd = source.indexOf('app.post("/api/duties"', directStart);
-assert(inboxStart >= 0 && inboxEnd > inboxStart);
-assert(directStart >= 0 && directEnd > directStart);
-assert(!source.slice(inboxStart,inboxEnd).includes("isWhatsAppPromotionalMessage("));
-assert(!source.slice(directStart,directEnd).includes("isWhatsAppPromotionalMessage("));
-assert(source.includes("const recover = await pool.query("));
-assert(!source.includes("!parsed.multipleBookingCandidate"));
-console.log("WhatsApp import regression checks passed.");
+
+const stale = "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 10/12/2026\nTime: 8:00 AM\nContact: 9414212892";
+assert.equal(production.parseWhatsAppDutyForAutoPublish(stale, "", now).complete, false);
+
+const multiRoute = "REQUIRED Ertiga\nJaipur to Delhi\nAjmer to Jaipur\nDate: 11/12/2026\nTime: 8:00 AM\nContact: 9414212892";
+assert.equal(production.parseWhatsAppDutyForAutoPublish(multiRoute, "", now).complete, false);
+
+const multiVehicle = "REQUIRED Innova Crysta or Ertiga\nPickup: Jaipur\nDrop: Delhi\nDate: 11/12/2026\nTime: 8:00 AM\nContact: 9414212892";
+assert.equal(production.parseWhatsAppDutyForAutoPublish(multiVehicle, "", now).complete, false);
+
+const appAd = "CABZZY Booking Post Karo Driver Direct Connect Karo\nInnova Crysta\nJaipur to Delhi\nDate 11/12/2026\nTime 8:00 AM\nContact 9414212892";
+assert.equal(production.parseWhatsAppDutyForAutoPublish(appAd, "", now).complete, false);
+
+const supply = "Ek new model Swift Dzire permit Aaj Raat 1:00 baje Delhi airport per free ho rahi hai\nKisi bhai ke pass Delhi se Bareilly ka koi kam ho to sampark Karen 8057419981";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(supply), true);
+assert.equal(production.parseWhatsAppDutyForAutoPublish(supply, "", now).complete, false);
+
+assert(!source.includes("ignoredCandidates"));
+assert(!source.includes("const recover = await pool.query("));
+assert(source.includes("ON CONFLICT DO NOTHING"));
+console.log("WhatsApp import safety regression tests passed.");
