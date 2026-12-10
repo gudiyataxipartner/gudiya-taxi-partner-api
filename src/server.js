@@ -1995,8 +1995,15 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         .trim();
       const m = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➡|➜|[-–—])\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|\s+\d{1,2}[\/.-]\d{1,2}[\/.-](?:20)?\d{2}\b|\s+(?:[01]?\d|2[0-3])[:.]\d{2}\s*(?:am|pm)?\b|\s+(?:\+?91[\s-]?)?[6-9]\d{9}\b|[,;]|$)/i);
       if (m) {
-        parsed.pickupCity = m[1].replace(/^[\s.:-]+|[\s.:-]+$/g, "").trim();
-        parsed.dropCity = m[2].replace(/^[\s.:-]+|[\s.:-]+$/g, "").trim();
+        // Preserve any pickup already read from an explicit Pickup label.
+        // Some WhatsApp posts wrap a long pickup city over two lines, e.g.
+        // "Pickup Delhi Laxmi\nNagar To Ludhiana". The route fallback may
+        // find only "Nagar to Ludhiana"; overwriting the labelled pickup
+        // would publish the wrong route. Use fallback only for missing ends.
+        if (!parsed.pickupCity)
+          parsed.pickupCity = m[1].replace(/^[\s.:-]+|[\s.:-]+$/g, "").trim();
+        if (!parsed.dropCity)
+          parsed.dropCity = m[2].replace(/^[\s.:-]+|[\s.:-]+$/g, "").trim();
         break;
       }
     }
