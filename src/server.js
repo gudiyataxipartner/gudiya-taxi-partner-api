@@ -2021,7 +2021,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         if (routePickup) m[1] = routePickup;
         let routeDrop = m[2].replace(/^(?:[01]?\d|2[0-3])[:.]\d{2}\s*(?:am|pm|बजे|baje)?\s*/i, "").trim();
         routeDrop = routeDrop.replace(/\s+(?:ke\s+liye|for|के\s+लिए)\b.*$/i, "")
-          .replace(/\s+(?:का\s+ड्रॉप|ड्रॉप|ड्रॉपिंग|drop)\b.*$/i, "")
+          .replace(/\s+(?:का\s+)?(?:ड्रॉप|ड्रॉपिंग)(?=\s|$).*$/i, "")
+          .replace(/\s+drop\b.*$/i, "")
           .replace(/\s+का$/i, "")
           .trim();
         if (routeDrop) m[2] = routeDrop;
@@ -5140,10 +5141,19 @@ async function retryPendingWhatsAppAutoPublish() {
     );
     let publishedCount = 0;
     for (const item of retry.rows) {
-      // A message that has already entered Pending Review must never be
-      // demoted to ignored by a background retry. Incomplete or ambiguous
-      // bookings remain available for Admin review; autoPublish applies its
-      // own passenger-demand, availability and duplicate guards.
+      // Move only the two explicit exclusion classes to Ignored. Every other
+      // incomplete or ambiguous entry remains visible in Pending Review.
+      if (isWhatsAppPromotionalMessage(item.message_text) ||
+          isWhatsAppAvailableVehicleMessage(item.message_text)) {
+        await pool.query(
+          "UPDATE admin_whatsapp_duties SET status='ignored',duty_id=NULL,reviewed_at=now() WHERE id=$1 AND status='pending'",
+          [item.id]
+        );
+        continue;
+      }
+      // All other Pending Review entries are retained; they may be auto-
+      // published only after the required route, vehicle, date, time and
+      // contact details parse successfully.
       const parsed = parseWhatsAppDutyForAutoPublish(item.message_text, item.sender_phone || "");
       if (!parsed.complete) continue;
       try {
