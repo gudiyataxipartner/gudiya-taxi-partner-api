@@ -1973,24 +1973,24 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   }
 
   const vehicles = [
-    // Keep ASCII word-boundaries around Roman spellings only. JavaScript \\b
+    // Keep ASCII word-boundaries around Roman spellings only. JavaScript \b
     // does not treat Devanagari letters as word characters.
-    [/\\binnova\\s*hycross\\b|\\bhycross\\b|इनोवा\\s*हाइक्रॉस/i, "Innova Hycross"],
-    [/\\binnova\\s*crysta\\b|\\bcrysta\\b|इनोवा\\s*क्रिस्टा/i, "Innova Crysta"],
-    [/\\binnova\\b|इनोवा/i, "Innova"],
-    [/\\b(?:ertiga|ertica|artiga)\\b|अर्टिगा|एर्टिगा/i, "Ertiga"],
-    [/\\b(?:dzire|desire|dezire)\\b|डिजायर/i, "Dzire"],
-    [/\\b(?:tempo\\s*traveller|tempo|traveller)\\b|टेंपो|तेंपो/i, "Tempo Traveller"],
-    [/\\burbania\\b|अर्बनिया/i, "Urbania"], [/\\btavera\\b/i, "Tavera"], [/\\betios\\b/i, "Etios"],
-    [/\\bxcent\\b/i, "Xcent"], [/\\baura\\b/i, "Aura"], [/\\beeco\\b|ईको/i, "Eeco"],
-    [/\\b(?:carens|clavis)\\b|कैरेंस/i, "Carens"], [/\\bxl6\\b/i, "XL6"],
-    [/\\bbolero\\b|बोलेरो/i, "Bolero"], [/\\bswift\\b/i, "Swift"],
-    [/\\b(?:seadan|sedan|sadan|sedaan)\\b|सेडान/i, "Sedan"], [/\\bsuv\\b|एसयूवी/i, "SUV"],
-    [/\\bhatchback\\b/i, "Hatchback"], [/\\bxylo\\b/i, "Xylo"],
-    [/\\b(?:wagonr|wagon\\s*r)\\b/i, "WagonR"], [/\\balto\\b/i, "Alto"],
-    [/\\bcelerio\\b/i, "Celerio"], [/\\bscorpio\\b|स्कॉर्पियो/i, "Scorpio"],
-    [/\\bfortuner\\b/i, "Fortuner"], [/\\bxuv(?:\\s*700|\\s*500)?\\b/i, "XUV"], [/\\bthar\\b/i, "Thar"],
-    [/\\bsmall\\s+car\\b/i, "Small Car"], [/\\bmini\\s*bus\\b/i, "Mini Bus"], [/\\bbus\\b/i, "Bus"]
+    [/\binnova\s*hycross\b|\bhycross\b|इनोवा\s*हाइक्रॉस/i, "Innova Hycross"],
+    [/\binnova\s*crysta\b|\bcrysta\b|इनोवा\s*क्रिस्टा/i, "Innova Crysta"],
+    [/\binnova\b|इनोवा/i, "Innova"],
+    [/\b(?:ertiga|ertica|artiga)\b|अर्टिगा|एर्टिगा/i, "Ertiga"],
+    [/\b(?:dzire|desire|dezire)\b|डिजायर/i, "Dzire"],
+    [/\b(?:tempo\s*traveller|tempo|traveller)\b|टेंपो|तेंपो/i, "Tempo Traveller"],
+    [/\burbania\b|अर्बनिया/i, "Urbania"], [/\btavera\b/i, "Tavera"], [/\betios\b/i, "Etios"],
+    [/\bxcent\b/i, "Xcent"], [/\baura\b/i, "Aura"], [/\beeco\b|ईको/i, "Eeco"],
+    [/\b(?:carens|clavis)\b|कैरेंस/i, "Carens"], [/\bxl6\b/i, "XL6"],
+    [/\bbolero\b|बोलेरो/i, "Bolero"], [/\bswift\b/i, "Swift"],
+    [/\b(?:seadan|sedan|sadan|sedaan)\b|सेडान/i, "Sedan"], [/\bsuv\b|एसयूवी/i, "SUV"],
+    [/\bhatchback\b/i, "Hatchback"], [/\bxylo\b/i, "Xylo"],
+    [/\b(?:wagonr|wagon\s*r)\b/i, "WagonR"], [/\balto\b/i, "Alto"],
+    [/\bcelerio\b/i, "Celerio"], [/\bscorpio\b|स्कॉर्पियो/i, "Scorpio"],
+    [/\bfortuner\b/i, "Fortuner"], [/\bxuv(?:\s*700|\s*500)?\b/i, "XUV"], [/\bthar\b/i, "Thar"],
+    [/\bsmall\s+car\b/i, "Small Car"], [/\bmini\s*bus\b/i, "Mini Bus"], [/\bbus\b/i, "Bus"]
   ];
   const vehicleText = flat.replace(/[.]{2,}/g, " ");
   const matchedVehicles = [];
