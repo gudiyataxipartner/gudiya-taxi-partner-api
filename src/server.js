@@ -1248,7 +1248,19 @@ function isExplicitWhatsAppPassengerDemand(value) {
     new RegExp("(?:" + demandPattern.source + ").{0,65}(?:" + vehiclePattern.source + ")", "i").test(message);
   const hindiVehicleDemand =
     /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
-  return vehicleThenDemand || demandThenVehicle || hindiVehicleDemand;
+  // The duty-request classifier already rejects promotions, recruitment and
+  // vehicle-availability offers. Keep the user's "Required / gadi chahiye /
+  // duty uplabdh hai" wording even when the keyword and vehicle are far apart.
+  const requiredVehicleDemand = demandPattern.test(message) && vehiclePattern.test(message);
+  const clearVehicleNeed =
+    /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\s*(?:chahiye|chahie|chaahiye|needed|required)\b/i.test(message) ||
+    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,55}(?:चाहिए|चाहिये|आवश्यकता|जरूरत)/i.test(message);
+  const dutyAvailable =
+    /\b(?:duty|trip|booking)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
+  const hasRoute = /\b[\p{L}][\p{L}\p{M} .']{1,45}\s*(?:\bto\b|\bse\b|से|->|→|[-–—])\s*[\p{L}][\p{L}\p{M} .']{1,65}\b/iu.test(message);
+  const dutyAvailableLead = dutyAvailable && (vehiclePattern.test(message) || hasRoute);
+  return vehicleThenDemand || demandThenVehicle || hindiVehicleDemand ||
+    requiredVehicleDemand || clearVehicleNeed || dutyAvailableLead;
 }
 
 function isUrgentWhatsAppDutyRequest(value) {
@@ -1258,7 +1270,11 @@ function isUrgentWhatsAppDutyRequest(value) {
     /\b(?:gaadi|gadi|vehicle|car|cab|taxi|innova|crysta|ertiga|dzire|sedan|suv)\b.{0,45}\b(?:(?:abhi|urgent|urgently|immediate|turant|jaldi)\s+)?(?:chahiye|chahie|chaahiye|required|needed|need)\b/i.test(message) ||
     /\b(?:urgent|urgently|immediate|immediately|asap|abhi|now|turant|tatkal|jaldi)\b.{0,45}\b(?:gaadi|gadi|vehicle|car|cab|taxi|innova|crysta|ertiga|dzire|sedan|suv)\b/i.test(message) ||
     /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:(?:अभी|तुरंत|जल्दी|फौरन)\s*)?(?:चाहिए|चाहिये)|(?:अभी|तुरंत|जल्दी|फौरन).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,20}(?:चाहिए|चाहिये)?/i.test(message);
-  return urgency && vehicleNeed && !isWhatsAppAvailableVehicleMessage(message);
+  // In group messages the word URGENT often appears after "Time", at the
+  // end of a route, or on a separate line. Treat it as urgent when the message
+  // is already a genuine passenger-demand lead; still reject availability ads.
+  const explicitDemand = isExplicitWhatsAppPassengerDemand(message);
+  return urgency && (vehicleNeed || explicitDemand) && !isWhatsAppAvailableVehicleMessage(message);
 }
 function isWhatsAppDutyRequestMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
@@ -1977,8 +1993,16 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   parsed.isDutyRequest = !parsed.isNonPassengerMessage && isWhatsAppDutyRequestMessage(original);
   parsed.isPassengerDemand = parsed.isDutyRequest && isExplicitWhatsAppPassengerDemand(original);
   parsed.isUrgentRequest = parsed.isPassengerDemand && isUrgentWhatsAppDutyRequest(original);
-  // Never fabricate date/time. Messages without an explicit schedule stay in Pending Review.
+  // If an explicit urgent passenger duty has neither a date nor a time,
+  // schedule it for 30 minutes from now in India Standard Time, as requested.
+  // Never replace a date/time that the WhatsApp message already supplied.
   parsed.urgentAutoScheduled = false;
+  if (parsed.isUrgentRequest && !parsed.dutyDate && !parsed.dutyTime) {
+    const fallback = getIndiaDutyTimeDefaults(now, 30);
+    parsed.dutyDate = fallback.futureDate;
+    parsed.dutyTime = fallback.futureTime;
+    parsed.urgentAutoScheduled = true;
+  }
 
   const parsedDate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
   const validDate = !!parsed.dutyDate && /^20\d{2}-\d{2}-\d{2}$/.test(parsed.dutyDate) &&
