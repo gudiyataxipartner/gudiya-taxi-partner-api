@@ -5144,15 +5144,10 @@ async function retryPendingWhatsAppAutoPublish() {
     );
     let publishedCount = 0;
     for (const item of retry.rows) {
-      if (isWhatsAppNonPassengerMessage(item.message_text) ||
-          !isWhatsAppDutyRequestMessage(item.message_text)) {
-        await pool.query(
-          "UPDATE admin_whatsapp_duties SET status='ignored',duty_id=NULL,reviewed_at=now() " +
-          "WHERE id=$1 AND status='pending'",
-          [item.id]
-        );
-        continue;
-      }
+      // A message that has already entered Pending Review must never be
+      // demoted to ignored by a background retry. Incomplete or ambiguous
+      // bookings remain available for Admin review; autoPublish applies its
+      // own passenger-demand, availability and duplicate guards.
       const parsed = parseWhatsAppDutyForAutoPublish(item.message_text, item.sender_phone || "");
       if (!parsed.complete) continue;
       try {
