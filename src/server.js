@@ -1128,21 +1128,19 @@ async function qualifyReferralIfEligible(client, userId) {
 }
 
 function extractIndianMobile(value) {
-  const matches = String(value || "").match(/(?:\+?91[\s-]?)?([6-9]\d{9})(?!\d)/g) || [];
-  for (const match of matches) {
-    const digits = match.replace(/\D/g, "");
-    const mobile = digits.length > 10 ? digits.slice(-10) : digits;
-    if (/^[6-9]\d{9}$/.test(mobile)) return mobile;
-  }
-  return null;
+  return extractUniqueIndianMobiles(value)[0] || null;
 }
 
 function extractUniqueIndianMobiles(value) {
-  const matches = String(value || "").match(/(?:\+?91[\s-]?)?([6-9]\d{9})(?!\d)/g) || [];
-  const phones = matches.map((match) => {
-    const digits = match.replace(/\D/g, "");
-    return digits.length > 10 ? digits.slice(-10) : digits;
-  }).filter((phone) => /^[6-9]\d{9}$/.test(phone));
+  // WhatsApp posts commonly format Indian mobiles as 9166 409252,
+  // 772-399-1141, or +91 91664 09252. Accept separators inside the
+  // ten-digit subscriber number, but never accept a partial/11+ digit match.
+  const matches = String(value || "").matchAll(
+    /(?<!\d)(?:\+?91[\s-]?)?([6-9](?:[\s-]?\d){9})(?![\s-]?\d)/g
+  );
+  const phones = [...matches]
+    .map((match) => match[1].replace(/\D/g, ""))
+    .filter((phone) => /^[6-9]\d{9}$/.test(phone));
   return [...new Set(phones)];
 }
 
@@ -2016,6 +2014,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
       // pickup/drop cities because the route parser also accepts hyphens.
       if (/^(?:date\b|time\b|pickup\s+(?:date|time)\b|drop\s+(?:date|time)\b|booking\s*id\b|vehicle\b|vehicle\s*type\b|cab\b|cab\s*type\b|car\b|trip\b|trip\s*type\b|fare\b|payment\b|payout\b|amount\b|driver\s*payment\b|contact\b|contact\s*(?:number|no)\b|call\b|mobile\b|phone\b|reporting\s*time\b)/i.test(line)) continue;
       line = line
+        // A date before the route is schedule metadata, not part of the pickup city.
+        .replace(/^(?:\d{1,2}[\/.-]\d{1,2}[\/.-](?:20)?\d{2}|20\d{2}-\d{2}-\d{2})\s+/, "")
         .replace(/([)\]}])(?=(?:to|se)\b)/gi, "$1 ")
         .replace(/[.]{2,}\s*(?:to|से)\s*[.]{2,}/ig, " to ")
         .replace(/[.]{2,}/g, " ")
@@ -2529,10 +2529,10 @@ app.get("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
         "SELECT id,message_text,sender_phone FROM admin_whatsapp_duties WHERE status='pending' ORDER BY created_at ASC LIMIT 200"
       );
       for (const item of retry.rows) {
-        if (isWhatsAppNonPassengerMessage(item.message_text) || !isWhatsAppDutyRequestMessage(item.message_text)) {
-          await pool.query("UPDATE admin_whatsapp_duties SET status='ignored',duty_id=NULL,reviewed_at=now() WHERE id=$1 AND status='pending'",[item.id]);
-          continue;
-        }
+        // Pending Review is an Admin-controlled queue. A background refresh
+        // must never demote a saved entry to ignored merely because a stricter
+        // classifier cannot decide it; it may only auto-publish a fully parsed
+        // and validated duty. Incomplete/ambiguous entries remain for review.
         const parsed = parseWhatsAppDutyForAutoPublish(item.message_text, item.sender_phone || "");
         if (!parsed.complete) continue;
         try {
