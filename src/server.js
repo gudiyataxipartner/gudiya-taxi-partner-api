@@ -1991,8 +1991,27 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   parsed.isSupplyOffer = isWhatsAppSupplyOfferMessage(original);
   parsed.isNonPassengerMessage = isWhatsAppNonPassengerMessage(original);
   parsed.isDutyRequest = !parsed.isNonPassengerMessage && isWhatsAppDutyRequestMessage(original);
-  parsed.isPassengerDemand = parsed.isDutyRequest && isExplicitWhatsAppPassengerDemand(original);
-  parsed.isUrgentRequest = parsed.isPassengerDemand && isUrgentWhatsAppDutyRequest(original);
+  const urgentSignal = /\b(?:urgent|urgently|immediate|immediately|asap|right\s+now|now|abhi|turant|tatkal|tatkaal|jaldi|foran)\b|अभी|तुरंत|तत्काल|फौरन|जल्दी|अर्जेंट/i.test(original);
+  const structuredScheduledDuty = Boolean(
+    parsed.pickupCity && parsed.dropCity && parsed.vehicleType &&
+    parsed.dutyDate && parsed.dutyTime && parsed.contactPhone
+  );
+  const structuredUrgentDuty = Boolean(
+    parsed.pickupCity && parsed.dropCity && parsed.vehicleType &&
+    parsed.contactPhone && urgentSignal
+  );
+  // A complete, structured booking is a genuine duty even when the group
+  // writes "Booking" instead of the word "Required". Explicit availability,
+  // empty-vehicle, recruitment and promotional messages remain excluded by
+  // the existing duty/non-passenger classifiers.
+  parsed.isPassengerDemand = parsed.isDutyRequest && (
+    isExplicitWhatsAppPassengerDemand(original) ||
+    structuredScheduledDuty ||
+    structuredUrgentDuty
+  );
+  parsed.isUrgentRequest = parsed.isPassengerDemand && (
+    isUrgentWhatsAppDutyRequest(original) || structuredUrgentDuty
+  );
   // If an explicit urgent passenger duty has neither a date nor a time,
   // schedule it for 30 minutes from now in India Standard Time, as requested.
   // Never replace a date/time that the WhatsApp message already supplied.
@@ -2036,7 +2055,8 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
       await client.query("ROLLBACK"); open = false;
       return { published: false, reason: "non_passenger_message" };
     }
-    if (!isExplicitWhatsAppPassengerDemand(source.message_text)) {
+    if (!isExplicitWhatsAppPassengerDemand(source.message_text) &&
+        !(parsed?.complete === true && parsed?.isDutyRequest === true)) {
       await client.query("ROLLBACK"); open = false;
       return { published: false, reason: "passenger_demand_not_explicit" };
     }
