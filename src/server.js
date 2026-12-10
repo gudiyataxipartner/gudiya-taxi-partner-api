@@ -2403,6 +2403,7 @@ app.get("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
     await ensureWhatsAppInboxSchema();
     const status = ["pending","published","ignored"].includes(String(req.query.status||"")) ? String(req.query.status) : "pending";
 
+    if (status === "pending") {
       // Retry complete pending records after earlier parser or temporary publish failures.
       const retry = await pool.query(
         "SELECT id,message_text,sender_phone FROM admin_whatsapp_duties WHERE status='pending' ORDER BY created_at ASC LIMIT 200"
