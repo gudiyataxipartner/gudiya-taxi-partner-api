@@ -66,6 +66,12 @@ const databaseTargetDiagnostic = (() => {
     pooled: host.includes("-pooler"),
     sslEnabled: process.env.DATABASE_SSL === "true",
     sslmode: value.match(/[?&]sslmode=([^&]+)/)?.[1] || "implicit",
+    admin: {
+      enabled: !["0", "false", "off", "no", "disabled"].includes(String(process.env.ADMIN_ENABLED ?? "true").trim().toLowerCase()),
+      usernameConfigured: String(process.env.ADMIN_USERNAME || "").trim().length >= 3,
+      passwordConfigured: String(process.env.ADMIN_PASSWORD || "").length >= 12,
+      jwtConfigured: String(process.env.JWT_SECRET || "").length >= 32,
+    },
   };
 })();
 console.info("PostgreSQL connection target (credentials redacted):", JSON.stringify(databaseTargetDiagnostic));
@@ -567,7 +573,7 @@ const adminLoginLimiter = rateLimit({
 
 app.post("/api/admin/auth/login", adminLoginLimiter, async (req, res) => {
   try {
-    const configuredUsername = process.env.ADMIN_USERNAME || "";
+    const configuredUsername = String(process.env.ADMIN_USERNAME || "").trim();
     const configuredPassword = process.env.ADMIN_PASSWORD || "";
     const jwtSecret = process.env.JWT_SECRET || "";
     const username = String(req.body?.username || "");
@@ -2404,8 +2410,8 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
     const requestedTripType = String(b.tripType || "").trim();
     const trip = ["one_way","round_trip","local_booking"].includes(requestedTripType)
       ? requestedTripType : "one_way";
-    const dutyTime = String(b.dutyTime || "").trim();
-    const dutyDate = String(b.dutyDate || "").trim();
+    let dutyTime = String(b.dutyTime || "").trim();
+    let dutyDate = String(b.dutyDate || "").trim();
     if (!pickup || !drop || !vehicle || /^not specified$/i.test(vehicle))
       return res.status(400).json({error:"Pickup, drop और vehicle की जानकारी जरूरी है"});
     if (!dutyTime) return res.status(422).json({error:"ड्यूटी का समय नहीं मिला। समय भरकर ही Publish करें; entry Pending Review में रहेगी।"});
@@ -2437,6 +2443,36 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
       await client.query("COMMIT"); transactionOpen = false;
       client.release(); client = null;
       return res.json({ok:true,ignored:true,reason:"Recruitment, availability, supply-offer and promotional messages are not passenger bookings"});
+    }
+
+    // The installed Admin APK's local urgent parser used to replace the
+    // date/time on every urgent message with a +30 minute slot. Use the
+    // server's original-message parse as authoritative for urgent duties:
+    // preserve an explicit schedule, and add +30 minutes only when BOTH
+    // date and time were absent. A partial schedule stays Pending Review.
+    const sourceSchedule = parseWhatsAppDutyForAutoPublish(
+      inbox.rows[0].message_text,
+      inbox.rows[0].sender_phone || ""
+    );
+    if (sourceSchedule.isUrgentRequest) {
+      if (!sourceSchedule.dutyDate || !sourceSchedule.dutyTime) {
+        await client.query("ROLLBACK"); transactionOpen = false;
+        client.release(); client = null;
+        return res.status(422).json({
+          error: "Urgent duty की तारीख या समय अधूरा है। दोनों न होने पर ही 30 मिनट का समय अपने-आप लगेगा; अधूरी entry Pending Review में रहेगी।"
+        });
+      }
+      dutyDate = sourceSchedule.dutyDate;
+      dutyTime = sourceSchedule.dutyTime;
+      const authoritativeDate = new Date(dutyDate + "T00:00:00.000Z");
+      if (!/^20\\d{2}-\\d{2}-\\d{2}$/.test(dutyDate) ||
+          Number.isNaN(authoritativeDate.getTime()) ||
+          authoritativeDate.toISOString().slice(0, 10) !== dutyDate ||
+          !/^(?:[01]\\d|2[0-3]):[0-5]\\d$/.test(dutyTime)) {
+        await client.query("ROLLBACK"); transactionOpen = false;
+        client.release(); client = null;
+        return res.status(422).json({error:"Urgent duty का server-parsed date/time सही नहीं है। Entry Pending Review में रखी गई है।"});
+      }
     }
     // This is the explicit Admin "Review complete – Publish" path.
     // The Admin has supplied and the API has already validated pickup, drop,
