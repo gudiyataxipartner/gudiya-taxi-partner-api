@@ -1941,8 +1941,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   // "Pickup Time:" and "Pickup Date & Time:" are schedule labels, never
   // pickup locations. The older optional-label regex treated "Time: ..." as
   // the pickup city and then published a corrupt route.
-  const pickupLabel = /^(?:pickup(?:[\s_-]*(?:city|location|address))?|from)(?:\s*[:=_-]\s*|\s+(?!date\b|time\b|date\s*(?:&|and)\s*time\b|reporting\b))(.+)$/i;
-  const dropLabel = /^(?:drop(?:[\s_-]*(?:city|location|address))?|to|destination)(?:\s*[:=_-]\s*|\s+(?!date\b|time\b|date\s*(?:&|and)\s*time\b|type\b|only\b))(.+)$/i;
+  const pickupLabel = /^(?:pick[\s_-]*up(?:[\s_-]*(?:city|location|address))?|pikup(?:[\s_-]*(?:city|location|address))?|from)(?:\s*[:=_-]\s*|\s+(?!date\b|time\b|date\s*(?:&|and)\s*time\b|reporting\b))(.+)$/i;
+  const dropLabel = /^(?:drop(?:[\s_-]*(?:city|location|address))?|drop[\s_-]*off|to|destination)(?:\s*[:=_-]\s*|\s+(?!date\b|time\b|date\s*(?:&|and)\s*time\b|type\b|only\b))(.+)$/i;
   const pickupLine = lines.find(x => pickupLabel.test(x));
   const dropLine = lines.find(x => dropLabel.test(x));
   if (pickupLine && dropLine) {
@@ -1954,6 +1954,12 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     const vehiclePrefix = /^(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|अर्टिगा|एर्टिगा|dzire|desire|dezire|डिजायर|swift|tempo(?:\s+traveller)?|traveller|urbania|तेंपो|टेंपो|अर्बनिया|tavera|etios|xcent|aura|eeco|ईको|carens|clavis|xl6|bolero|बोलेरो|sedan|seadan|sadan|sedaan|सेडान|suv|एसयूवी|hatchback|xylo|wagonr|alto|celerio|scorpio|स्कॉर्पियो|fortuner|xuv(?:\s*700|\s*500)?|thar|small\s+car|mini\s*bus|bus)\s+/i;
     for (let rawLine of lines) {
       let line = rawLine
+        .trim();
+      // Date/time/vehicle/contact metadata is not a route. Without this guard,
+      // lines like "Date - 10/12/26" and "Time - 07:30 PM" were parsed as
+      // pickup/drop cities because the route parser also accepts hyphens.
+      if (/^(?:date\b|time\b|pickup\s+(?:date|time)\b|drop\s+(?:date|time)\b|booking\s*id\b|vehicle\b|vehicle\s*type\b|cab\b|cab\s*type\b|car\b|trip\b|trip\s*type\b|fare\b|payment\b|payout\b|amount\b|driver\s*payment\b|contact\b|contact\s*(?:number|no)\b|call\b|mobile\b|phone\b|reporting\s*time\b)/i.test(line)) continue;
+      line = line
         .replace(/([)\]}])(?=(?:to|se)\b)/gi, "$1 ")
         .replace(/[.]{2,}\s*(?:to|से)\s*[.]{2,}/ig, " to ")
         .replace(/[.]{2,}/g, " ")
