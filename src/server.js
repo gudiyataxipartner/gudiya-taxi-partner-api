@@ -1305,6 +1305,20 @@ function isWhatsAppNonPassengerMessage(value) {
   const publicInformationNotice =
     /(?:जरूरी\s+सूचना|महत्वपूर्ण\s+सूचना|नियमों\s+के\s+तहत|चालान|इम्पाउंड|इंपाउंड|जब्त|पुलिस\s+सख्ती|वाहन\s+चालकों\s+से\s+अपील|सावधान\s+रहें|traffic\s+rules|public\s+notice)/i.test(message) &&
     !explicitDutyLanguage;
+  // A bundled group notification may contain both a real passenger need
+  // and a separate free/available vehicle offer (often marked "exchange").
+  // Do not discard the entire message: keep mixed, multi-duty content in
+  // Pending Review. The parser's multiple-booking guard prevents auto-publish.
+  const hasDemandOrExchange =
+    /\b(?:required|required|reqd|req|requirement|need|needed|chahiye|chahie|chaahiye|exchange)\b|चाहिए|चाहिये|जरूरत/i.test(message);
+  const hasVehicle = /\b(?:innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|seadan|sedan|sadan|sedaan|small\s+car|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|rumion|bus|wagonr|alto|scorpio|fortuner|xuv|thar|vehicle|car|cab|taxi)\b|अर्टिगा|एर्टिगा|डिजायर|सेडान|इनोवा|क्रिस्टा|टेंपो|गाड़ी|गाड़ी|गाडी|कार|टैक्सी/i.test(message);
+  const hasRoute = /[\p{L}\p{N}][\p{L}\p{M}\p{N} .,'()\/&-]{1,60}?\s*(?:\bto\b|\bse\b|से|->|→)\s*[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .,'()\/&-]{1,70}/iu.test(message);
+  const hasScheduleOrContact =
+    extractUniqueIndianMobiles(message).length > 0 ||
+    /\b\d{1,2}[:.]\d{2}\s*(?:am|pm)?\b|\b\d{1,2}\s*(?:am|pm)\b|\b\d{1,2}[\/.-]\d{1,2}[\/.-](?:20)?\d{2}\b/i.test(message);
+  const mixedDemandAndAvailability = hasDemandOrExchange && hasVehicle && hasRoute && hasScheduleOrContact;
+  if (mixedDemandAndAvailability) return false;
+
   return isWhatsAppPromotionalMessage(value) ||
     isWhatsAppAvailableVehicleMessage(value) ||
     isWhatsAppDriverRecruitmentMessage(value) ||
