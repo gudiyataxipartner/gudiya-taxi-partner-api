@@ -2071,7 +2071,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         if (tm[2].toLowerCase() === "am" && h === 12) h = 0;
         parsed.dutyTime = String(h).padStart(2, "0") + ":00";
       } else {
-        tm = timeSourceText.match(/\b(1[0-2]|0?[1-9])\s*(?:बजे|baje)\b/i);
+        // Do not put an ASCII \\b after Devanagari "बजे"; it is not an ASCII word character.
+        tm = timeSourceText.match(/\b(1[0-2]|0?[1-9])\s*(?:बजे|baje)/i);
         if (tm) {
           let h = +tm[1];
           if (/(शाम|रात|evening|night|pm)/i.test(flat) && h < 12) h += 12;
