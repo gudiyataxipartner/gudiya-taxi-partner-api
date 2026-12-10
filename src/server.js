@@ -1918,7 +1918,8 @@ app.get("/api/driver-verification", requireAuth, async (req, res, next) => {
 
 
 // Backend-side auto parsing keeps the currently installed Admin APK compatible.
-// Auto-publish requires Pickup, Drop, Vehicle, a valid date/time slot and one valid contact. Trip Type is optional and defaults to ONE WAY; incomplete duties stay in Pending Review unless an urgent 30-minute slot is assigned.
+// Auto-publish requires Pickup, Drop, Vehicle, a valid date, a valid time and one valid contact.
+// Trip Type is optional and defaults to ONE WAY; any missing required field stays in Pending Review.
 // Convert the current server time to India-local date/time without relying on the Render host timezone.
 function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -1940,9 +1941,9 @@ function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {
 }
 
 // Backend-side auto parsing keeps the currently installed Admin APK compatible.
-// Pickup, Drop, Vehicle and one valid mobile are required. Trip Type is optional
-// and defaults to ONE WAY. If a genuine duty has no complete date/time pair,
-// it is treated as urgent and scheduled for 30 minutes from the current India time.
+// Pickup, Drop, Vehicle, a valid date, a valid time and one valid mobile are required.
+// Trip Type is optional and defaults to ONE WAY. Urgent duties missing date or time
+// remain in Pending Review; the system must never invent a pickup schedule.
 function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()) {
   const original = String(raw || "").normalize("NFKC")
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
@@ -2161,16 +2162,9 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   parsed.isUrgentRequest = parsed.isPassengerDemand && (
     isUrgentWhatsAppDutyRequest(original) || structuredUrgentDuty
   );
-  // If an explicit urgent passenger duty has neither a date nor a time,
-  // schedule it for 30 minutes from now in India Standard Time, as requested.
-  // Never replace a date/time that the WhatsApp message already supplied.
+  // Do not invent a pickup time for urgent messages. Both date and time are
+  // mandatory for publishing; incomplete urgent requests remain in Pending Review.
   parsed.urgentAutoScheduled = false;
-  if (parsed.isUrgentRequest && !parsed.dutyDate && !parsed.dutyTime) {
-    const fallback = getIndiaDutyTimeDefaults(now, 30);
-    parsed.dutyDate = fallback.futureDate;
-    parsed.dutyTime = fallback.futureTime;
-    parsed.urgentAutoScheduled = true;
-  }
 
   const parsedDate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
   const validDate = !!parsed.dutyDate && /^20\d{2}-\d{2}-\d{2}$/.test(parsed.dutyDate) &&
