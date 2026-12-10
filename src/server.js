@@ -2385,10 +2385,12 @@ function enrichWhatsAppAdminReviewText(row) {
     "Innova Crysta", "Innova", "Ertiga", "Dzire", "Swift",
     "Sedan", "SUV", "Hatchback", "Bolero", "Tempo Traveller"
   ]);
-  const hasRecognizedVehicle =
-    /\b(?:innova|crysta|ertiga|ertica|artiga|dzire|desire|dezire|swift|seadan|sedan|sadan|sedaan|suv|hatchback|bolero|tempo|traveller)\b/i.test(raw) ||
-    /इनोवा|क्रिस्टा|अर्टिगा|एर्टिगा|डिजायर|सेडान|एसयूवी|बोलेरो|टेंपो|तेंपो/i.test(raw);
-  if (apkVehicleTypes.has(parsed.vehicleType) && !hasRecognizedVehicle)
+  // This check is deliberately limited to aliases understood by the old
+  // Admin APK parser. Devanagari and misspelled Roman-Hindi variants are NOT
+  // understood there, even though the server parser normalizes them correctly.
+  const apkRecognizesVehicle =
+    /\b(?:innova|crysta|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|suv|hatchback|bolero|tempo|traveller)\b/i.test(raw);
+  if (apkVehicleTypes.has(parsed.vehicleType) && !apkRecognizesVehicle)
     additions.push("Vehicle: " + parsed.vehicleType);
 
   return additions.length
