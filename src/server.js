@@ -51,6 +51,24 @@ const pool = new Pool({
   connectionTimeoutMillis: 20000,
   keepAlive: true,
 });
+
+// Log only the database target, never credentials. This distinguishes a stale
+// Render DATABASE_URL hostname from a Neon compute wake-up or authentication issue.
+const databaseTargetDiagnostic = (() => {
+  const value = String(process.env.DATABASE_URL || "");
+  const match = value.match(/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^:/?]+)(?::(\d+))?(\/[^?]*)?/i);
+  const host = match?.[1] || "";
+  return {
+    configured: Boolean(value),
+    host: host || "unparseable",
+    port: match?.[2] || "5432",
+    database: match?.[3] ? match[3].replace(/^\//, "") : "unknown",
+    pooled: host.includes("-pooler"),
+    sslEnabled: process.env.DATABASE_SSL === "true",
+    sslmode: value.match(/[?&]sslmode=([^&]+)/)?.[1] || "implicit",
+  };
+})();
+console.info("PostgreSQL connection target (credentials redacted):", JSON.stringify(databaseTargetDiagnostic));
 // node-postgres emits pool-level errors when an idle database socket is dropped.
 // Handle and recycle those stale clients instead of surfacing an uncaught process error.
 pool.on("error", (error) => {
@@ -634,7 +652,7 @@ app.post("/api/admin/auth/refresh", adminRefreshLimiter, (req, res) => {
     return res.status(403).json({ error: "Admin access is disabled." });
   }
   const authorization = req.get("authorization") || "";
-  const match = authorization.match(/^Bearer\\s+(.+)$/i);
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) return res.status(401).json({ error: "Admin session missing." });
   try {
     const decoded = jwt.verify(match[1], process.env.JWT_SECRET || "", {
