@@ -5179,17 +5179,28 @@ async function retryPendingWhatsAppAutoPublish() {
   return whatsappPendingAutoRetryPromise;
 }
 
+let whatsappPendingAutoRetryTimer = null;
+
 function startDutyAutoBookingScheduler() {
+  // Recheck already-imported Pending Review messages every 30 seconds.
+  // Keep this separate from the 60-second maintenance scheduler so membership,
+  // expiry and cleanup jobs do not run twice as often.
+  if (!whatsappPendingAutoRetryTimer) {
+    const retryWhatsAppInbox = async () => {
+      try {
+        const published = await retryPendingWhatsAppAutoPublish();
+        if (published > 0) console.log("Scheduled WhatsApp pending auto-publish completed:", published);
+      } catch (error) {
+        console.error("Scheduled WhatsApp pending auto-publish failed:", error.message);
+      }
+    };
+    void retryWhatsAppInbox();
+    whatsappPendingAutoRetryTimer = setInterval(() => { void retryWhatsAppInbox(); }, 30 * 1000);
+    if (typeof whatsappPendingAutoRetryTimer.unref === "function") whatsappPendingAutoRetryTimer.unref();
+  }
+
   if (dutyAutoBookingTimer) return;
   const run = async () => {
-    // Retry already-imported complete WhatsApp duties independently of the Admin UI.
-    try {
-      const published = await retryPendingWhatsAppAutoPublish();
-      if (published > 0) console.log("Scheduled WhatsApp pending auto-publish completed:", published);
-    } catch (error) {
-      console.error("Scheduled WhatsApp pending auto-publish failed:", error.message);
-    }
-
     // Duty expiry is its own task: membership maintenance or cleanup failures
     // must never prevent overdue duties from changing to Expired/Booked.
     try {
