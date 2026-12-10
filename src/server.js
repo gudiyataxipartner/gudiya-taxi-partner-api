@@ -47,9 +47,14 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl:
     process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : false,
-  // Allow Neon Free computes time to wake after their automatic idle suspension.
-  connectionTimeoutMillis: 20000,
+  // The API is shared by Driver, Vendor and Admin clients. Dashboard, analytics
+  // and WhatsApp review can run concurrently, so do not leave pg's default
+  // 10-client pool as a bottleneck behind Neon's transaction pooler.
+  max: 20,
+  idleTimeoutMillis: 90_000,
+  connectionTimeoutMillis: 20_000,
   keepAlive: true,
+  keepAliveInitialDelayMillis: 10_000,
 });
 
 // Log only the database target, never credentials. This distinguishes a stale
@@ -337,7 +342,16 @@ app.use(async (req, res, next) => {
       if (!isTransientDatabaseConnectionError(error)) return next(error);
       console.warn(
         "Database connection is waking; retrying safe connection check:",
-        JSON.stringify({ attempt: attempt + 1, message: error.message })
+        JSON.stringify({
+          attempt: attempt + 1,
+          message: error.message,
+          pool: {
+            total: pool.totalCount,
+            idle: pool.idleCount,
+            waiting: pool.waitingCount,
+            max: 20,
+          },
+        })
       );
       if (attempt < delays.length) {
         await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
