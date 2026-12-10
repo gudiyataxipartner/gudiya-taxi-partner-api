@@ -2005,17 +2005,24 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         .replace(/[.]{2,}\s*(?:to|से)\s*[.]{2,}/ig, " to ")
         .replace(/[.]{2,}/g, " ")
         .replace(/^(?:route|from)\s*[-:]\s*/i, "")
+        .replace(/^(?:drop\s+)+/i, "")
         .replace(/^(?:(?:required|reqd|req|requirement|need|needed|urgent|urgently|immediate|asap|tatkal|turant|jaldi|duty\s+required|vehicle\s+required|car\s+required|one[\s-]*way\s+booking)\s+)+/i, "")
         .replace(/^(?:gaadi|gadi|vehicle|car|cab|taxi|गाड़ी|गाड़ी|गाडी|कार|वाहन)\s*(?:chahiye|chahie|chaahiye|required|needed|चाहिए|चाहिये)\s*/i, "")
         .replace(vehiclePrefix, "")
         .replace(/^(?:required|reqd|req|requirement|need|needed|urgent|urgently|immediate|asap|tatkal|turant|jaldi)\s+/i, "")
         .trim();
-      const m = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➡|➜|[-–—])\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए|ड्रॉप|ड्रॉपिंग|गाड़ी|गाड़ी|गाडी|कॉल|संपर्क|के\s+लिए|का\s+ड्रॉप)\b|\s+\d{1,2}[\/.-]\d{1,2}[\/.-](?:20)?\d{2}\b|\s+(?:[01]?\d|2[0-3])[:.]\d{2}\s*(?:am|pm|बजे|baje)?\b|\s+(?:\+?91[\s-]?)?[6-9]\d{9}\b|[,;]|$)/i);
+      const m = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➡|➜|[-–—])\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|\s+(?:ड्रॉप|ड्रॉपिंग|गाड़ी|गाड़ी|गाडी|कॉल|संपर्क|के\s+लिए|का\s+ड्रॉप)(?=\s|$)|\s+\d{1,2}[\/.-]\d{1,2}[\/.-](?:20)?\d{2}\b|\s+(?:[01]?\d|2[0-3])[:.]\d{2}\s*(?:am|pm|बजे|baje)?\b|\s+(?:\+?91[\s-]?)?[6-9]\d{9}\b|[,;]|$)/i);
       if (m) {
-        // Remove a clock that appears immediately after the route separator,
-        // e.g. "Jaipur Airport se 1:00 baje Pushkar ke liye".
+        // Remove schedule metadata accidentally captured at either route end.
+        let routePickup = m[1]
+          .replace(/^(?:आज|कल|today|tomorrow)\s*/i, "")
+          .replace(/^(?:(?:सुबह|दोपहर|शाम|रात|morning|afternoon|evening|night)\s*)?(?:[01]?\d|2[0-3])[:.]\d{2}\s*(?:am|pm|बजे|baje)?\s*/i, "")
+          .trim();
+        if (routePickup) m[1] = routePickup;
         let routeDrop = m[2].replace(/^(?:[01]?\d|2[0-3])[:.]\d{2}\s*(?:am|pm|बजे|baje)?\s*/i, "").trim();
-        routeDrop = routeDrop.replace(/\s+(?:ke\s+liye|for|के\s+लिए|का\s+ड्रॉप.*|ड्रॉप.*|ड्रॉपिंग.*|drop.*)$/i, "").trim();
+        routeDrop = routeDrop.replace(/\s+(?:ke\s+liye|for|के\s+लिए)\b.*$/i, "")
+          .replace(/\s+(?:का\s+ड्रॉप|ड्रॉप|ड्रॉपिंग|drop)\b.*$/i, "")
+          .trim();
         if (routeDrop) m[2] = routeDrop;
         // Preserve any pickup already read from an explicit Pickup label.
         // Some WhatsApp posts wrap a long pickup city over two lines, e.g.
