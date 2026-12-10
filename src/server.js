@@ -1960,7 +1960,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   };
 
   const lines = original.split(/\r?\n/)
-    .map(x => x.replace(/[📍🛣️🚘🚕🚖🚗🛄⏰📅💰☎️📞🙏✨⭐🔥]/gu, " ").replace(/\*/g, "").trim())
+    .map(x => x.replace(/[🏁📍🛣️🚘🚕🚖🚗🛄⏰📅💰☎️📞🙏✨⭐🔥]/gu, " ").replace(/\*/g, "").trim())
     .filter(Boolean);
 
   // "Pickup Time:" and "Pickup Date & Time:" are schedule labels, never
