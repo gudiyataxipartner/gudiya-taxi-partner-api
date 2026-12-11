@@ -1219,7 +1219,7 @@ function isWhatsAppAvailableVehicleMessage(value) {
   const dutyAvailable = /\b(?:duty|trip)\s+(?:is\s+)?(?:available|uplabdh)\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
   if (dutyAvailable) return false;
 
-  const vehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar|kia)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i;
+  const vehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|hyundai|aura|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar|kia)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|अर्टिगा|आर्टिगा|डिजायर|डिज़ायर|इनोवा|सेडान/i;
   const available = /\b(?:available|uplabdh|khali|khaali|empty|vacant|free)\b|(?:उपलब्ध|खाली|फ्री)/i;
 
   // Only explicit vehicle availability wording is treated as an advert.
@@ -1243,7 +1243,7 @@ function isWhatsAppDutyRequestMessage(value) {
   // Promotional app/group advertisements are not duty requests.
   if (/\b(?:booking\s+post\s+karo|driver\s+direct\s+connect|direct\s+connect\s+karo)\b/i.test(message)) return false;
 
-  const hasVehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|kia|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i.test(message);
+  const hasVehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|kia|hyundai|aura|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|अर्टिगा|आर्टिगा|डिजायर|डिज़ायर|इनोवा|सेडान/i.test(message);
   const requiredKeyword = /\b(?:required|reqd|req|requirement|need|needed)\b/i.test(message);
   const vehicleWanted =
     /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\s*(?:chahiye|chahie|chaahiye|chahiye|needed|required|ki\s+zarurat)\b/i.test(message) ||
@@ -1848,7 +1848,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   };
 
   const lines = original.split(/\r?\n/)
-    .map(x => x.replace(/[📍🛣️🚘🚕🚖🚗🛄⏰📅💰☎️📞➡️🙏✨⭐🔥]/gu, " ").replace(/\*/g, "").trim())
+    .map(x => x.replace(/[📍🛣️🚘🚕🚖🚗🛄⏰📅💰☎️📞➡️🙏✨⭐🔥🏠]/gu, " ").replace(/\*/g, "").replace(/^[^\p{L}\p{N}]+/u, "").trim())
     .filter(Boolean);
 
   const cleanPlace = (value) => String(value || "")
@@ -1863,7 +1863,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     if (place.length < 2 || place.length > 90 || !/\p{L}/u.test(place)) return false;
     // Reject years and requirement/vehicle descriptors masquerading as route names.
     if (/\b(?:19|20)\d{2}\b/.test(place)) return false;
-    if (/\b(?:upar|above|below|model\s+year|round[\s-]*trip|one[\s-]*way|available|required|requirement|booking|booked|vehicle|driver|payment|fare|contact|urgent|needed|chahiye|today|tomorrow|aaj|kal|abhi|subah|dopahar|shaam|sham|raat|baje|morning|evening|night|kisi|bhai|pass|koi|kam|kaam|drop|dropping|call|sampark|innova|crysta|hycross|ertiga|dzire|swift|sedan|suv|tempo|traveller|urbania|aura|eeco|carens|xl6|wagonr|scorpio|fortuner|xuv|से|पर|कोई|किसी|भाई|पास|का|की|के|काम|ड्रॉप|सुबह|शाम|रात|बजे|अभी|उपलब्ध|खाली|फ्री|संपर्क|कॉल)\b/i.test(place)) return false;
+    if (/\b(?:upar|above|below|model\s+year|round[\s-]*trip|one[\s-]*way|available|required|requirement|booking|booked|vehicle|driver|payment|fare|contact|urgent|needed|chahiye|today|tomorrow|aaj|kal|abhi|subah|dopahar|shaam|sham|raat|baje|morning|evening|night|kisi|bhai|pass|koi|kam|kaam|drop|dropping|dirop|drip|call|sampark|innova|crysta|hycross|ertiga|dzire|swift|sedan|suv|tempo|traveller|urbania|aura|eeco|carens|xl6|wagonr|scorpio|fortuner|xuv|से|पर|कोई|किसी|भाई|पास|का|की|के|काम|ड्रॉप|सुबह|शाम|रात|बजे|अभी|उपलब्ध|खाली|फ्री|संपर्क|कॉल)\b/i.test(place)) return false;
     // JavaScript's default \\b boundary is ASCII-only; check Hindi route junk separately.
     if (/(?:से|पर|कोई|किसी|भाई|पास|का|की|के|काम|ड्रॉप|सुबह|शाम|रात|बजे|अभी|उपलब्ध|खाली|फ्री|संपर्क|कॉल)/u.test(place)) return false;
     return true;
@@ -1905,7 +1905,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         // Trim the duty descriptor after the destination so the city remains parseable.
         .replace(/\s+(?:का\s+)?(?:ड्रॉप|ड्राप)(?=\s|$)[\s\S]*$/u, "")
         .trim();
-      const match = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|[,;]|$)/i);
+      const match = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|dropping|dirop|drip|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|[,;]|$)/i);
       if (!match) continue;
       const candidatePickup = cleanPlace(match[1]);
       const candidateDrop = cleanPlace(match[2]);
@@ -1968,7 +1968,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   }
   const uniqueVehicles = [...new Set(matchedVehicles)];
   parsed.vehicleType = uniqueVehicles.length === 1 ? uniqueVehicles[0] :
-    (uniqueVehicles.length === 0 ? "Any Vehicle" : "Not Specified");
+    (uniqueVehicles.length === 0 ? "Any Vehicle" :
+      (/\b(?:or|ya)\b|या|अथवा/i.test(flat) ? "Any Vehicle" : "Not Specified"));
 
   const tripOptions = [
     [/\b(?:round[\s-]*trip|return\s*trip|return\s*booking|aana\s*jana)\b|आना.?जाना|राउंड ट्रिप/i, "round_trip"],
@@ -2013,7 +2014,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     tm = flat.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
     if (tm) parsed.dutyTime = String(+tm[1]).padStart(2, "0") + ":" + tm[2];
     else {
-      tm = flat.match(/\b(1[0-2]|0?[1-9])\s*(am|pm)\b/i);
+      tm = flat.match(/\b(1[0-2]|0?[1-9])\s*[.]?\s*(am|pm)\b/i);
       if (tm) {
         let h = +tm[1];
         if (tm[2].toLowerCase() === "pm" && h < 12) h += 12;
