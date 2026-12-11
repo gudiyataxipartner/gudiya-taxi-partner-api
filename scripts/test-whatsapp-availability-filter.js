@@ -242,23 +242,25 @@ for (const message of missingFields) {
 const noVehicle = "Gadi chahiye\nPickup: Jaipur\nDrop: Ajmer\nDate: 11/12/2026\nTime: 9:30 AM\nContact: 9414213267";
 const noVehicleParsed = production.parseWhatsAppDutyForAutoPublish(noVehicle, "", now);
 
-const pickCabStructuredBooking = "😊New Booking Available in PickCab Partner Application
-
-Pickup:- Nashik
-Drop:- Indore
-Trip Type:- ONEWAY
-Vehicle:- Sedan
-Pickup Time:- 2026-12-12, 7:00 AM
-Rate :- ₹ 9800
-Call :- 9262953331
-
-Message:- 9800 and toll tax
-commission 1000
-neat and clean cab
-
-!! IMPORTANT
-पहले बुकिंग प्राप्त करने के लिए, अभी मोबाइल📱 एप्लीकेशन डाउनलोड करें
-https://play.google.com/store/apps/details?id=com.pickcab.partner";
+const pickCabStructuredBooking = [
+  "😊New Booking Available in PickCab Partner Application",
+  "",
+  "Pickup:- Nashik",
+  "Drop:- Indore",
+  "Trip Type:- ONEWAY",
+  "Vehicle:- Sedan",
+  "Pickup Time:- 2026-12-12, 7:00 AM",
+  "Rate :- ₹ 9800",
+  "Call :- 9262953331",
+  "",
+  "Message:- 9800 and toll tax",
+  "commission 1000",
+  "neat and clean cab",
+  "",
+  "!! IMPORTANT",
+  "पहले बुकिंग प्राप्त करने के लिए, अभी मोबाइल📱 एप्लीकेशन डाउनलोड करें",
+  "https://play.google.com/store/apps/details?id=com.pickcab.partner"
+].join("\n");
 assert.equal(production.isPickCabStructuredBooking(pickCabStructuredBooking), true);
 assert.equal(production.isWhatsAppAvailableVehicleMessage(pickCabStructuredBooking), false);
 assert.equal(production.isWhatsAppDutyRequestMessage(pickCabStructuredBooking), true);
