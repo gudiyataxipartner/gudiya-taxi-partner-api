@@ -13,7 +13,7 @@ const helpers = [
   section("function isWhatsAppAvailableVehicleMessage(value) {", "\nfunction cleanWhatsAppPosterName", "WhatsApp classifiers"),
   section("function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {", "\nasync function autoPublishWhatsAppInboxDuty", "WhatsApp parser")
 ].join("\n");
-const production = new Function(helpers + "\nreturn {isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,parseWhatsAppDutyForAutoPublish};")();
+const production = new Function(helpers + "\nreturn {isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,isWhatsAppPendingReviewMessage,parseWhatsAppDutyForAutoPublish};")();
 const now = new Date("2026-12-10T12:00:00Z");
 
 const availabilityMessages = [
@@ -42,7 +42,25 @@ for (const message of validMessages) {
   assert.equal(parsed.complete, true, JSON.stringify({message,parsed}));
   assert.equal(parsed.dutyDate, "2026-12-11");
 }
+
 assert.equal(production.parseWhatsAppDutyForAutoPublish(validMessages[2], "", now).tripType, "one_way");
+
+// Real Hindi WhatsApp duty example: route suffix "ka drop" must not hide the city.
+// The spaced mobile number is the message contact; absent schedule uses India-local defaults.
+const hindiDropDemand = "सीकर से दिल्ली का ड्रॉप है अभी तुरंत सेडान गाड़ी का किसी भाई को चाहिए तो तुरंत कॉल करें 9694 302843";
+const hindiDropNow = new Date("2026-12-11T07:23:01Z");
+assert.equal(production.isWhatsAppPendingReviewMessage(hindiDropDemand), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(hindiDropDemand), true);
+const hindiDropParsed = production.parseWhatsAppDutyForAutoPublish(hindiDropDemand, "", hindiDropNow);
+assert.equal(hindiDropParsed.complete, true, JSON.stringify(hindiDropParsed));
+assert.equal(hindiDropParsed.pickupCity, "सीकर");
+assert.equal(hindiDropParsed.dropCity, "दिल्ली");
+assert.equal(hindiDropParsed.vehicleType, "Sedan");
+assert.equal(hindiDropParsed.tripType, "one_way");
+assert.equal(hindiDropParsed.contactPhone, "9694302843");
+assert.equal(hindiDropParsed.dutyDate, "2026-12-11");
+assert.equal(hindiDropParsed.dutyTime, "13:23");
+
 
 const missingFields = [
   "REQUIRED INNOVA CRYSTA\nDrop: Delhi\nDate: 11/12/2026\nTime: 8:00 AM\nContact: 9414212892",
