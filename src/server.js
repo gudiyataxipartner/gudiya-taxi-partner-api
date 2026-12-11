@@ -1839,6 +1839,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     if (place.length < 2 || place.length > 90 || !/\p{L}/u.test(place)) return false;
     // Reject years and requirement/vehicle descriptors masquerading as route names.
     if (/\b(?:upar|above|below|model\s+year|round[\s-]*trip|one[\s-]*way|available|required|requirement|booking|booked|vehicle|driver|payment|fare|contact|urgent|needed|chahiye|today|tomorrow|aaj|kal|abhi|subah|dopahar|shaam|sham|raat|baje|morning|evening|night|kisi|bhai|pass|koi|kam|kaam|drop|dropping|call|sampark|innova|crysta|hycross|ertiga|dzire|swift|sedan|suv|tempo|traveller|urbania|aura|eeco|carens|xl6|wagonr|scorpio|fortuner|xuv|से|पर|कोई|किसी|भाई|पास|का|की|के|काम|ड्रॉप|सुबह|शाम|रात|बजे|अभी|उपलब्ध|खाली|फ्री|संपर्क|कॉल)\b/i.test(place)) return false;
+    // JavaScript's default \\b boundary is ASCII-only; check Hindi route junk separately.
+    if (/(?:से|पर|कोई|किसी|भाई|पास|का|की|के|काम|ड्रॉप|सुबह|शाम|रात|बजे|अभी|उपलब्ध|खाली|फ्री|संपर्क|कॉल)/u.test(place)) return false;
     return true;
   };
   const findLabeledPlace = (labelPattern) => {
