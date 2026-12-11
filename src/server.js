@@ -2082,11 +2082,11 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     tm = flat.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
     if (tm) parsed.dutyTime = String(+tm[1]).padStart(2, "0") + ":" + tm[2];
     else {
-      tm = flat.match(/\b(1[0-2]|0?[1-9])\s*[.]?\s*(am|pm)\b/i);
+      tm = flat.match(/\b(1[0-2]|0?[1-9])\s*(a\.?m\.?|p\.?m\.?)\b/i);
       if (tm) {
         let h = +tm[1];
-        if (tm[2].toLowerCase() === "pm" && h < 12) h += 12;
-        if (tm[2].toLowerCase() === "am" && h === 12) h = 0;
+        if (tm[2].toLowerCase().startsWith("p") && h < 12) h += 12;
+        if (tm[2].toLowerCase().startsWith("a") && h === 12) h = 0;
         parsed.dutyTime = String(h).padStart(2, "0") + ":00";
       } else {
         tm = flat.match(/\b(1[0-2]|0?[1-9])\s*(?:baje|bj|bje)\b/i) || flat.match(/\b(1[0-2]|0?[1-9])\s*बजे/u);
