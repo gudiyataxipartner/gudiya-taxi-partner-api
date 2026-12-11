@@ -134,7 +134,9 @@ for (const message of incompleteExamples) {
 const availabilityReview = "Available Available Innova Jaipur to Delhi 9414212892";
 assert.equal(production.isWhatsAppPendingReviewMessage(availabilityReview), true);
 const irrelevantLink = "Join my WhatsApp group https://chat.whatsapp.com/example";
-assert.equal(production.isWhatsAppPendingReviewMessage(irrelevantLink), true);
+assert.equal(production.isWhatsAppPendingReviewMessage(irrelevantLink), false);
+const genericSolicitation = "Koi booking ho to batana 9414212892";
+assert.equal(production.isWhatsAppPendingReviewMessage(genericSolicitation), false);
 
 
 // Real Hindi WhatsApp duty example: route suffix "ka drop" must not hide the city.
