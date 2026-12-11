@@ -1230,7 +1230,7 @@ function isWhatsAppAvailableVehicleMessage(value) {
   const explicitVehicleNeed =
     /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\s*(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|chaiye|chayie|required|needed|ki\s+zarurat)\b/i.test(message) ||
     /\b(?:sedan|sadan|sedaan|suv|ertiga|ertica|artiga|dzire|desire|dezire|innova|crysta|tampu|tampo|tempo|traveller|urbania|eeco|etios)\s*(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|chaiye|chayie|needed|required)\b/i.test(message) ||
-    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|चाइये|चिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
+    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|चाइये|चिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|चाइये|चिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
   const explicitBookingDemand = /\b(?:booking\s+booking|booking\s+required|duty\s+required|requirements?)\b/i.test(message);
 
   const hasPhone = extractUniqueIndianMobiles(message).length > 0;
@@ -1282,7 +1282,7 @@ function isWhatsAppDutyRequestMessage(value) {
     /\b(?:sedan|sadan|sedaan|suv|ertiga|ertica|artiga|dzire|desire|dezire|innova|crysta|tampu|tampo|tempo|traveller|urbania|eeco|etios)\s*(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|chaiye|chayie|needed|required)\b/i.test(message) ||
     /(?:सेडान|डिजायर|डिज़ायर|अर्टिगा|आर्टिगा|आटिगा|इनोवा).{0,20}(?:चाहिए|चाहिये)/i.test(message) ||
     /\b(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|needed|required)\b.{0,35}\b(?:gaadi|gadi|vehicle|car|cab|taxi|innova|crysta|ertiga|dzire|sedan|suv|tempo|tampu)\b/i.test(message) ||
-    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
+    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|चाइये|चिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|चाइये|चिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
   const dutyAvailable = /\b(?:duty|trip|booking)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
   const structuredRoute =
     hasWhatsAppPickupDropLabels(message) ||
