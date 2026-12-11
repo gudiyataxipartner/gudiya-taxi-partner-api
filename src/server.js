@@ -1836,8 +1836,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     const place = cleanPlace(value);
     if (place.length < 2 || place.length > 90 || !/\p{L}/u.test(place)) return false;
     // Reject years and requirement/vehicle descriptors masquerading as route names.
-    if (/(?:^|\b)(?:19|20)\d{2}(?:\b|$)/.test(place)) return false;
-    if (/\b(?:upar|above|below|model\s+year|round[\s-]*trip|one[\s-]*way|available|required|requirement|booking|booked|vehicle|driver|payment|fare|contact|urgent|needed|chahiye|चाहिए|उपलब्ध|खाली)\b/i.test(place)) return false;
+    if (/\b(?:upar|above|below|model\s+year|round[\s-]*trip|one[\s-]*way|available|required|requirement|booking|booked|vehicle|driver|payment|fare|contact|urgent|needed|chahiye|today|tomorrow|aaj|kal|abhi|subah|dopahar|shaam|sham|raat|baje|morning|evening|night|kisi|bhai|pass|koi|kam|kaam|drop|dropping|call|sampark|से|पर|कोई|किसी|भाई|पास|का|की|के|काम|ड्रॉप|सुबह|शाम|रात|बजे|अभी|उपलब्ध|खाली|फ्री|संपर्क|कॉल)\b/i.test(place)) return false;
     return true;
   };
   const findLabeledPlace = (labelPattern) => {
@@ -1864,6 +1863,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
 
   if (!parsed.pickupCity || !parsed.dropCity) {
     const vehiclePrefix = /^(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|swift|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|xcent|aura|eeco|carens|clavis|xl6|bolero|sedan|sadan|sedaan|suv|hatchback|xylo|wagonr|alto|celerio|scorpio|fortuner|xuv(?:\s*700|\s*500)?|thar|small\s+car|mini\s*bus|bus)\s+/i;
+    const routeCandidates = [];
     for (let rawLine of lines) {
       let line = rawLine
         .replace(/[.]{2,}\s*(?:to|से)\s*[.]{2,}/ig, " to ")
@@ -1878,25 +1878,38 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
       const candidatePickup = cleanPlace(match[1]);
       const candidateDrop = cleanPlace(match[2]);
       if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
-        parsed.pickupCity = candidatePickup;
-        parsed.dropCity = candidateDrop;
-        break;
+        routeCandidates.push({ pickup: candidatePickup, drop: candidateDrop });
       }
+    }
+    const uniqueRoutes = [...new Map(routeCandidates.map(route => [
+      (route.pickup + "|" + route.drop).toLocaleLowerCase("en-IN"), route
+    ])).values()];
+    // Multi-route advertisements/packages remain Pending Review rather than
+    // publishing only the first route as if it were a single booking.
+    if (uniqueRoutes.length === 1) {
+      parsed.pickupCity = uniqueRoutes[0].pickup;
+      parsed.dropCity = uniqueRoutes[0].drop;
     }
   }
 
   // Some genuine group posts put "To" on a separate line between the two cities.
   // Parse only a standalone connector and two plausible adjacent place names.
   if (!parsed.pickupCity || !parsed.dropCity) {
+    const routeCandidates = [];
     for (let i = 1; i < lines.length - 1; i++) {
       if (!/^(?:to|से|se|टू|->|→|➜)$/i.test(lines[i].trim())) continue;
       const candidatePickup = cleanPlace(lines[i - 1]);
       const candidateDrop = cleanPlace(lines[i + 1]);
       if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
-        parsed.pickupCity = candidatePickup;
-        parsed.dropCity = candidateDrop;
-        break;
+        routeCandidates.push({ pickup: candidatePickup, drop: candidateDrop });
       }
+    }
+    const uniqueRoutes = [...new Map(routeCandidates.map(route => [
+      (route.pickup + "|" + route.drop).toLocaleLowerCase("en-IN"), route
+    ])).values()];
+    if (uniqueRoutes.length === 1) {
+      parsed.pickupCity = uniqueRoutes[0].pickup;
+      parsed.dropCity = uniqueRoutes[0].drop;
     }
   }
 
