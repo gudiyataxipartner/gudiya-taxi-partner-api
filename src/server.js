@@ -1210,6 +1210,18 @@ function isWhatsAppAvailableVehicleMessage(value) {
   const vehicleModel = /\b(?:innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b/i;
   const dutyAvailable = /\b(?:duty|trip)\s+(?:is\s+)?(?:available|uplabdh)\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
 
+  // A booking/requirement with a route is a customer demand, not an available-car ad.
+  // In phrases like "koi available ho to call" or "koi khali ja rahi ho",
+  // availability is describing the requested vehicle, not advertising one.
+  const demandKeyword = /\b(?:required|reqd|req|requirement|booking|bookings|need|needed)\b/i.test(message) ||
+    /(?:चाहिए|चाहिये|आवश्यकता|जरूरत)/i.test(message);
+  const requestRoute =
+    (/\bpickup(?:\s+(?:city|location))?\s*(?:[:=-]|\s)\s*[^\p{L}\p{N}]*[\p{L}]/iu.test(message) &&
+     /\b(?:drop(?:ping)?)(?:\s+(?:city|location))?\s*(?:[:=-]|\s)\s*[^\p{L}\p{N}]*[\p{L}]/iu.test(message)) ||
+    /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+(?:to|से|se|टू)\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message);
+  const availabilityAdHeader = /^[^a-z\u0900-\u097f]*(?:available\b|(?:vehicle|car|cab|taxi|gaadi|gadi)\s+(?:(?:is|are)\s+)?available\b|(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)\s*(?:उपलब्ध|खाली))/i.test(message);
+  if (demandKeyword && requestRoute && !availabilityAdHeader) return false;
+
   // Explicit vehicle-availability wording wins over other booking/request words.
   const explicitVehicleAvailable =
     /\b(?:vehicle|car|cab|taxi|gaadi|gadi)\s+(?:(?:is|are)\s+)?(?:available|free|vacant|empty|ready)\b/i.test(message) ||
@@ -1247,7 +1259,7 @@ function isWhatsAppDutyRequestMessage(value) {
   // Promotional app/group advertisements are not duty requests.
   if (/\b(?:booking\s+post\s+karo|driver\s+direct\s+connect|direct\s+connect\s+karo)\b/i.test(message)) return false;
 
-  const hasVehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i.test(message);
+  const hasVehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|kia|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i.test(message);
   const requiredKeyword = /\b(?:required|reqd|req|requirement|need|needed)\b/i.test(message);
   const vehicleWanted =
     /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\s*(?:chahiye|chahie|chaahiye|chahiye|needed|required|ki\s+zarurat)\b/i.test(message) ||
@@ -1260,13 +1272,14 @@ function isWhatsAppDutyRequestMessage(value) {
     /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+to\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message) ||
     /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+से\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message);
   const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
+  const bookingDuty = /\b(?:booking|bookings)\b/i.test(message) && structuredRoute;
   const urgentDuty = isUrgentWhatsAppDutyRequest(message);
   const structuredDuty = structuredRoute &&
     extractUniqueIndianMobiles(message).length === 1 &&
     (/\b(?:date|time|reporting|one[\s-]*way|round[\s-]*trip|local)\b/i.test(message) ||
       /\b\d{1,2}[\/.-]\d{1,2}[\/.-]20\d{2}\b|\b\d{1,2}[:.]\d{2}\s*(?:am|pm)\b/i.test(message));
 
-  return requiredDuty || vehicleWanted || dutyAvailable || urgentDuty || (hasVehicle && structuredDuty);
+  return requiredDuty || bookingDuty || vehicleWanted || dutyAvailable || urgentDuty || (hasVehicle && structuredDuty);
 }
 function cleanWhatsAppPosterName(value) {
   let name = String(value || "").trim();
@@ -1871,7 +1884,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   }
 
   if (!parsed.pickupCity || !parsed.dropCity) {
-    const vehiclePrefix = /^(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|swift|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|xcent|aura|eeco|carens|clavis|xl6|bolero|sedan|sadan|sedaan|suv|hatchback|xylo|wagonr|alto|celerio|scorpio|fortuner|xuv(?:\s*700|\s*500)?|thar|small\s+car|mini\s*bus|bus)\s+/i;
+    const vehiclePrefix = /^(?:kia|kia|innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|swift|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|xcent|aura|eeco|carens|clavis|xl6|bolero|sedan|sadan|sedaan|suv|hatchback|xylo|wagonr|alto|celerio|scorpio|fortuner|xuv(?:\s*700|\s*500)?|thar|small\s+car|mini\s*bus|bus)\s+/i;
     const routeCandidates = [];
     for (let rawLine of lines) {
       let line = rawLine
@@ -1923,6 +1936,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   }
 
   const vehicles = [
+    [/\bkia\b/i, "Kia"],
     [/\binnova\s*hycross\b|\bhycross\b/i, "Innova Hycross"],
     [/\binnova\s*crysta\b|\bcrysta\b/i, "Innova Crysta"],
     [/\binnova\b/i, "Innova"], [/\b(?:ertiga|ertica|artiga)\b/i, "Ertiga"],
