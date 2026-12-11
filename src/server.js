@@ -1253,7 +1253,7 @@ function isWhatsAppDutyRequestMessage(value) {
     /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
   const dutyAvailable = /\b(?:duty|trip|booking)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
   const structuredRoute =
-    (/\bpickup\s*[:=-]/i.test(message) && /\bdrop\s*[:=-]/i.test(message)) ||
+    (/\bpickup(?:\s+(?:city|location))?\s*[:=-]/i.test(message) && /\bdrop(?:\s+(?:city|location))?\s*[:=-]/i.test(message)) ||
     /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+to\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message) ||
     /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+से\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message);
   const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
@@ -1828,15 +1828,47 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     .map(x => x.replace(/[📍🛣️🚘🚕🚖🚗🛄⏰📅💰☎️📞➡️🙏✨⭐🔥]/gu, " ").replace(/\*/g, "").trim())
     .filter(Boolean);
 
-  const pickupLine = lines.find(x => /^(?:pickup(?:[\s_-]*city)?|from)\s*[:=_-]+/i.test(x));
-  const dropLine = lines.find(x => /^(?:drop(?:[\s_-]*city)?|to|destination)\s*[:=_-]+/i.test(x));
-  if (pickupLine && dropLine) {
-    parsed.pickupCity = pickupLine.replace(/^(?:pickup(?:[\s_-]*city)?|from)\s*[:=_-]+\s*/i, "").trim();
-    parsed.dropCity = dropLine.replace(/^(?:drop(?:[\s_-]*city)?|to|destination)\s*[:=_-]+\s*/i, "").trim();
+  const cleanPlace = (value) => String(value || "")
+    .replace(/^[\s.,:;|→➜-]+|[\s.,:;|→➜-]+$/gu, "")
+    .replace(/^(?:(?:aaj|kal|abhi|today|tomorrow)\s+)?(?:(?:\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|baje|bj)?|subah|morning|dopahar|afternoon|shaam|sham|evening|raat|night)\s+)*(?:(?:me|mein|ko)\s+)?/i, "")
+    .replace(/\s+(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|suv|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|aura|eeco|carens|xl6|bolero|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b.*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const isPlausiblePlace = (value) => {
+    const place = cleanPlace(value);
+    if (place.length < 2 || place.length > 90 || !/\p{L}/u.test(place)) return false;
+    // Reject years and requirement/vehicle descriptors masquerading as route names.
+    if (/\b(?:19|20)\d{2}\b/.test(place)) return false;
+    if (/\b(?:upar|above|below|model\s+year|round[\s-]*trip|one[\s-]*way|available|required|requirement|booking|booked|vehicle|driver|payment|fare|contact|urgent|needed|chahiye|today|tomorrow|aaj|kal|abhi|subah|dopahar|shaam|sham|raat|baje|morning|evening|night|kisi|bhai|pass|koi|kam|kaam|drop|dropping|call|sampark|innova|crysta|hycross|ertiga|dzire|swift|sedan|suv|tempo|traveller|urbania|aura|eeco|carens|xl6|wagonr|scorpio|fortuner|xuv|से|पर|कोई|किसी|भाई|पास|का|की|के|काम|ड्रॉप|सुबह|शाम|रात|बजे|अभी|उपलब्ध|खाली|फ्री|संपर्क|कॉल)\b/i.test(place)) return false;
+    // JavaScript's default \\b boundary is ASCII-only; check Hindi route junk separately.
+    if (/(?:से|पर|कोई|किसी|भाई|पास|का|की|के|काम|ड्रॉप|सुबह|शाम|रात|बजे|अभी|उपलब्ध|खाली|फ्री|संपर्क|कॉल)/u.test(place)) return false;
+    return true;
+  };
+  const findLabeledPlace = (labelPattern) => {
+    for (let i = 0; i < lines.length; i++) {
+      const match = lines[i].match(labelPattern);
+      if (!match) continue;
+      const inlineValue = cleanPlace(match[1]);
+      if (inlineValue) return inlineValue;
+      // Common WhatsApp templates put the location on the line after the label.
+      for (let j = i + 1; j < Math.min(lines.length, i + 3); j++) {
+        const next = cleanPlace(lines[j]);
+        if (!next || /^(?:pickup|pick\s*up|drop|destination|date|time|vehicle|cab|fare|payment|contact)\b/i.test(next)) continue;
+        return next;
+      }
+    }
+    return "";
+  };
+  const pickupLabel = findLabeledPlace(/^(?:pickup(?:[\s_-]*(?:city|location))?|pick[\s_-]*up|from)\s*[:=_-]\s*(.*)$/i);
+  const dropLabel = findLabeledPlace(/^(?:drop(?:[\s_-]*(?:city|location))?|destination|to)\s*[:=_-]\s*(.*)$/i);
+  if (isPlausiblePlace(pickupLabel) && isPlausiblePlace(dropLabel)) {
+    parsed.pickupCity = pickupLabel;
+    parsed.dropCity = dropLabel;
   }
 
   if (!parsed.pickupCity || !parsed.dropCity) {
     const vehiclePrefix = /^(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|swift|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|xcent|aura|eeco|carens|clavis|xl6|bolero|sedan|sadan|sedaan|suv|hatchback|xylo|wagonr|alto|celerio|scorpio|fortuner|xuv(?:\s*700|\s*500)?|thar|small\s+car|mini\s*bus|bus)\s+/i;
+    const routeCandidates = [];
     for (let rawLine of lines) {
       let line = rawLine
         .replace(/[.]{2,}\s*(?:to|से)\s*[.]{2,}/ig, " to ")
@@ -1846,12 +1878,43 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         .replace(/^(?:gaadi|gadi|vehicle|car|cab|taxi|गाड़ी|गाड़ी|गाडी|कार|वाहन)\s*(?:chahiye|chahie|chaahiye|required|needed|चाहिए|चाहिये)\s*/i, "")
         .replace(vehiclePrefix, "")
         .trim();
-      const m = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|[,;]|$)/i);
-      if (m) {
-        parsed.pickupCity = m[1].replace(/^[\s.:-]+|[\s.:-]+$/g, "").trim();
-        parsed.dropCity = m[2].replace(/^[\s.:-]+|[\s.:-]+$/g, "").trim();
-        break;
+      const match = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|[,;]|$)/i);
+      if (!match) continue;
+      const candidatePickup = cleanPlace(match[1]);
+      const candidateDrop = cleanPlace(match[2]);
+      if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
+        routeCandidates.push({ pickup: candidatePickup, drop: candidateDrop });
       }
+    }
+    const uniqueRoutes = [...new Map(routeCandidates.map(route => [
+      (route.pickup + "|" + route.drop).toLocaleLowerCase("en-IN"), route
+    ])).values()];
+    // Multi-route advertisements/packages remain Pending Review rather than
+    // publishing only the first route as if it were a single booking.
+    if (uniqueRoutes.length === 1) {
+      parsed.pickupCity = uniqueRoutes[0].pickup;
+      parsed.dropCity = uniqueRoutes[0].drop;
+    }
+  }
+
+  // Some genuine group posts put "To" on a separate line between the two cities.
+  // Parse only a standalone connector and two plausible adjacent place names.
+  if (!parsed.pickupCity || !parsed.dropCity) {
+    const routeCandidates = [];
+    for (let i = 1; i < lines.length - 1; i++) {
+      if (!/^(?:to|से|se|टू|->|→|➜)$/i.test(lines[i].trim())) continue;
+      const candidatePickup = cleanPlace(lines[i - 1]);
+      const candidateDrop = cleanPlace(lines[i + 1]);
+      if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
+        routeCandidates.push({ pickup: candidatePickup, drop: candidateDrop });
+      }
+    }
+    const uniqueRoutes = [...new Map(routeCandidates.map(route => [
+      (route.pickup + "|" + route.drop).toLocaleLowerCase("en-IN"), route
+    ])).values()];
+    if (uniqueRoutes.length === 1) {
+      parsed.pickupCity = uniqueRoutes[0].pickup;
+      parsed.dropCity = uniqueRoutes[0].drop;
     }
   }
 
@@ -4442,6 +4505,9 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
       await client.query("DELETE FROM membership_global_reset_events WHERE event_key='all-users-unpaid-2026-11-30-2345-ist' AND executed_at IS NULL");
       await client.query("COMMIT"); transactionOpen = false; databaseReady = true; console.log("Database schema initialized successfully. databaseReady=true"); } catch (error) { if (transactionOpen) { try { await client.query("ROLLBACK"); } catch (_) {} } throw error; } finally { client.release(); } } 
 let dutyAutoBookingTimer = null;
+let whatsappPendingRetryTimer = null;
+let whatsappPendingRetryPromise = null;
+let whatsappPendingRetryCursor = "0";
 
 async function expireAdminManualMemberships() {
   if (!databaseReady) return 0;
@@ -4666,9 +4732,79 @@ async function ensureExpiredDutiesBooked() {
   return dutyExpiryOnDemandPromise;
 }
 
-// Reprocess complete WhatsApp bookings on the server even when the Admin
-// screen is not open. Import still arrives through the existing Admin phone
-// notification listener; this retry only handles rows already saved in inbox.
+// Retry complete Pending Review messages independently of the Admin screen.
+// WhatsApp capture still comes from the installed Admin phone notification listener.
+async function retryPendingWhatsAppDutyRows() {
+  if (!databaseReady || !isWhatsAppDutyImportEnabled()) return 0;
+  if (whatsappPendingRetryPromise) return whatsappPendingRetryPromise;
+  whatsappPendingRetryPromise = (async () => {
+    await ensureWhatsAppInboxSchema();
+    await ensureWhatsAppDutySchema();
+    const pending = await pool.query(
+      `SELECT id,group_name,sender_phone,message_text
+         FROM admin_whatsapp_duties
+        WHERE status='pending' AND id > $1::bigint
+        ORDER BY id ASC
+        LIMIT 100`,
+      [whatsappPendingRetryCursor]
+    );
+    let publishedCount = 0;
+    for (const row of pending.rows) {
+      whatsappPendingRetryCursor = String(row.id);
+      const parsed = parseWhatsAppDutyForAutoPublish(row.message_text, row.sender_phone || "");
+      if (!parsed.complete) continue;
+      try {
+        const result = await autoPublishWhatsAppInboxDuty(
+          row.id,
+          parsed,
+          "whatsapp-pending-retry"
+        );
+        if (!result.published) continue;
+        publishedCount += 1;
+        await recordWhatsAppAdminNotification(
+          "WhatsApp ड्यूटी Auto-Publish हुई",
+          String(row.group_name || "WhatsApp Group") + " — " +
+            parsed.pickupCity + " से " + parsed.dropCity +
+            " (Duty #" + result.dutyId + ")",
+          "whatsapp_published",
+          { inboxId: row.id, dutyId: result.dutyId }
+        );
+      } catch (error) {
+        console.warn(
+          "WhatsApp pending auto-publish retry failed:",
+          JSON.stringify({ inboxId: row.id, message: error.message || "Unknown error" })
+        );
+      }
+    }
+    if (pending.rows.length < 100) {
+      // Wrap to older unresolved rows on the next cycle instead of starving them.
+      whatsappPendingRetryCursor = "0";
+    }
+    if (publishedCount > 0) {
+      console.log("WhatsApp Pending Review retry published:", publishedCount);
+    }
+    return publishedCount;
+  })().finally(() => {
+    whatsappPendingRetryPromise = null;
+  });
+  return whatsappPendingRetryPromise;
+}
+
+function startWhatsAppPendingRetryScheduler() {
+  if (whatsappPendingRetryTimer) return;
+  const run = async () => {
+    try {
+      await retryPendingWhatsAppDutyRows();
+    } catch (error) {
+      console.error("WhatsApp Pending Review retry scheduler failed:", error.message);
+    }
+  };
+  void run();
+  whatsappPendingRetryTimer = setInterval(() => { void run(); }, 30 * 1000);
+  if (typeof whatsappPendingRetryTimer.unref === "function") whatsappPendingRetryTimer.unref();
+}
+
+// Duty lifecycle and membership housekeeping remain on their existing 60-second scheduler.
 function startDutyAutoBookingScheduler() {
   if (dutyAutoBookingTimer) return;
   const run = async () => {
@@ -4718,6 +4854,7 @@ async function startServerWithDatabaseRetry() {
       console.log(`Starting database initialization attempt ${attempt}...`);
       await initializeDatabase();
       startDutyAutoBookingScheduler();
+      startWhatsAppPendingRetryScheduler();
 
       console.log("Database initialization completed. API is ready.");
       return;
