@@ -1209,7 +1209,7 @@ function isWhatsAppAvailableVehicleMessage(value) {
   if (!message) return false;
 
   // A requested booking with a route is not an advert offering an empty vehicle.
-  const hasRequirement = /\b(?:required|reqd|req|requirement|booking|bookings|need|needed)\b/i.test(message);
+  const hasRequirement = /\b(?:required|reqd|req|requirement|need|needed)\b/i.test(message);
   const hasRoute =
     /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+(?:to|से|se|टू)\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message) ||
     (/\bpickup(?:\s+(?:city|location))?\s*(?:[:=-]|\s)\s*[^\p{L}\p{N}]*[\p{L}]/iu.test(message) &&
