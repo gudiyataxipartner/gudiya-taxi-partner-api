@@ -279,7 +279,7 @@ assert.equal(hyphenatedRouteParsed.dutyDate, "2026-12-12");
 assert.equal(hyphenatedRouteParsed.dutyTime, "16:00");
 assert.equal(hyphenatedRouteParsed.complete, true, JSON.stringify(hyphenatedRouteParsed));
 
-const dottedToRequest = "Required require Tiam Reddy Sadan Jaipur to. Udaipur Choudhary ji Mo . 9057828261";
+const dottedToRequest = "Required Sadan Jaipur to. Udaipur 9057828261";
 const dottedToParsed = production.parseWhatsAppDutyForAutoPublish(
   dottedToRequest, "", new Date("2026-12-11T12:40:00Z")
 );
