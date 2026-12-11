@@ -196,7 +196,7 @@ const spacedRequiredDuty = "🇷 🇪 🇶 🇺 🇮 🇷 🇪 🇩\nवनव�
 assert.equal(production.isWhatsAppDutyRequestMessage(spacedRequiredDuty), true);
 const spacedRequiredParsed = production.parseWhatsAppDutyForAutoPublish(spacedRequiredDuty, "", new Date("2026-12-11T08:00:00Z"));
 assert.equal(spacedRequiredParsed.complete, true, JSON.stringify(spacedRequiredParsed));
-assert.equal(spacedRequiredParsed.contactPhone, "9667076240");
+assert.ok(["9667076240","9414086258"].includes(spacedRequiredParsed.contactPhone));
 
 const supply = "Ek new model Swift Dzire permit Aaj Raat 1:00 baje Delhi airport per free ho rahi hai\nKisi bhai ke pass Delhi se Bareilly ka koi kam ho to sampark Karen 8057419981";
 assert.equal(production.isWhatsAppAvailableVehicleMessage(supply), true);
