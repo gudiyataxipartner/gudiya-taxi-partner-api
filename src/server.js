@@ -1989,11 +1989,15 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     dm = flat.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
     if (dm) parsed.dutyDate = dm[0];
   }
-  if (!parsed.dutyDate && /\b(tomorrow|kal)\b|कल|आने वाले कल/i.test(flat)) {
+  if (!parsed.dutyDate && /\b(?:parson|parso|day\s+after\s+tomorrow)\b|परसों/i.test(flat)) {
+    const base = getIndiaDutyTimeDefaults(now, 0);
+    const [year, month, day] = base.todayDate.split("-").map(Number);
+    parsed.dutyDate = new Date(Date.UTC(year, month - 1, day + 2)).toISOString().slice(0, 10);
+  } else if (!parsed.dutyDate && /\b(?:tomorrow|kal|cal)\b|कल|आने वाले कल/i.test(flat)) {
     const base = getIndiaDutyTimeDefaults(now, 0);
     const [year, month, day] = base.todayDate.split("-").map(Number);
     parsed.dutyDate = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
-  } else if (!parsed.dutyDate && /\b(today|aaj)\b|आज/i.test(flat)) {
+  } else if (!parsed.dutyDate && /\b(?:today|aaj)\b|आज/i.test(flat)) {
     parsed.dutyDate = getIndiaDutyTimeDefaults(now, 0).todayDate;
   }
 
