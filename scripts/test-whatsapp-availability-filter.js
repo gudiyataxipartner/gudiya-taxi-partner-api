@@ -141,6 +141,16 @@ const noDateParsed = production.parseWhatsAppDutyForAutoPublish(noDateWithExplic
 assert.equal(noDateParsed.complete, true);
 assert.equal(noDateParsed.dutyDate, "2026-12-10");
 
+const pastTimeWithoutDate = "REQUIRED INNOVA CRYSTA\\nPickup: Pushkar\\nDrop: Jodhpur\\nTime: 7:00 AM\\nContact: 9414212892";
+// Received at 4:06 PM India time: today 7 AM has passed, so schedule tomorrow 7 AM.
+const pastTimeWithoutDateParsed = production.parseWhatsAppDutyForAutoPublish(
+  pastTimeWithoutDate, "", new Date("2026-12-11T10:36:30Z")
+);
+assert.equal(pastTimeWithoutDateParsed.complete, true, JSON.stringify(pastTimeWithoutDateParsed));
+assert.equal(pastTimeWithoutDateParsed.dutyDate, "2026-12-12");
+assert.equal(pastTimeWithoutDateParsed.dutyTime, "07:00");
+
+
 const noTimeWithExplicitDate = "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 10/12/2026\nContact: 9414212892";
 const noTimeParsed = production.parseWhatsAppDutyForAutoPublish(noTimeWithExplicitDate, "", now);
 assert.equal(noTimeParsed.complete, true);
