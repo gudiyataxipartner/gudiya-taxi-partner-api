@@ -2158,7 +2158,11 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
     const contactPhone = extractIndianMobile(message) || extractIndianMobile(senderPhone);
     const hash = createWhatsAppSourceMessageHash(message, contactPhone || senderPhone);
     const isAvailableVehicle = isWhatsAppAvailableVehicleMessage(message);
-    const initialStatus = isAvailableVehicle ? "ignored" : "pending";
+    // Keep ordinary group chat, reactions, phone-only follow-ups and unrelated posts
+    // out of Pending Review. Only genuine duty-request messages enter the inbox.
+    // Genuine but incomplete duty requests still remain pending for human review.
+    const isDutyRequest = isWhatsAppDutyRequestMessage(message);
+    const initialStatus = isAvailableVehicle || !isDutyRequest ? "ignored" : "pending";
     const result = await queryWhatsAppInboxInsertWithRetry(`INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status)
       VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO UPDATE SET status='pending',reviewed_at=NULL WHERE admin_whatsapp_duties.status='ignored' AND admin_whatsapp_duties.reviewed_at IS NULL AND $6='pending' RETURNING id,status`,
       [groupName,senderName||null,/^[6-9]\d{9}$/.test(senderPhone)?senderPhone:null,message,hash,initialStatus]);
@@ -2189,7 +2193,7 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
         );
       }
     }
-    return res.status(201).json({ok:true,duplicate:!result.rowCount,ignored:isAvailableVehicle,item:result.rows[0]||null,autoPublished:autoPublish?.published===true,dutyId:autoPublish?.dutyId||null});
+    return res.status(201).json({ok:true,duplicate:!result.rowCount,ignored:initialStatus==="ignored",item:result.rows[0]||null,autoPublished:autoPublish?.published===true,dutyId:autoPublish?.dutyId||null});
   } catch(e) { next(e); }
 });
 // Add server-normalized hints to the existing Admin APK response without changing
