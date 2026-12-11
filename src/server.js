@@ -2097,6 +2097,10 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     parsed.dutyTime = String(Number(labeled24HourDot[1])).padStart(2, "0") + ":" + labeled24HourDot[2];
   }
   const invalidLabeledTime = !labeled24HourDot && flat.match(/\b(?:pickup\s*time|pick\s*up\s*time|time)\s*[:=\-]?\s*(\d{1,2})[:.](\d{2})\b/i);
+  const invalidUnlabeled24HourTime = !invalidLabeledTime && !labeled24HourDot &&
+    flat.match(/\b(\d{2}):(\d{2})\b/) &&
+    (!/^(?:[01]\d|2[0-3])$/.test(flat.match(/\b(\d{2}):(\d{2})\b/)[1]) ||
+      !/^[0-5]\d$/.test(flat.match(/\b(\d{2}):(\d{2})\b/)[2]));
   let tm = flat.match(/\b(?:pickup\s*time|pick\s*up\s*time|time)\s*[:=\-]?\s*(1[0-2]|0?[1-9])[:.]([0-5]\d)\s*\.?\s*(a\.?m\.?|p\.?m\.?)\b/i)
     || flat.match(/\b(1[0-2]|0?[1-9])[:.]([0-5]\d)\s*\.?\s*(a\.?m\.?|p\.?m\.?)\b/i);
   if (!tm) {
@@ -2161,11 +2165,11 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         }
       }
     }
-    if (!parsed.dutyTime && !invalidLabeledTime) parsed.dutyTime = defaults.futureTime;
+    if (!parsed.dutyTime && !invalidLabeledTime && !invalidUnlabeled24HourTime) parsed.dutyTime = defaults.futureTime;
   }
   // Do not replace a malformed explicit clock such as 24:00 with the +30-minute
   // default. It is an invalid schedule and must remain in Pending Review.
-  parsed.invalidDutyTime = Boolean(invalidLabeledTime && !parsed.dutyTime);
+  parsed.invalidDutyTime = Boolean((invalidLabeledTime || invalidUnlabeled24HourTime) && !parsed.dutyTime);
   parsed.dutyTimeAmPm = formatWhatsAppDutyTimeAmPm(parsed.dutyTime);
 
   const parsedDate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
