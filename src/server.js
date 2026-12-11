@@ -1218,9 +1218,25 @@ function hasWhatsAppPickupDropLabels(value) {
 
 // Availability posts are not duties. Genuine requirements/bookings that ask
 // for a vehicle which is already going empty must still be treated as demand.
+function isPickCabStructuredBooking(value) {
+  const message = normalizeWhatsAppMessageForDedup(value);
+  if (!/\bnew\s+booking\s+available\s+in\s+pickcab\s+partner\s+application\b/i.test(message)) return false;
+  const hasRoute = hasWhatsAppPickupDropLabels(message);
+  const hasTripType = /\btrip\s*type\s*[:=-]/i.test(message);
+  const hasVehicle = /\bvehicle\s*[:=-]/i.test(message);
+  const hasPickupTime = /\bpickup\s*time\s*[:=-]/i.test(message);
+  const hasDate = /\b20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}\b|\b\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}\b/i.test(message);
+  const hasClock = /\b(?:[01]?\d|2[0-3])[:.][0-5]\d\s*(?:a\.?m\.?|p\.?m\.?)?\b/i.test(message);
+  const hasPhone = extractUniqueIndianMobiles(message).length > 0;
+  return hasRoute && hasTripType && hasVehicle && hasPickupTime && hasDate && hasClock && hasPhone;
+}
+
 function isWhatsAppAvailableVehicleMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   if (!message) return false;
+  // PickCab's "New Booking Available" wrapper is a real booking notification,
+  // not an advertisement, when all booking fields and a contact are present.
+  if (isPickCabStructuredBooking(message)) return false;
 
   const hasLabeledRoute = hasWhatsAppPickupDropLabels(message);
   const hasRoute =
@@ -1280,6 +1296,7 @@ function isUrgentWhatsAppDutyRequest(value) {
 function isWhatsAppDutyRequestMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   if (!message || isWhatsAppAvailableVehicleMessage(message)) return false;
+  if (isPickCabStructuredBooking(message)) return true;
   // Promotional app/group advertisements are not duty requests.
   if (/\b(?:booking\s+post\s+karo|driver\s+direct\s+connect|direct\s+connect\s+karo)\b/i.test(message)) return false;
 
