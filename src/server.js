@@ -1294,8 +1294,8 @@ function isWhatsAppDutyRequestMessage(value) {
   const dutyAvailable = /\b(?:duty|trip|booking)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
   const structuredRoute =
     hasWhatsAppPickupDropLabels(message) ||
-    /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+(?:to|tu|से|se|टू|->|→|➜)\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message) ||
-    /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+से\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message);
+    /(?:^|[^\p{L}\p{N}])[\p{L}][\p{L}\p{M} .'-]{1,45}\s+(?:to|tu|से|se|टू|->|→|➜)\s+[\p{L}][\p{L}\p{M} .'-]{1,65}(?=\s|$|[,;])/iu.test(message) ||
+    /(?:^|[^\p{L}\p{N}])[\p{L}][\p{L}\p{M} .'-]{1,45}\s+से\s+[\p{L}][\p{L}\p{M} .'-]{1,65}(?=\s|$|[,;])/iu.test(message);
   const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
   const bookingDuty = /\b(?:booking|bookings)\b/i.test(message) && structuredRoute;
   const urgentDuty = isUrgentWhatsAppDutyRequest(message);
