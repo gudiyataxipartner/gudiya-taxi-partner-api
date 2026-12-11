@@ -161,7 +161,9 @@ const multiRoute = "REQUIRED Ertiga\nJaipur to Delhi\nAjmer to Jaipur\nDate: 11/
 assert.equal(production.parseWhatsAppDutyForAutoPublish(multiRoute, "", now).complete, false);
 
 const multiVehicle = "REQUIRED Innova Crysta or Ertiga\nPickup: Jaipur\nDrop: Delhi\nDate: 11/12/2026\nTime: 8:00 AM\nContact: 9414212892";
-assert.equal(production.parseWhatsAppDutyForAutoPublish(multiVehicle, "", now).complete, false);
+const multiVehicleParsed = production.parseWhatsAppDutyForAutoPublish(multiVehicle, "", now);
+assert.equal(multiVehicleParsed.complete, true);
+assert.equal(multiVehicleParsed.vehicleType, "Any Vehicle");
 
 const appAd = "CABZZY Booking Post Karo Driver Direct Connect Karo\nInnova Crysta\nJaipur to Delhi\nDate 11/12/2026\nTime 8:00 AM\nContact 9414212892";
 assert.equal(production.parseWhatsAppDutyForAutoPublish(appAd, "", now).complete, false);
