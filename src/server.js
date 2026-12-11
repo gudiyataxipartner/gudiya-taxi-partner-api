@@ -1257,7 +1257,7 @@ function isWhatsAppDutyRequestMessage(value) {
   const structuredRoute =
     (/\bpickup(?:\s+(?:city|location))?\s*(?:[:=-]|\s)\s*[^\p{L}\p{N}]*[\p{L}]/iu.test(message) &&
       /\b(?:drop(?:ping)?)(?:\s+(?:city|location))?\s*(?:[:=-]|\s)\s*[^\p{L}\p{N}]*[\p{L}]/iu.test(message)) ||
-    /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+to\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message) ||
+    /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+(?:to|tu|se)\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message) ||
     /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+से\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message);
   const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
   const bookingDuty = /\b(?:booking|bookings)\b/i.test(message) && structuredRoute;
@@ -1910,7 +1910,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         // Trim the duty descriptor after the destination so the city remains parseable.
         .replace(/\s+(?:का\s+)?(?:ड्रॉप|ड्राप)(?=\s|$)[\s\S]*$/u, "")
         .trim();
-      const match = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|dropping|dirop|drip|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|[,;]|$)/i);
+      const match = line.match(/^(.{2,55}?)\s+(?:to|tu|से|se|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|dropping|dirop|drip|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|[,;]|$)/i);
       if (!match) continue;
       const candidatePickup = cleanPlace(match[1]);
       const candidateDrop = cleanPlace(match[2]);
@@ -1934,7 +1934,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   if (!parsed.pickupCity || !parsed.dropCity) {
     const routeCandidates = [];
     for (let i = 1; i < lines.length - 1; i++) {
-      if (!/^(?:to|से|se|टू|->|→|➜)$/i.test(lines[i].trim())) continue;
+      if (!/^(?:to|tu|से|se|टू|->|→|➜)$/i.test(lines[i].trim())) continue;
       const candidatePickup = cleanPlace(lines[i - 1]);
       const candidateDrop = cleanPlace(lines[i + 1]);
       if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
