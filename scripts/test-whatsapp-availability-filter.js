@@ -60,6 +60,25 @@ assert.equal(bookingTuParsed.vehicleType, "Ertiga");
 assert.equal(bookingTuParsed.tripType, "round_trip");
 assert.equal(bookingTuParsed.contactPhone, "7024405432");
 
+// A complete booking must not be mistaken for an availability advert just
+// because the note says the assigned driver's car is empty on that route.
+const bookingWithEmptyDriverNote = "Booking Booking\\nBOOKING ONE WAY\\nsitamarhi To Muzaffarpur station\\nCab Type : sedan\\nFARE :\\nTIME : 06:00Am\\nDATE :12-12-2026\\ncall : 8368718578\\nNOTE - आवश्यकता अनुसार AC भी चलाना हैं ।\\nजिस भाई का गाड़ी उस रूट में खाली जा रहा है उसी ड्राइवर भाई के लिए ये ड्यूटी है";
+const bookingWithEmptyDriverNoteNow = new Date("2026-12-11T11:04:00Z");
+assert.equal(production.isWhatsAppAvailableVehicleMessage(bookingWithEmptyDriverNote), false);
+assert.equal(production.isWhatsAppPendingReviewMessage(bookingWithEmptyDriverNote), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(bookingWithEmptyDriverNote), true);
+const bookingWithEmptyDriverNoteParsed = production.parseWhatsAppDutyForAutoPublish(
+  bookingWithEmptyDriverNote, "", bookingWithEmptyDriverNoteNow
+);
+assert.equal(bookingWithEmptyDriverNoteParsed.complete, true, JSON.stringify(bookingWithEmptyDriverNoteParsed));
+assert.equal(bookingWithEmptyDriverNoteParsed.pickupCity.toLowerCase(), "sitamarhi");
+assert.equal(bookingWithEmptyDriverNoteParsed.dropCity.toLowerCase(), "muzaffarpur station");
+assert.equal(bookingWithEmptyDriverNoteParsed.vehicleType, "Sedan");
+assert.equal(bookingWithEmptyDriverNoteParsed.tripType, "one_way");
+assert.equal(bookingWithEmptyDriverNoteParsed.dutyDate, "2026-12-12");
+assert.equal(bookingWithEmptyDriverNoteParsed.dutyTime, "06:00");
+assert.equal(bookingWithEmptyDriverNoteParsed.contactPhone, "8368718578");
+
 // Real formats recovered from WhatsApp entries that were previously ignored.
 const alternativeVehicle = "Required required\nVehicle sedan or ertica\nLucknow to delhi\nTime 4:30pm\nOne way drop\nContact 8968956199";
 const alternativeVehicleParsed = production.parseWhatsAppDutyForAutoPublish(alternativeVehicle, "", new Date("2026-12-11T07:00:00Z"));
