@@ -3307,6 +3307,14 @@ app.post(
         expiresAt = subscription.rows[0].current_period_end;
         await client.query("DELETE FROM admin_membership_overrides WHERE user_id=$1", [userId]);
       } else {
+        // Explicit Admin Unpaid must revoke any still-active Admin-granted subscription.
+        await client.query(
+          `UPDATE subscriptions SET status='expired',updated_at=now()
+            WHERE user_id=$1
+              AND lower(trim(provider)) IN ('admin_extension','admin_paid_as_admin')
+              AND lower(trim(status))='active'`,
+          [userId]
+        );
         await client.query(
           `INSERT INTO admin_membership_overrides(user_id,status,note,updated_at)
            VALUES($1,'unpaid',$2,now())
@@ -3781,6 +3789,7 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
           WHEN EXISTS(SELECT 1 FROM subscriptions s WHERE s.user_id=u.id AND s.status='active'
             AND s.current_period_end>now() AND (s.provider='referral_reward' OR s.provider='admin_extension' OR s.provider='admin_paid_as_admin' OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL))) THEN 'paid' ELSE 'unpaid' END AS membership_status,
         CASE
+          WHEN lower(trim(o.status::text))='unpaid' THEN 'UNPAID'
           WHEN EXISTS(
             SELECT 1 FROM subscriptions admin_paid_as_admin
             WHERE admin_paid_as_admin.user_id=u.id
@@ -3814,6 +3823,7 @@ app.get("/api/admin/users", requireAdmin, async (req, res, next) => {
           ELSE 'UNPAID'
         END AS membership_label,
         CASE
+          WHEN lower(trim(o.status::text))='unpaid' THEN 'unpaid'
           WHEN EXISTS(
             SELECT 1 FROM subscriptions admin_paid_as_admin
             WHERE admin_paid_as_admin.user_id=u.id
