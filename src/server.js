@@ -1993,7 +1993,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     parsed.dutyDate = getIndiaDutyTimeDefaults(now, 0).todayDate;
   }
 
-  let tm = flat.match(/\b(1[0-2]|0?[1-9])[:.]([0-5]\d)\s*(am|pm)\b/i);
+  let tm = flat.match(/\b(1[0-2]|0?[1-9])[:.]([0-5]\d)\s*\.?\s*(a\.?m\.?|p\.?m\.?)\b/i);
   if (!tm) {
     const hourOnlySlash = flat.match(/\b(1[0-2]|0?[1-9])\s*\/\s*(am|pm)\b/i);
     if (hourOnlySlash) {
@@ -2007,8 +2007,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     // A validated slash-separated time (e.g. 11/am) has already been normalized.
   } else if (tm) {
     let h = +tm[1];
-    if (tm[3].toLowerCase() === "pm" && h < 12) h += 12;
-    if (tm[3].toLowerCase() === "am" && h === 12) h = 0;
+    if (tm[3].toLowerCase().startsWith("p") && h < 12) h += 12;
+    if (tm[3].toLowerCase().startsWith("a") && h === 12) h = 0;
     parsed.dutyTime = String(h).padStart(2, "0") + ":" + tm[2];
   } else {
     tm = flat.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
