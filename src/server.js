@@ -1228,9 +1228,9 @@ function isWhatsAppAvailableVehicleMessage(value) {
     /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+(?:to|tu|से|se|टू|->|→|➜)\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message);
   const hasRequirement = /\b(?:required|reqd|req|requirement|requirements|need|needed|requried)\b/i.test(message);
   const explicitVehicleNeed =
-    /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\s*(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|required|needed|ki\s+zarurat)\b/i.test(message) ||
-    /\b(?:sedan|sadan|sedaan|suv|ertiga|ertica|artiga|dzire|desire|dezire|innova|crysta|tampu|tampo|tempo|traveller|urbania|eeco|etios)\s*(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|needed|required)\b/i.test(message) ||
-    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
+    /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\s*(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|chaiye|chayie|required|needed|ki\s+zarurat)\b/i.test(message) ||
+    /\b(?:sedan|sadan|sedaan|suv|ertiga|ertica|artiga|dzire|desire|dezire|innova|crysta|tampu|tampo|tempo|traveller|urbania|eeco|etios)\s*(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|chaiye|chayie|needed|required)\b/i.test(message) ||
+    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|चाइये|चिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
   const explicitBookingDemand = /\b(?:booking\s+booking|booking\s+required|duty\s+required|requirements?)\b/i.test(message);
 
   const hasPhone = extractUniqueIndianMobiles(message).length > 0;
@@ -1252,7 +1252,7 @@ function isWhatsAppAvailableVehicleMessage(value) {
   if (dutyAvailable) return false;
 
   const vehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|hyundai|aura|innova|crysta|hycross|ertiga|ertica|artiga|dzire|dizire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|tampu|tampo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar|kia)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|अर्टिगा|आर्टिगा|आटिगा|डिजायर|डिज़ायर|स्विफ्ट|इनोवा|क्रिस्टा|सेडान/i;
-  const available = /\b(?:available|uplabdh|khali|khaali|empty|vacant|free)\b|(?:उपलब्ध|खाली|फ्री|अवेलेबल|अवैलेबल|मिल\s+(?:जाएगी|जाएगा|जाए)) /i;
+  const available = /\b(?:available|uplabdh|khali|khaali|empty|vacant|free|ready|redy|parked|standing)\b|(?:उपलब्ध|खाली|फ्री|अवेलेबल|अवैलेबल|रेडी|खड़ी|खड़ी|खड़ा|मिल\s+(?:जाएगी|जाएगा|जाए)) /i;
 
   // Explicit supply/availability posts are ignored, not placed in Pending Review.
   return (vehicle.test(message) && available.test(message)) ||
@@ -1279,7 +1279,7 @@ function isWhatsAppDutyRequestMessage(value) {
   const requiredKeyword = /\b(?:required|reqd|req|requirement|requirements|need|needed|requried)\b/i.test(message);
   const vehicleWanted =
     /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\s*(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|needed|required|ki\s+zarurat)\b/i.test(message) ||
-    /\b(?:sedan|sadan|sedaan|suv|ertiga|ertica|artiga|dzire|desire|dezire|innova|crysta|tampu|tampo|tempo|traveller|urbania|eeco|etios)\s*(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|needed|required)\b/i.test(message) ||
+    /\b(?:sedan|sadan|sedaan|suv|ertiga|ertica|artiga|dzire|desire|dezire|innova|crysta|tampu|tampo|tempo|traveller|urbania|eeco|etios)\s*(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|chaiye|chayie|needed|required)\b/i.test(message) ||
     /(?:सेडान|डिजायर|डिज़ायर|अर्टिगा|आर्टिगा|आटिगा|इनोवा).{0,20}(?:चाहिए|चाहिये)/i.test(message) ||
     /\b(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|needed|required)\b.{0,35}\b(?:gaadi|gadi|vehicle|car|cab|taxi|innova|crysta|ertiga|dzire|sedan|suv|tempo|tampu)\b/i.test(message) ||
     /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
