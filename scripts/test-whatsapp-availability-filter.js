@@ -256,6 +256,48 @@ const supply = "Ek new model Swift Dzire permit Aaj Raat 1:00 baje Delhi airport
 assert.equal(production.isWhatsAppAvailableVehicleMessage(supply), true);
 assert.equal(production.parseWhatsAppDutyForAutoPublish(supply, "", now).complete, false);
 
+const twoVehicleRequest = "PICKUP PICKUP PICKUP PICKUP\nNEED ETIOS DEZIRE\nJAMMU TO PATIALA\nTIME CURRENT\nNEAT AND CLEAN CAB\nANYONE INTERESTED CAN CALL\nSHERRY NAGRA\n6280543021";
+const twoVehicleParsed = production.parseWhatsAppDutyForAutoPublish(
+  twoVehicleRequest, "", new Date("2026-12-11T12:40:00Z")
+);
+assert.equal(twoVehicleParsed.pickupCity, "JAMMU");
+assert.equal(twoVehicleParsed.dropCity, "PATIALA");
+assert.equal(twoVehicleParsed.vehicleType, "Any Vehicle");
+assert.equal(twoVehicleParsed.dutyDate, "2026-12-11");
+assert.equal(twoVehicleParsed.dutyTime, "18:40");
+assert.equal(twoVehicleParsed.contactPhone, "6280543021");
+assert.equal(twoVehicleParsed.complete, true, JSON.stringify(twoVehicleParsed));
+
+const hyphenatedRouteRequest = "NEED ERTIGA W/C\nTIME 4 P.m\nJAMMU - UNA\n91150-23023";
+const hyphenatedRouteParsed = production.parseWhatsAppDutyForAutoPublish(
+  hyphenatedRouteRequest, "", new Date("2026-12-11T12:40:00Z")
+);
+assert.equal(hyphenatedRouteParsed.pickupCity, "JAMMU");
+assert.equal(hyphenatedRouteParsed.dropCity, "UNA");
+assert.equal(hyphenatedRouteParsed.vehicleType, "Ertiga");
+assert.equal(hyphenatedRouteParsed.dutyDate, "2026-12-12");
+assert.equal(hyphenatedRouteParsed.dutyTime, "16:00");
+assert.equal(hyphenatedRouteParsed.complete, true, JSON.stringify(hyphenatedRouteParsed));
+
+const dottedToRequest = "Required require Tiam Reddy Sadan Jaipur to. Udaipur Choudhary ji Mo . 9057828261";
+const dottedToParsed = production.parseWhatsAppDutyForAutoPublish(
+  dottedToRequest, "", new Date("2026-12-11T12:40:00Z")
+);
+assert.equal(dottedToParsed.pickupCity, "Jaipur");
+assert.equal(dottedToParsed.dropCity, "Udaipur");
+assert.equal(dottedToParsed.vehicleType, "Sedan");
+assert.equal(dottedToParsed.dutyDate, "2026-12-11");
+assert.equal(dottedToParsed.dutyTime, "18:40");
+assert.equal(dottedToParsed.complete, true, JSON.stringify(dottedToParsed));
+
+const multiRouteVehicleOffer = "SEDAN DZIRE AVAILABLE FOR BOOKING\nAvailable Routes:\n1. Sonpur to Siwan\n2. Sonpur to Gopalganj\nअगर इन रूटों पर किसी को गाड़ी की जरूरत हो तो संपर्क करें। 7091207699";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(multiRouteVehicleOffer), true);
+assert.equal(production.isWhatsAppDutyRequestMessage(multiRouteVehicleOffer), false);
+
+const hindiVehicleSupply = "खंडवा से इंदौर छोड़ने की सवारी या भाड़ा है तो संपर्क करो अभी से लेकर सुबह 10:00 बजे तक के छोटी गाड़ी मिल जाएगी 9329601112";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(hindiVehicleSupply), true);
+assert.equal(production.isWhatsAppDutyRequestMessage(hindiVehicleSupply), false);
+
 // Verify the intake endpoint only stores real requests as pending and ignores ads.
 const handlerStart = source.indexOf('app.post("/api/admin/whatsapp-duties"');
 const handlerEnd = source.indexOf('app.get("/api/admin/whatsapp-duties"', handlerStart);
