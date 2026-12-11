@@ -1244,6 +1244,8 @@ function isUrgentWhatsAppDutyRequest(value) {
 function isWhatsAppDutyRequestMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   if (!message || isWhatsAppAvailableVehicleMessage(message)) return false;
+  // Promotional app/group advertisements are not duty requests.
+  if (/\b(?:booking\s+post\s+karo|driver\s+direct\s+connect|direct\s+connect\s+karo)\b/i.test(message)) return false;
 
   const hasVehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i.test(message);
   const requiredKeyword = /\b(?:required|reqd|req|requirement|need|needed)\b/i.test(message);
@@ -1941,7 +1943,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     matchedVehicles.push(value);
   }
   const uniqueVehicles = [...new Set(matchedVehicles)];
-  parsed.vehicleType = uniqueVehicles.length === 1 ? uniqueVehicles[0] : "Not Specified";
+  parsed.vehicleType = uniqueVehicles.length === 1 ? uniqueVehicles[0] :
+    (uniqueVehicles.length === 0 ? "Any Vehicle" : "Not Specified");
 
   const tripOptions = [
     [/\b(?:round[\s-]*trip|return\s*trip|return\s*booking|aana\s*jana)\b|आना.?जाना|राउंड ट्रिप/i, "round_trip"],
@@ -2021,13 +2024,20 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === parsed.dutyDate;
   const validTime = !!parsed.dutyTime && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(parsed.dutyTime);
   const validContact = /^[6-9]\d{9}$/.test(String(parsed.contactPhone || ""));
+  // Keep only duties whose stated date/time has not already passed in India.
+  // Missing date/time are still filled by the existing India-local defaults above.
+  const dutyDateTimeMs = validDate && validTime
+    ? Date.parse(parsed.dutyDate + "T" + parsed.dutyTime + ":00+05:30")
+    : NaN;
+  const notPastDutyTime = Number.isFinite(dutyDateTimeMs) && dutyDateTimeMs >= now.getTime();
   parsed.complete = Boolean(
     parsed.isDutyRequest &&
     parsed.pickupCity &&
     parsed.dropCity &&
     parsed.pickupCity.toLocaleLowerCase("en-IN") !== parsed.dropCity.toLocaleLowerCase("en-IN") &&
     parsed.tripType &&
-    validDate && validTime && validContact
+    parsed.vehicleType !== "Not Specified" &&
+    validDate && validTime && validContact && notPastDutyTime
   );
   return parsed;
 }
