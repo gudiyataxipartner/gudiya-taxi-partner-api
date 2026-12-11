@@ -1838,6 +1838,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     const place = cleanPlace(value);
     if (place.length < 2 || place.length > 90 || !/\p{L}/u.test(place)) return false;
     // Reject years and requirement/vehicle descriptors masquerading as route names.
+    if (/\b(?:19|20)\d{2}\b/.test(place)) return false;
     if (/\b(?:upar|above|below|model\s+year|round[\s-]*trip|one[\s-]*way|available|required|requirement|booking|booked|vehicle|driver|payment|fare|contact|urgent|needed|chahiye|today|tomorrow|aaj|kal|abhi|subah|dopahar|shaam|sham|raat|baje|morning|evening|night|kisi|bhai|pass|koi|kam|kaam|drop|dropping|call|sampark|innova|crysta|hycross|ertiga|dzire|swift|sedan|suv|tempo|traveller|urbania|aura|eeco|carens|xl6|wagonr|scorpio|fortuner|xuv|से|पर|कोई|किसी|भाई|पास|का|की|के|काम|ड्रॉप|सुबह|शाम|रात|बजे|अभी|उपलब्ध|खाली|फ्री|संपर्क|कॉल)\b/i.test(place)) return false;
     // JavaScript's default \\b boundary is ASCII-only; check Hindi route junk separately.
     if (/(?:से|पर|कोई|किसी|भाई|पास|का|की|के|काम|ड्रॉप|सुबह|शाम|रात|बजे|अभी|उपलब्ध|खाली|फ्री|संपर्क|कॉल)/u.test(place)) return false;
@@ -4506,6 +4507,7 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
 let dutyAutoBookingTimer = null;
 let whatsappPendingRetryTimer = null;
 let whatsappPendingRetryPromise = null;
+let whatsappPendingRetryCursor = "0";
 
 async function expireAdminManualMemberships() {
   if (!databaseReady) return 0;
@@ -4741,12 +4743,14 @@ async function retryPendingWhatsAppDutyRows() {
     const pending = await pool.query(
       `SELECT id,group_name,sender_phone,message_text
          FROM admin_whatsapp_duties
-        WHERE status='pending'
-        ORDER BY created_at ASC,id ASC
-        LIMIT 100`
+        WHERE status='pending' AND id > $1::bigint
+        ORDER BY id ASC
+        LIMIT 100`,
+      [whatsappPendingRetryCursor]
     );
     let publishedCount = 0;
     for (const row of pending.rows) {
+      whatsappPendingRetryCursor = String(row.id);
       const parsed = parseWhatsAppDutyForAutoPublish(row.message_text, row.sender_phone || "");
       if (!parsed.complete) continue;
       try {
@@ -4771,6 +4775,10 @@ async function retryPendingWhatsAppDutyRows() {
           JSON.stringify({ inboxId: row.id, message: error.message || "Unknown error" })
         );
       }
+    }
+    if (pending.rows.length < 100) {
+      // Wrap to older unresolved rows on the next cycle instead of starving them.
+      whatsappPendingRetryCursor = "0";
     }
     if (publishedCount > 0) {
       console.log("WhatsApp Pending Review retry published:", publishedCount);
