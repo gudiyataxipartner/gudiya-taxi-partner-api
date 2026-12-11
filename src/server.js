@@ -1207,7 +1207,10 @@ function createWhatsAppDutyIdentityKey(duty, contactPhone) {
 // auto-import and the Admin publish endpoint, even when they contain a route.
 // Availability advertisements are always ignored before duty-keyword matching.
 function hasWhatsAppPickupDropLabels(value) {
-  const message = String(value || "");
+  const message = String(value || "").split(/\r?\n/)
+    // WhatsApp labels are often preceded by location/road emojis.
+    .map(line => line.replace(/^\s*[^\p{L}\p{N}]+/u, "").trim())
+    .join("\n");
   const pickup = /(?:^|\n)\s*pickup(?:\s+(?:city|location))?\s*[_:=\-–—.]*\s*[\p{L}\p{N}]/imu.test(message);
   const drop = /(?:^|\n)\s*(?:drop(?:ping)?|destination)(?:\s+(?:city|location))?\s*[_:=\-–—.]*\s*[\p{L}\p{N}]/imu.test(message);
   return pickup && drop;
@@ -1855,6 +1858,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   const cleanPlace = (value) => String(value || "")
     .replace(/^[\s.,:;|→➜-]+|[\s.,:;|→➜-]+$/gu, "")
     .replace(/^[^\p{L}\p{N}]+/u, "")
+    .replace(/\s+(?:ka|ki|ke)\s*$/i, "")
     .replace(/^(?:(?:aaj|kal|abhi|today|tomorrow)\s+)?(?:(?:\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|baje|bj)?|subah|morning|dopahar|afternoon|shaam|sham|evening|raat|night)\s+)*(?:(?:me|mein|ko)\s+)?/i, "")
     .replace(/\s+(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|suv|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|aura|eeco|carens|xl6|bolero|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b.*$/i, "")
     .replace(/\s+/g, " ")
@@ -1895,7 +1899,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   // Store the actual pickup and final drop, not the intermediate place.
   if (!parsed.pickupCity || !parsed.dropCity) {
     for (const rawLine of lines) {
-      const viaMatch = rawLine.match(/^(.{2,55}?)\s+(?:to|tu|से|se|टू|->|→|➜)\s+.{1,75}?\s+(?:hote\s+hue|through|via|होते\s+हुए)\s+(.{2,90}?)(?=\s+(?:drop|dropping|booking|contact|call)\b|[,;]|$)/iu);
+      const viaMatch = rawLine.match(/^(.{2,55}?)\s+(?:to|tu|से|se|टू|->|→|➜)\s+.{1,75}?\s+(?:hote\s+hue|through|via|होते\s+हुए)\s+(.{2,90}?)(?=\s+(?:drop|dropping|booking|contact|call)\b|\s+(?:ड्रॉप|ड्राप)(?:\s|$)|[,;]|$)/iu);
       if (!viaMatch) continue;
       const candidatePickup = cleanPlace(viaMatch[1]);
       const candidateDrop = cleanPlace(viaMatch[2]);
@@ -1983,7 +1987,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     [/\bkia\b/i, "Kia"],
     [/\binnova\s*hycross\b|\bhycross\b/i, "Innova Hycross"],
     [/\binnova\s*crysta\b|\bcrysta\b/i, "Innova Crysta"],
-    [/\binnova\b/i, "Innova"], [/\b(?:ertiga|ertica|artiga)\b/i, "Ertiga"],
+    [/\binnova\b/i, "Innova"], [/\b(?:ertiga|ertica|artiga)\b|अर्टिगा|आर्टिगा|आटिगा/i, "Ertiga"],
     [/\b(?:dzire|desire|dezire)\b/i, "Dzire"], [/\b(?:tempo\s*traveller|tempo|traveller)\b/i, "Tempo Traveller"],
     [/\burbania\b/i, "Urbania"], [/\btavera\b/i, "Tavera"], [/\betios\b/i, "Etios"],
     [/\bxcent\b/i, "Xcent"], [/\baura\b/i, "Aura"], [/\beeco\b/i, "Eeco"],
@@ -2068,7 +2072,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         if (tm[2].toLowerCase() === "am" && h === 12) h = 0;
         parsed.dutyTime = String(h).padStart(2, "0") + ":00";
       } else {
-        tm = flat.match(/\b(1[0-2]|0?[1-9])\s*(?:बजे|baje|bj|bje)\b/i);
+        tm = flat.match(/\b(1[0-2]|0?[1-9])\s*(?:baje|bj|bje)\b/i) || flat.match(/\b(1[0-2]|0?[1-9])\s*बजे/u);
         if (tm) {
           let h = +tm[1];
           if (/(शाम|रात|evening|night|pm)/i.test(flat) && h < 12) h += 12;
