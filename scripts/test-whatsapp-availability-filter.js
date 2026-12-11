@@ -158,7 +158,7 @@ assert.equal(urgentParsed.dutyTime, "18:00");
 // Relative booking dates follow the India-local calendar date at message receipt.
 function assertRelativeDutyDate(word, expected, referenceTime = now) {
   const message = "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: " + word +
-    "\nTime: 8:00 AM\nContact: 9414212892";
+    "\nTime: 8:00 PM\nContact: 9414212892";
   const parsed = production.parseWhatsAppDutyForAutoPublish(message, "", referenceTime);
   assert.equal(parsed.complete, true, JSON.stringify({word,parsed}));
   assert.equal(parsed.dutyDate, expected, word);
