@@ -1282,26 +1282,10 @@ function isWhatsAppDutyRequestMessage(value) {
   return requiredDuty || bookingDuty || vehicleWanted || dutyAvailable || urgentDuty || routeLead || (hasVehicle && structuredDuty);
 }
 function isWhatsAppPendingReviewMessage(value) {
-  const message = normalizeWhatsAppMessageForDedup(value);
-  if (!message) return false;
-
-  // User-specified Pending Review categories:
-  // 1) Vehicle available / gaadi uplabdh / gaadi khali messages.
-  if (isWhatsAppAvailableVehicleMessage(message)) return true;
-
-  // 2) Generic booking solicitation such as "koi booking ho to batana".
-  const bookingSolicitation =
-    /\b(?:koi|kisi|any|if\s+anyone)\b[\s\S]{0,80}\b(?:booking|bookings|ride|rides|trip|trips)\b[\s\S]{0,80}\b(?:ho|hai|hoga|to|batana|bata\s+dena|batao|inform|call|contact)\b/i.test(message) ||
-    /(?:कोई|किसी)[\s\S]{0,80}(?:बुकिंग|सवारी|ट्रिप)[\s\S]{0,80}(?:हो तो|बताना|बताएं|बता देना|संपर्क)/i.test(message);
-  if (bookingSolicitation) return true;
-
-  // 3) WhatsApp group/channel invites and unrelated promotional links.
-  if (/(?:https?:\/\/)?(?:chat\.whatsapp\.com|whatsapp\.com\/(?:channel|groups)\/)/i.test(message)) return true;
-  const hasUrl = /(?:https?:\/\/|www\.)[^\s]+/i.test(message);
-  const isMapLink = /(?:maps\.app\.goo\.gl|maps\.google\.|goo\.gl\/maps)/i.test(message);
-  if (hasUrl && !isMapLink) return true;
-
-  return false;
+  // Pending Review is reserved for actual vehicle-availability advertisements only.
+  // A free/empty-vehicle phrase inside an otherwise genuine booking is handled
+  // by isWhatsAppAvailableVehicleMessage, which distinguishes booking requests.
+  return isWhatsAppAvailableVehicleMessage(value);
 }
 
 function cleanWhatsAppPosterName(value) {
@@ -2218,10 +2202,9 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
     const parsed = isDutyRequest ? parseWhatsAppDutyForAutoPublish(message, senderPhone) : null;
     const shouldAutoPublish = Boolean(parsed?.complete);
 
-    // Pending Review is reserved only for the three categories specified:
-    // availability adverts, generic booking solicitations, and irrelevant links.
-    // Every other complete duty request is published using the existing
-    // India-today / now-plus-30-minutes date-time defaults.
+    // Pending Review is reserved for vehicle-availability advertisements only.
+    // Genuine duty requests use the existing auto-publish parser and India-local
+    // date/time defaults; incomplete duty requests remain recoverable as pending.
     const initialStatus = pendingReviewMessage || isDutyRequest ? "pending" : "ignored";
     const result = await queryWhatsAppInboxInsertWithRetry(`INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status)
       VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO UPDATE SET status='pending',reviewed_at=NULL WHERE admin_whatsapp_duties.status='ignored' AND admin_whatsapp_duties.reviewed_at IS NULL AND $6='pending' RETURNING id,status`,
