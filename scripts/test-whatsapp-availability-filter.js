@@ -103,11 +103,11 @@ assert.equal(hindiLabelParsed.dropCity.toLowerCase(), "jaipur airport");
 
 const hindiDropTypo = "REQUIRED REQUIRED\n6:30.p.m\nInnova crysta\nJaipur se ajmer dirop Hai Koi Khali ja rahi ho to call me\n9928698163";
 const hindiDropTypoParsed = production.parseWhatsAppDutyForAutoPublish(hindiDropTypo, "", new Date("2026-12-11T07:00:00Z"));
-assert.equal(hindiDropTypoParsed.complete, false);
+assert.equal(hindiDropTypoParsed.complete, true, JSON.stringify(hindiDropTypoParsed));
 assert.equal(hindiDropTypoParsed.pickupCity.toLowerCase(), "jaipur");
 assert.equal(hindiDropTypoParsed.dropCity.toLowerCase(), "ajmer");
 assert.equal(hindiDropTypoParsed.dutyTime, "18:30");
-assert.equal(hindiDropTypoParsed.dutyDate, "");
+assert.equal(hindiDropTypoParsed.dutyDate, "2026-12-11");
 assert.equal(hindiDropTypoParsed.contactPhone, "9928698163");
 
 // "Pickup ___ ... Drop ___ *Place*" formats with leading emojis and bold
