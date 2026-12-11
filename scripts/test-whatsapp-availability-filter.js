@@ -58,19 +58,19 @@ for (const message of validMessages) {
 }
 assert.equal(production.parseWhatsAppDutyForAutoPublish(validMessages[2], "", now).tripType, "one_way");
 
-// "tu" is commonly used for "to". Missing date/time must stay missing.
+// "tu" is commonly used for "to". Missing date/time use India-local defaults.
 const bookingTuRoute = "Booking booking \n\nUjjain tu Indore round trip \n\nErtiga \n\nAmount 2000 \n\nTime turant \n\nMo. 7024405432";
 const bookingTuNow = new Date("2026-12-11T10:58:25Z");
 assert.equal(production.isWhatsAppDutyRequestMessage(bookingTuRoute), true);
 const bookingTuParsed = production.parseWhatsAppDutyForAutoPublish(bookingTuRoute, "", bookingTuNow);
-assert.equal(bookingTuParsed.complete, false, JSON.stringify(bookingTuParsed));
+assert.equal(bookingTuParsed.complete, true, JSON.stringify(bookingTuParsed));
 assert.equal(bookingTuParsed.pickupCity.toLowerCase(), "ujjain");
 assert.equal(bookingTuParsed.dropCity.toLowerCase(), "indore");
 assert.equal(bookingTuParsed.vehicleType, "Ertiga");
 assert.equal(bookingTuParsed.tripType, "round_trip");
 assert.equal(bookingTuParsed.contactPhone, "7024405432");
-assert.equal(bookingTuParsed.dutyDate, "");
-assert.equal(bookingTuParsed.dutyTime, "");
+assert.equal(bookingTuParsed.dutyDate, "2026-12-11");
+assert.equal(bookingTuParsed.dutyTime, "16:58");
 
 // A booking with an empty-driver note remains a genuine duty request.
 const bookingWithEmptyDriverNote = "Booking Booking\nBOOKING ONE WAY\nsitamarhi To Muzaffarpur station\nCab Type : sedan\nFARE :\nTIME : 06:00Am\nDATE :12-12-2026\ncall : 8368718578\nNOTE - आवश्यकता अनुसार AC भी चलाना हैं ।\nजिस भाई का गाड़ी उस रूट में खाली जा रहा है उसी ड्राइवर भाई के लिए ये ड्यूटी है";
@@ -170,8 +170,7 @@ assert.equal(retroParsed.dutyTime, "10:00");
 assert.equal(retroParsed.contactPhone, "9929233000");
 assert.equal(retroParsed.complete, true, JSON.stringify(retroParsed));
 
-// The messages below ask for a duty but omit mandatory fields. No guessed date
-// or time may be added; they stay pending for Admin review.
+// Missing pickup/drop/contact keep a duty pending. Missing date/time use defaults.
 const missingFields = [
   "REQUIRED INNOVA CRYSTA\nDrop: Delhi\nDate: 11/12/2026\nTime: 8:00 AM\nContact: 9414212892",
   "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDate: 11/12/2026\nTime: 8:00 AM\nContact: 9414212892",
@@ -188,30 +187,30 @@ assert.equal(noVehicleParsed.vehicleType, "Any Vehicle");
 
 const noDateWithExplicitTime = "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nTime: 8:00 PM\nContact: 9414212892";
 const noDateParsed = production.parseWhatsAppDutyForAutoPublish(noDateWithExplicitTime, "", now);
-assert.equal(noDateParsed.complete, false);
-assert.equal(noDateParsed.dutyDate, "");
+assert.equal(noDateParsed.complete, true);
+assert.equal(noDateParsed.dutyDate, "2026-12-10");
 assert.equal(noDateParsed.dutyTime, "20:00");
 
 const pastTimeWithoutDate = "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nTime: 7:00 AM\nContact: 9414212892";
 const pastTimeWithoutDateParsed = production.parseWhatsAppDutyForAutoPublish(
   pastTimeWithoutDate, "", new Date("2026-12-11T10:36:30Z")
 );
-assert.equal(pastTimeWithoutDateParsed.complete, false);
+assert.equal(pastTimeWithoutDateParsed.complete, true);
 assert.equal(pastTimeWithoutDateParsed.dutyDate, "");
 assert.equal(pastTimeWithoutDateParsed.dutyTime, "07:00");
 
 const noTimeWithExplicitDate = "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 11/12/2026\nContact: 9414212892";
 const noTimeParsed = production.parseWhatsAppDutyForAutoPublish(noTimeWithExplicitDate, "", now);
-assert.equal(noTimeParsed.complete, false);
+assert.equal(noTimeParsed.complete, true);
 assert.equal(noTimeParsed.dutyDate, "2026-12-11");
-assert.equal(noTimeParsed.dutyTime, "");
+assert.equal(noTimeParsed.dutyTime, "18:00");
 
 const urgentMissingSchedule = "URGENT GADI CHAHIYE\nPickup: Jaipur\nDrop: Delhi\nVehicle: Ertiga\nContact: 9414212892";
 const urgentParsed = production.parseWhatsAppDutyForAutoPublish(urgentMissingSchedule, "", now);
 assert.equal(urgentParsed.isUrgentRequest, true);
-assert.equal(urgentParsed.complete, false);
-assert.equal(urgentParsed.dutyDate, "");
-assert.equal(urgentParsed.dutyTime, "");
+assert.equal(urgentParsed.complete, true);
+assert.equal(urgentParsed.dutyDate, "2026-12-10");
+assert.equal(urgentParsed.dutyTime, "18:00");
 
 // Explicit relative dates are supported; omitted date fields are not defaulted.
 function assertRelativeDutyDate(word, expected, referenceTime = now) {
