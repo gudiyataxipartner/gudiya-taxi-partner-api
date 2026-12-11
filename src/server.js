@@ -2077,8 +2077,9 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
       VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO UPDATE SET status='pending',reviewed_at=NULL WHERE admin_whatsapp_duties.status='ignored' AND admin_whatsapp_duties.reviewed_at IS NULL AND $6='pending' RETURNING id,status`,
       [groupName,senderName||null,/^[6-9]\d{9}$/.test(senderPhone)?senderPhone:null,message,hash,initialStatus]);
     let autoPublish = null;
+    let parsed = null;
     if (result.rowCount && initialStatus === "pending") {
-      const parsed = parseWhatsAppDutyForAutoPublish(message, senderPhone);
+      parsed = parseWhatsAppDutyForAutoPublish(message, senderPhone);
       if (parsed.complete) {
         try { autoPublish = await autoPublishWhatsAppInboxDuty(result.rows[0].id, parsed, req.admin?.username || "admin"); }
         catch (autoError) {
