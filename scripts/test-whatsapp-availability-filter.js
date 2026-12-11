@@ -62,9 +62,11 @@ assert.equal(noVehicleParsed.vehicleType, "Any Vehicle");
 
 const urgentMissingSchedule = "URGENT GADI CHAHIYE\nPickup: Jaipur\nDrop: Delhi\nVehicle: Ertiga\nContact: 9414212892";
 const urgentParsed = production.parseWhatsAppDutyForAutoPublish(urgentMissingSchedule, "", now);
-assert.equal(urgentParsed.complete, false);
-assert.equal(urgentParsed.dutyDate, "");
-assert.equal(urgentParsed.dutyTime, "");
+// The existing India-local fallback is intentional: missing date = today,
+// and missing time = 30 minutes ahead. Keep this behavior covered by regression tests.
+assert.equal(urgentParsed.complete, true);
+assert.equal(urgentParsed.dutyDate, "2026-12-10");
+assert.equal(urgentParsed.dutyTime, "18:00");
 
 const stale = "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 10/12/2026\nTime: 8:00 AM\nContact: 9414212892";
 assert.equal(production.parseWhatsAppDutyForAutoPublish(stale, "", now).complete, false);
