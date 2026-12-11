@@ -1867,6 +1867,9 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     .filter(Boolean);
 
   const cleanPlace = (value) => String(value || "")
+    // Contact numbers sometimes appear immediately after a route city.
+    // Keep them in contactPhone, not in the pickup/drop field.
+    .replace(/\s+(?:\+?91[\s-]?)?[6-9](?:[\s-]?\d){9}\s*$/u, "")
     .replace(/^[\s.,:;|→➜-]+|[\s.,:;|→➜-]+$/gu, "")
     .replace(/^[^\p{L}\p{N}]+/u, "")
     .replace(/\s+(?:ka|ki|ke)\s*$/i, "")
