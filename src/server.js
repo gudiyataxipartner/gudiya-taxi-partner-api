@@ -2088,8 +2088,27 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
 
   parsed.isDutyRequest = isWhatsAppDutyRequestMessage(original);
   parsed.isUrgentRequest = parsed.isDutyRequest && isUrgentWhatsAppDutyRequest(original);
-  // Date and time are mandatory. Never invent a schedule: incomplete and urgent
-  // requests without either field remain in Pending Review for Admin correction.
+  if (parsed.isDutyRequest) {
+    // Apply the user's existing India-local schedule rule:
+    // missing date = today's date; missing time = current India time + 30 minutes.
+    const defaults = getIndiaDutyTimeDefaults(now, 30);
+    if (!parsed.dutyDate) {
+      parsed.dutyDate = defaults.todayDate;
+      // If a clock time is supplied but has already passed today, use its next
+      // occurrence tomorrow rather than silently publishing an expired duty.
+      if (parsed.dutyTime) {
+        const statedTimeToday = Date.parse(parsed.dutyDate + "T" + parsed.dutyTime + ":00+05:30");
+        if (Number.isFinite(statedTimeToday) && statedTimeToday < now.getTime()) {
+          parsed.dutyDate = defaults.futureDate;
+          if (parsed.dutyDate === defaults.todayDate) {
+            const [year, month, day] = parsed.dutyDate.split("-").map(Number);
+            parsed.dutyDate = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+          }
+        }
+      }
+    }
+    if (!parsed.dutyTime) parsed.dutyTime = defaults.futureTime;
+  }
 
   const parsedDate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
   const validDate = !!parsed.dutyDate && /^20\d{2}-\d{2}-\d{2}$/.test(parsed.dutyDate) &&
