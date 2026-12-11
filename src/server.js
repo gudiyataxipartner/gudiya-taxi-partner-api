@@ -1811,8 +1811,8 @@ function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {
 
 // Backend-side auto parsing keeps the currently installed Admin APK compatible.
 // Pickup, Drop, Vehicle, a valid date, a valid time and one valid mobile are required.
-// Trip Type is optional and defaults to ONE WAY. Urgent duties missing date or time
-// remain in Pending Review; the system must never invent a pickup schedule.
+// Trip Type is optional and defaults to ONE WAY. Any genuine duty request
+// missing both Date and Time is scheduled at India-local current time +30 minutes.
 function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()) {
   const original = String(raw || "").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "");
   const flat = original.replace(/\s+/g, " ").trim();
@@ -1933,7 +1933,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
 
   parsed.isDutyRequest = isWhatsAppDutyRequestMessage(original);
   parsed.isUrgentRequest = parsed.isDutyRequest && isUrgentWhatsAppDutyRequest(original);
-  if (parsed.isUrgentRequest && (!parsed.dutyDate || !parsed.dutyTime)) {
+  if (parsed.isDutyRequest && !parsed.dutyDate && !parsed.dutyTime) {
     const defaults = getIndiaDutyTimeDefaults(now, 30);
     // Use today's India date; if +30 minutes crosses midnight, use the next date
     // so the generated duty timestamp is still exactly 30 minutes in the future.
