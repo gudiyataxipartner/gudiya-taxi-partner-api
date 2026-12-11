@@ -1216,13 +1216,16 @@ function isWhatsAppAvailableVehicleMessage(value) {
      /\b(?:drop(?:ping)?)(?:\s+(?:city|location))?\s*(?:[:=-]|\s)\s*[^\p{L}\p{N}]*[\p{L}]/iu.test(message));
   if (hasRequirement && hasRoute) return false;
 
-  const vehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar|kia)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i;
-  const available = /\b(?:available|uplabdh|khali|khaali|empty|vacant)\b|(?:उपलब्ध|खाली)/i;
+  const dutyAvailable = /\b(?:duty|trip)\s+(?:is\s+)?(?:available|uplabdh)\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
+  if (dutyAvailable) return false;
 
-  // Only explicit availability wording is treated as an availability message.
-  // "Ready" by itself is not evidence that a vehicle is being offered.
+  const vehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar|kia)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i;
+  const available = /\b(?:available|uplabdh|khali|khaali|empty|vacant|free)\b|(?:उपलब्ध|खाली|फ्री)/i;
+
+  // Only explicit vehicle availability wording is treated as an advert.
+  // "Ready" by itself is not enough; duty-available leads are excluded above.
   return (vehicle.test(message) && available.test(message)) ||
-    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)\s*(?:उपलब्ध|खाली)\s*(?:है|जा रही|आ रही)?/i.test(message);
+    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)\s*(?:उपलब्ध|खाली|फ्री)\s*(?:है|जा रही|आ रही)?/i.test(message);
 }
 
 function isUrgentWhatsAppDutyRequest(value) {
