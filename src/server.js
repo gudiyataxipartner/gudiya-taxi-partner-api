@@ -1150,6 +1150,8 @@ function normalizeWhatsAppMessageForDedup(value) {
   return String(value || "")
     .normalize("NFKC")
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    // WhatsApp may render REQUIRED as separated regional-indicator letters.
+    .replace(/🇷\s*🇪\s*🇶\s*🇺\s*🇮\s*🇷\s*🇪\s*🇩/gu, "required")
     .toLocaleLowerCase("en-IN")
     .replace(/\s+/g, " ")
     .trim();
@@ -1847,8 +1849,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   const parsed = {
     pickupCity: "", dropCity: "", vehicleType: "", tripType: "one_way",
     dutyDate: "", dutyTime: "", payoutRupees: "",
-    contactPhone: messagePhones.length === 1 ? messagePhones[0] :
-      (messagePhones.length > 1 ? "" : extractIndianMobile(senderPhone) || "")
+    contactPhone: messagePhones.length > 0 ? messagePhones[0] : (extractIndianMobile(senderPhone) || "")
   };
 
   const lines = original.split(/\r?\n/)
