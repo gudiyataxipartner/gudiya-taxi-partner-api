@@ -1253,7 +1253,7 @@ function isWhatsAppDutyRequestMessage(value) {
     /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
   const dutyAvailable = /\b(?:duty|trip|booking)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
   const structuredRoute =
-    (/\bpickup\s*[:=-]/i.test(message) && /\bdrop\s*[:=-]/i.test(message)) ||
+    (/\bpickup(?:\s+(?:city|location))?\s*[:=-]/i.test(message) && /\bdrop(?:\s+(?:city|location))?\s*[:=-]/i.test(message)) ||
     /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+to\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message) ||
     /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+से\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message);
   const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
@@ -1828,11 +1828,38 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     .map(x => x.replace(/[📍🛣️🚘🚕🚖🚗🛄⏰📅💰☎️📞➡️🙏✨⭐🔥]/gu, " ").replace(/\*/g, "").trim())
     .filter(Boolean);
 
-  const pickupLine = lines.find(x => /^(?:pickup(?:[\s_-]*city)?|from)\s*[:=_-]+/i.test(x));
-  const dropLine = lines.find(x => /^(?:drop(?:[\s_-]*city)?|to|destination)\s*[:=_-]+/i.test(x));
-  if (pickupLine && dropLine) {
-    parsed.pickupCity = pickupLine.replace(/^(?:pickup(?:[\s_-]*city)?|from)\s*[:=_-]+\s*/i, "").trim();
-    parsed.dropCity = dropLine.replace(/^(?:drop(?:[\s_-]*city)?|to|destination)\s*[:=_-]+\s*/i, "").trim();
+  const cleanPlace = (value) => String(value || "")
+    .replace(/^[\s.,:;|→➜-]+|[\s.,:;|→➜-]+$/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const isPlausiblePlace = (value) => {
+    const place = cleanPlace(value);
+    if (place.length < 2 || place.length > 90 || !/\p{L}/u.test(place)) return false;
+    // Reject years and requirement/vehicle descriptors masquerading as route names.
+    if (/(?:^|\b)(?:19|20)\d{2}(?:\b|$)/.test(place)) return false;
+    if (/\b(?:upar|above|below|model\s+year|round[\s-]*trip|one[\s-]*way|available|required|requirement|booking|booked|vehicle|driver|payment|fare|contact|urgent|needed|chahiye|चाहिए|उपलब्ध|खाली)\b/i.test(place)) return false;
+    return true;
+  };
+  const findLabeledPlace = (labelPattern) => {
+    for (let i = 0; i < lines.length; i++) {
+      const match = lines[i].match(labelPattern);
+      if (!match) continue;
+      const inlineValue = cleanPlace(match[1]);
+      if (inlineValue) return inlineValue;
+      // Common WhatsApp templates put the location on the line after the label.
+      for (let j = i + 1; j < Math.min(lines.length, i + 3); j++) {
+        const next = cleanPlace(lines[j]);
+        if (!next || /^(?:pickup|pick\s*up|drop|destination|date|time|vehicle|cab|fare|payment|contact)\b/i.test(next)) continue;
+        return next;
+      }
+    }
+    return "";
+  };
+  const pickupLabel = findLabeledPlace(/^(?:pickup(?:[\s_-]*(?:city|location))?|pick[\s_-]*up|from)\s*[:=_-]\s*(.*)$/i);
+  const dropLabel = findLabeledPlace(/^(?:drop(?:[\s_-]*(?:city|location))?|destination|to)\s*[:=_-]\s*(.*)$/i);
+  if (isPlausiblePlace(pickupLabel) && isPlausiblePlace(dropLabel)) {
+    parsed.pickupCity = pickupLabel;
+    parsed.dropCity = dropLabel;
   }
 
   if (!parsed.pickupCity || !parsed.dropCity) {
@@ -1846,10 +1873,28 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         .replace(/^(?:gaadi|gadi|vehicle|car|cab|taxi|गाड़ी|गाड़ी|गाडी|कार|वाहन)\s*(?:chahiye|chahie|chaahiye|required|needed|चाहिए|चाहिये)\s*/i, "")
         .replace(vehiclePrefix, "")
         .trim();
-      const m = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|[,;]|$)/i);
-      if (m) {
-        parsed.pickupCity = m[1].replace(/^[\s.:-]+|[\s.:-]+$/g, "").trim();
-        parsed.dropCity = m[2].replace(/^[\s.:-]+|[\s.:-]+$/g, "").trim();
+      const match = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|[,;]|$)/i);
+      if (!match) continue;
+      const candidatePickup = cleanPlace(match[1]);
+      const candidateDrop = cleanPlace(match[2]);
+      if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
+        parsed.pickupCity = candidatePickup;
+        parsed.dropCity = candidateDrop;
+        break;
+      }
+    }
+  }
+
+  // Some genuine group posts put "To" on a separate line between the two cities.
+  // Parse only a standalone connector and two plausible adjacent place names.
+  if (!parsed.pickupCity || !parsed.dropCity) {
+    for (let i = 1; i < lines.length - 1; i++) {
+      if (!/^(?:to|से|se|टू|->|→|➜)$/i.test(lines[i].trim())) continue;
+      const candidatePickup = cleanPlace(lines[i - 1]);
+      const candidateDrop = cleanPlace(lines[i + 1]);
+      if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
+        parsed.pickupCity = candidatePickup;
+        parsed.dropCity = candidateDrop;
         break;
       }
     }
