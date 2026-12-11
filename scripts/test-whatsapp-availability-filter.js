@@ -192,7 +192,7 @@ assert.equal(multiVehicleParsed.vehicleType, "Any Vehicle");
 const appAd = "CABZZY Booking Post Karo Driver Direct Connect Karo\nInnova Crysta\nJaipur to Delhi\nDate 11/12/2026\nTime 8:00 AM\nContact 9414212892";
 assert.equal(production.parseWhatsAppDutyForAutoPublish(appAd, "", now).complete, false);
 
-const spacedRequiredDuty = "🇷 🇪 🇶 🇺 🇮 🇷 🇪 🇩\\nवनवे ड्रॉप ट्रिप\\nONLY SEDAN\\nरतनगढ टू चितोडगढ ड्रॉप\\nPick up time - 9:00AM\\nPickup Date - 12/12/2026\\n9667076240\\n9414086258";
+const spacedRequiredDuty = "🇷 🇪 🇶 🇺 🇮 🇷 🇪 🇩\nवनवे ड्रॉप ट्रिप\nONLY SEDAN\nरतनगढ टू चितोडगढ ड्रॉप\nPick up time - 9:00AM\nPickup Date - 12/12/2026\n9667076240\n9414086258";
 assert.equal(production.isWhatsAppDutyRequestMessage(spacedRequiredDuty), true);
 const spacedRequiredParsed = production.parseWhatsAppDutyForAutoPublish(spacedRequiredDuty, "", new Date("2026-12-11T08:00:00Z"));
 assert.equal(spacedRequiredParsed.complete, true, JSON.stringify(spacedRequiredParsed));
