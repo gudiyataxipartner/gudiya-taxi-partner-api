@@ -1244,6 +1244,17 @@ function isWhatsAppAvailableVehicleMessage(value) {
   return (vehicle.test(message) && available.test(message)) ||
     /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)\s*(?:उपलब्ध|खाली|फ्री)\s*(?:है|जा रही|आ रही)?/i.test(message);
 }
+
+function isUrgentWhatsAppDutyRequest(value) {
+  const message = normalizeWhatsAppMessageForDedup(value);
+  const urgency = /\b(?:urgent|urgently|immediate|immediately|asap|right\s+now|now|abhi|turant|tatkal|tatkaal|jaldi|foran)\b|अभी|तुरंत|तत्काल|फौरन|जल्दी|अर्जेंट/i.test(message);
+  const vehicleNeed =
+    /\b(?:gaadi|gadi|vehicle|car|cab|taxi|innova|crysta|ertiga|dzire|sedan|suv|tampu|tampo|tempo)\b.{0,45}\b(?:(?:abhi|urgent|urgently|immediate|turant|jaldi)\s+)?(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|required|needed|need)\b/i.test(message) ||
+    /\b(?:urgent|urgently|immediate|immediately|asap|abhi|now|turant|tatkal|jaldi)\b.{0,45}\b(?:gaadi|gadi|vehicle|car|cab|taxi|innova|crysta|ertiga|dzire|sedan|suv|tampu|tampo|tempo)\b/i.test(message) ||
+    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:(?:अभी|तुरंत|जल्दी|फौरन)\s*)?(?:चाहिए|चाहिये)|(?:अभी|तुरंत|जल्दी|फौरन).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,20}(?:चाहिए|चाहिये)?/i.test(message);
+  return urgency && vehicleNeed && !isWhatsAppAvailableVehicleMessage(message);
+}
+
 function isWhatsAppDutyRequestMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   if (!message || isWhatsAppAvailableVehicleMessage(message)) return false;
