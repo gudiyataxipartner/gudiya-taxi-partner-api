@@ -43,7 +43,38 @@ for (const message of validMessages) {
   assert.equal(parsed.dutyDate, "2026-12-11");
 }
 
+
 assert.equal(production.parseWhatsAppDutyForAutoPublish(validMessages[2], "", now).tripType, "one_way");
+
+// A genuine duty message must never be discarded merely because one field
+// cannot yet be parsed. Keep incomplete duty requests recoverable in Pending Review.
+const handlerStart = source.indexOf('app.post("/api/admin/whatsapp-duties"');
+const handlerEnd = source.indexOf('app.get("/api/admin/whatsapp-duties"', handlerStart);
+assert(handlerStart >= 0 && handlerEnd > handlerStart, "WhatsApp intake handler must exist");
+const intakeHandler = source.slice(handlerStart, handlerEnd);
+assert(
+  intakeHandler.includes('const initialStatus = pendingReviewMessage || isDutyRequest ? "pending" : "ignored";'),
+  "Genuine but incomplete duty requests must remain in Pending Review instead of being ignored"
+);
+assert(
+  !intakeHandler.includes("UPDATE admin_whatsapp_duties SET status='ignored',reviewed_at=now() WHERE id=$1 AND status='pending'"),
+  "Auto-publish failures must not discard WhatsApp duty messages"
+);
+const incompleteExamples = [
+  "Required required\nVehicle sedan or ertica\nLucknow to delhi\nTime 4:30pm\nOne way drop\nContact 8968956199",
+  "Booking booking\nRaipur to Puri\nKia 7 seater 3.pm",
+  "We need 2 ertiga wc at 3 pm from jammu to dharamsala drop plz call 9814575000\nWe need tempo traveller 12 seater at 2 pm from jammu to dharamshala drop plz call"
+];
+for (const message of incompleteExamples) {
+  assert.equal(production.isWhatsAppPendingReviewMessage(message), false, message);
+  assert.equal(production.isWhatsAppDutyRequestMessage(message), true, message);
+  // A not-yet-complete genuine request is retained for Admin review, never ignored.
+}
+const availabilityReview = "Available Available Innova Jaipur to Delhi 9414212892";
+assert.equal(production.isWhatsAppPendingReviewMessage(availabilityReview), true);
+const irrelevantLink = "Join my WhatsApp group https://chat.whatsapp.com/example";
+assert.equal(production.isWhatsAppPendingReviewMessage(irrelevantLink), true);
+
 
 // Real Hindi WhatsApp duty example: route suffix "ka drop" must not hide the city.
 // The spaced mobile number is the message contact; absent schedule uses India-local defaults.
