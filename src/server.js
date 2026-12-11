@@ -1903,7 +1903,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         .replace(vehiclePrefix, "")
         // Hindi booking posts often use "<pickup> se <drop> ka drop hai".
         // Trim the duty descriptor after the destination so the city remains parseable.
-        .replace(/\\s+(?:का\\s+)?(?:ड्रॉप|ड्राप)(?=\\s|$)[\\s\\S]*$/u, "")
+        .replace(/\s+(?:का\s+)?(?:ड्रॉप|ड्राप)(?=\s|$)[\s\S]*$/u, "")
         .trim();
       const match = line.match(/^(.{2,55}?)\s+(?:to|से|se|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|[,;]|$)/i);
       if (!match) continue;
@@ -1954,7 +1954,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     [/\burbania\b/i, "Urbania"], [/\btavera\b/i, "Tavera"], [/\betios\b/i, "Etios"],
     [/\bxcent\b/i, "Xcent"], [/\baura\b/i, "Aura"], [/\beeco\b/i, "Eeco"],
     [/\b(?:carens|clavis)\b/i, "Carens"], [/\bxl6\b/i, "XL6"], [/\bbolero\b/i, "Bolero"],
-    [/\bswift\b/i, "Swift"], [/\b(?:sedan|sadan|sedaan)\b/i, "Sedan"], [/\bsuv\b/i, "SUV"],
+    [/\bswift\b/i, "Swift"], [/(?:\b(?:sedan|sadan|sedaan)\b|सेडान)/i, "Sedan"], [/\bsuv\b/i, "SUV"],
     [/\bhatchback\b/i, "Hatchback"], [/\bxylo\b/i, "Xylo"], [/\b(?:wagonr|wagon\s*r)\b/i, "WagonR"],
     [/\balto\b/i, "Alto"], [/\bcelerio\b/i, "Celerio"], [/\bscorpio\b/i, "Scorpio"],
     [/\bfortuner\b/i, "Fortuner"], [/\bxuv(?:\s*700|\s*500)?\b/i, "XUV"], [/\bthar\b/i, "Thar"],
