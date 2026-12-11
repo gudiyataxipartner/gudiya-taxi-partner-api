@@ -58,6 +58,19 @@ for (const message of validMessages) {
 }
 assert.equal(production.parseWhatsAppDutyForAutoPublish(validMessages[2], "", now).tripType, "one_way");
 
+// Some groups concatenate the TIME label and value without a space.
+const compactTimeLabelBooking = ": TAXI REQUIRED\n(ONE WAY)\nGURUGRAM TO JAIPUR\nDATE 12-12-2026\nTIME09:00 AM\nSADAN\nLOVE GURJAR\nJAIPUR\n+917073750434";
+const compactTimeLabelParsed = production.parseWhatsAppDutyForAutoPublish(
+  compactTimeLabelBooking, "", new Date("2026-12-11T15:20:00Z")
+);
+assert.equal(compactTimeLabelParsed.complete, true, JSON.stringify(compactTimeLabelParsed));
+assert.equal(compactTimeLabelParsed.pickupCity, "GURUGRAM");
+assert.equal(compactTimeLabelParsed.dropCity, "JAIPUR");
+assert.equal(compactTimeLabelParsed.dutyDate, "2026-12-12");
+assert.equal(compactTimeLabelParsed.dutyTime, "09:00");
+assert.equal(compactTimeLabelParsed.contactPhone, "7073750434");
+
+
 // "tu" is commonly used for "to". Missing date/time use India-local defaults.
 const bookingTuRoute = "Booking booking \n\nUjjain tu Indore round trip \n\nErtiga \n\nAmount 2000 \n\nTime turant \n\nMo. 7024405432";
 const bookingTuNow = new Date("2026-12-11T10:58:25Z");
