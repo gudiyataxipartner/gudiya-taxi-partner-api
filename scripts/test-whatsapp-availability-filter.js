@@ -62,7 +62,7 @@ assert.equal(bookingTuParsed.contactPhone, "7024405432");
 
 // A complete booking must not be mistaken for an availability advert just
 // because the note says the assigned driver's car is empty on that route.
-const bookingWithEmptyDriverNote = "Booking Booking\\nBOOKING ONE WAY\\nsitamarhi To Muzaffarpur station\\nCab Type : sedan\\nFARE :\\nTIME : 06:00Am\\nDATE :12-12-2026\\ncall : 8368718578\\nNOTE - आवश्यकता अनुसार AC भी चलाना हैं ।\\nजिस भाई का गाड़ी उस रूट में खाली जा रहा है उसी ड्राइवर भाई के लिए ये ड्यूटी है";
+const bookingWithEmptyDriverNote = "Booking Booking\nBOOKING ONE WAY\nsitamarhi To Muzaffarpur station\nCab Type : sedan\nFARE :\nTIME : 06:00Am\nDATE :12-12-2026\ncall : 8368718578\nNOTE - आवश्यकता अनुसार AC भी चलाना हैं ।\nजिस भाई का गाड़ी उस रूट में खाली जा रहा है उसी ड्राइवर भाई के लिए ये ड्यूटी है";
 const bookingWithEmptyDriverNoteNow = new Date("2026-12-11T11:04:00Z");
 assert.equal(production.isWhatsAppAvailableVehicleMessage(bookingWithEmptyDriverNote), false);
 assert.equal(production.isWhatsAppPendingReviewMessage(bookingWithEmptyDriverNote), false);
