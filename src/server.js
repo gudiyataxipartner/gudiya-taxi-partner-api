@@ -1221,6 +1221,16 @@ function isWhatsAppAvailableVehicleMessage(value) {
   const dutyAvailable = /\b(?:duty|trip)\s+(?:is\s+)?(?:available|uplabdh)\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
   if (dutyAvailable) return false;
 
+  // A complete, explicitly formatted booking is a duty request even when its
+  // note mentions that the assigned driver's vehicle is empty on that route.
+  // Keep ordinary "vehicle available / any booking" adverts on the existing path.
+  const explicitBookingRequest =
+    /\b(?:booking|bookings)\b[\s\S]{0,120}\b(?:one[\s-]*way|round[\s-]*trip|local)\b/i.test(message) &&
+    hasRoute &&
+    /\b(?:date|time)\b|\b\d{1,2}[\/.-]\d{1,2}[\/.-]20\d{2}\b|\b\d{1,2}[:.]\d{2}\s*(?:am|pm)\b/i.test(message) &&
+    extractUniqueIndianMobiles(message).length > 0;
+  if (explicitBookingRequest) return false;
+
   const vehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|hyundai|aura|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar|kia)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|अर्टिगा|आर्टिगा|आटिगा|डिजायर|डिज़ायर|स्विफ्ट|इनोवा|सेडान/i;
   const available = /\b(?:available|uplabdh|khali|khaali|empty|vacant|free)\b|(?:उपलब्ध|खाली|फ्री|अवेलेबल|अवैलेबल)/i;
 
