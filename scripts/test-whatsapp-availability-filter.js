@@ -65,6 +65,8 @@ assert.equal(hindiDropTypoParsed.complete, true, JSON.stringify(hindiDropTypoPar
 assert.equal(hindiDropTypoParsed.pickupCity.toLowerCase(), "jaipur");
 assert.equal(hindiDropTypoParsed.dropCity.toLowerCase(), "ajmer");
 assert.equal(hindiDropTypoParsed.dutyTime, "18:30");
+const dottedMeridiem = "REQUIRED REQUIRED\\n6:30.p.m\\nInnova crysta\\nJaipur se ajmer dirop Hai Koi Khali ja rahi ho to call me\\n9928698163";
+assert.equal(production.parseWhatsAppDutyForAutoPublish(dottedMeridiem, "", new Date("2026-12-11T07:00:00Z")).dutyTime, "18:30");
 
 assert.equal(
   production.isWhatsAppPendingReviewMessage("Available available new Hyundai Aura Indore annpurna per free hai Bhopal ki booking ho to call Karen 6267223863"),
