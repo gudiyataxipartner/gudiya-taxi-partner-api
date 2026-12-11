@@ -47,8 +47,6 @@ assert.equal(production.parseWhatsAppDutyForAutoPublish(validMessages[2], "", no
 const missingFields = [
   "REQUIRED INNOVA CRYSTA\nDrop: Delhi\nDate: 11/12/2026\nTime: 8:00 AM\nContact: 9414212892",
   "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDate: 11/12/2026\nTime: 8:00 AM\nContact: 9414212892",
-  "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nTime: 8:00 AM\nContact: 9414212892",
-  "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 11/12/2026\nContact: 9414212892",
   "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 11/12/2026\nTime: 8:00 AM"
 ];
 for (const message of missingFields) {
@@ -59,6 +57,16 @@ const noVehicle = "Gadi chahiye\nPickup: Jaipur\nDrop: Ajmer\nDate: 11/12/2026\n
 const noVehicleParsed = production.parseWhatsAppDutyForAutoPublish(noVehicle, "", now);
 assert.equal(noVehicleParsed.complete, true);
 assert.equal(noVehicleParsed.vehicleType, "Any Vehicle");
+
+const noDateWithExplicitTime = "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nTime: 8:00 PM\nContact: 9414212892";
+const noDateParsed = production.parseWhatsAppDutyForAutoPublish(noDateWithExplicitTime, "", now);
+assert.equal(noDateParsed.complete, true);
+assert.equal(noDateParsed.dutyDate, "2026-12-10");
+
+const noTimeWithExplicitDate = "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 10/12/2026\nContact: 9414212892";
+const noTimeParsed = production.parseWhatsAppDutyForAutoPublish(noTimeWithExplicitDate, "", now);
+assert.equal(noTimeParsed.complete, true);
+assert.equal(noTimeParsed.dutyTime, "18:00");
 
 const urgentMissingSchedule = "URGENT GADI CHAHIYE\nPickup: Jaipur\nDrop: Delhi\nVehicle: Ertiga\nContact: 9414212892";
 const urgentParsed = production.parseWhatsAppDutyForAutoPublish(urgentMissingSchedule, "", now);
