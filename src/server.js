@@ -2049,7 +2049,19 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   if (parsed.isDutyRequest) {
     // Fill each missing field independently; preserve any date/time supplied in the message.
     const defaults = getIndiaDutyTimeDefaults(now, 30);
-    if (!parsed.dutyDate) parsed.dutyDate = defaults.todayDate;
+    if (!parsed.dutyDate) {
+      parsed.dutyDate = defaults.todayDate;
+      // When a message gives a clock time but omits its date, that time is the
+      // next upcoming occurrence in India. For example, a 7 AM request received
+      // after 7 AM today belongs to tomorrow at 7 AM, not to an expired duty.
+      if (parsed.dutyTime) {
+        const statedTimeToday = Date.parse(parsed.dutyDate + "T" + parsed.dutyTime + ":00+05:30");
+        if (Number.isFinite(statedTimeToday) && statedTimeToday < now.getTime()) {
+          const [year, month, day] = parsed.dutyDate.split("-").map(Number);
+          parsed.dutyDate = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+        }
+      }
+    }
     if (!parsed.dutyTime) parsed.dutyTime = defaults.futureTime;
   }
 
