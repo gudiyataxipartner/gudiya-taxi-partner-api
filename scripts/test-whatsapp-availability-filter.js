@@ -47,6 +47,19 @@ for (const message of validMessages) {
 
 assert.equal(production.parseWhatsAppDutyForAutoPublish(validMessages[2], "", now).tripType, "one_way");
 
+// Real incoming booking message: "tu" is commonly used for "to" in WhatsApp routes.
+const bookingTuRoute = "Booking booking \\n\\nUjjain tu Indore round trip \\n\\nErtiga \\n\\nAmount 2000 \\n\\nTime turant \\n\\nMo. 7024405432";
+const bookingTuNow = new Date("2026-12-11T10:58:25Z");
+assert.equal(production.isWhatsAppPendingReviewMessage(bookingTuRoute), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(bookingTuRoute), true);
+const bookingTuParsed = production.parseWhatsAppDutyForAutoPublish(bookingTuRoute, "", bookingTuNow);
+assert.equal(bookingTuParsed.complete, true, JSON.stringify(bookingTuParsed));
+assert.equal(bookingTuParsed.pickupCity.toLowerCase(), "ujjain");
+assert.equal(bookingTuParsed.dropCity.toLowerCase(), "indore");
+assert.equal(bookingTuParsed.vehicleType, "Ertiga");
+assert.equal(bookingTuParsed.tripType, "round_trip");
+assert.equal(bookingTuParsed.contactPhone, "7024405432");
+
 // Real formats recovered from WhatsApp entries that were previously ignored.
 const alternativeVehicle = "Required required\nVehicle sedan or ertica\nLucknow to delhi\nTime 4:30pm\nOne way drop\nContact 8968956199";
 const alternativeVehicleParsed = production.parseWhatsAppDutyForAutoPublish(alternativeVehicle, "", new Date("2026-12-11T07:00:00Z"));
