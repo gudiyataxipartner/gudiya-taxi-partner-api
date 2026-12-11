@@ -1831,6 +1831,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
 
   const cleanPlace = (value) => String(value || "")
     .replace(/^[\s.,:;|→➜-]+|[\s.,:;|→➜-]+$/gu, "")
+    .replace(/^[^\p{L}\p{N}]+/u, "")
     .replace(/^(?:(?:aaj|kal|abhi|today|tomorrow)\s+)?(?:(?:\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|baje|bj)?|subah|morning|dopahar|afternoon|shaam|sham|evening|raat|night)\s+)*(?:(?:me|mein|ko)\s+)?/i, "")
     .replace(/\s+(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|suv|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|aura|eeco|carens|xl6|bolero|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b.*$/i, "")
     .replace(/\s+/g, " ")
