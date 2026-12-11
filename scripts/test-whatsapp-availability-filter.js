@@ -298,6 +298,22 @@ const hindiVehicleSupply = "खंडवा से इंदौर छोड़�
 assert.equal(production.isWhatsAppAvailableVehicleMessage(hindiVehicleSupply), true);
 assert.equal(production.isWhatsAppDutyRequestMessage(hindiVehicleSupply), false);
 
+const readyDzireSupply = "Khandwa se Indore ya Ujjain ka drop ho to sampark kare Dzire redy khadi hai 8839872187";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(readyDzireSupply), true);
+assert.equal(production.isWhatsAppDutyRequestMessage(readyDzireSupply), false);
+
+const hindiSpellingNeed = "बुकिंग बुकिंग\nराउ मऊ टोल के पास से उज्जैन ड्रॉप sedan गाड़ी चाइये अर्जेंट\nराउ के पास वाले कॉल करें\n62614027281";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(hindiSpellingNeed), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(hindiSpellingNeed), true);
+
+const romanSpellingNeed = "Chahie chahie\nTempo Traveller 17 set\nJaisalmer se Jodhpur\nM.8619752796";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(romanSpellingNeed), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(romanSpellingNeed), true);
+
+const scheduledPickupRequest = "किसी भाई की गाड़ी कल दिन में 1:00 बजे परी चौक हो तो संपर्क कर सकते हैं परी चौक से दिल्ली चिड़ियाघर आना जाना है 1:00 बजे पिकअप है शाम को 5 और 6 के बीच में गाड़ी फ्री हो जाएगी छोटी गाड़ी वाले ही संपर्ककरें 7310845213";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(scheduledPickupRequest), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(scheduledPickupRequest), true);
+
 // Verify the intake endpoint only stores real requests as pending and ignores ads.
 const handlerStart = source.indexOf('app.post("/api/admin/whatsapp-duties"');
 const handlerEnd = source.indexOf('app.get("/api/admin/whatsapp-duties"', handlerStart);
