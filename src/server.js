@@ -1305,8 +1305,15 @@ function isWhatsAppDutyRequestMessage(value) {
     extractUniqueIndianMobiles(message).length === 1 &&
     (/\b(?:date|time|reporting|one[\s-]*way|round[\s-]*trip|local)\b/i.test(message) ||
       /\b\d{1,2}[\/.-]\d{1,2}[\/.-]20\d{2}\b|\b\d{1,2}[:.]\d{2}\s*(?:am|pm)\b/i.test(message));
+  const scheduledPassengerPickup =
+    structuredRoute &&
+    extractUniqueIndianMobiles(message).length === 1 &&
+    /पिकअप/i.test(message) &&
+    /आना.?जाना/i.test(message) &&
+    /कल|आज|tomorrow|today|\d{1,2}[:.]\d{2}/i.test(message);
 
-  return requiredDuty || bookingDuty || vehicleWanted || dutyAvailable || urgentDuty || routeLead || (hasVehicle && structuredDuty);
+  return requiredDuty || bookingDuty || vehicleWanted || dutyAvailable || urgentDuty || routeLead ||
+    scheduledPassengerPickup || (hasVehicle && structuredDuty);
 }
 function isWhatsAppPendingReviewMessage(value) {
   // Availability posts are ignored. Pending Review is reserved for genuine duty requests.
