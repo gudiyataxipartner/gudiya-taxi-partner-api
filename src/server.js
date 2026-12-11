@@ -1206,42 +1206,23 @@ function createWhatsAppDutyIdentityKey(duty, contactPhone) {
 // Availability advertisements are always ignored before duty-keyword matching.
 function isWhatsAppAvailableVehicleMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
-  const vehicleNoun = /(?:\b(?:vehicle|car|cab|taxi|gaadi|gadi)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i;
-  const vehicleModel = /\b(?:innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b/i;
-  const dutyAvailable = /\b(?:duty|trip)\s+(?:is\s+)?(?:available|uplabdh)\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
+  if (!message) return false;
 
-  // A booking/requirement with a route is a customer demand, not an available-car ad.
-  // In phrases like "koi available ho to call" or "koi khali ja rahi ho",
-  // availability is describing the requested vehicle, not advertising one.
-  const demandKeyword = /\b(?:required|reqd|req|requirement|booking|bookings|need|needed)\b/i.test(message) ||
-    /(?:चाहिए|चाहिये|आवश्यकता|जरूरत)/i.test(message);
-  const requestRoute =
+  // A requested booking with a route is not an advert offering an empty vehicle.
+  const hasRequirement = /\b(?:required|reqd|req|requirement|booking|bookings|need|needed)\b/i.test(message);
+  const hasRoute =
+    /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+(?:to|से|se|टू)\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message) ||
     (/\bpickup(?:\s+(?:city|location))?\s*(?:[:=-]|\s)\s*[^\p{L}\p{N}]*[\p{L}]/iu.test(message) &&
-     /\b(?:drop(?:ping)?)(?:\s+(?:city|location))?\s*(?:[:=-]|\s)\s*[^\p{L}\p{N}]*[\p{L}]/iu.test(message)) ||
-    /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+(?:to|से|se|टू)\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message);
-  const availabilityAdHeader = /^[^a-z\u0900-\u097f]*(?:available\b|(?:vehicle|car|cab|taxi|gaadi|gadi)\s+(?:(?:is|are)\s+)?available\b|(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)\s*(?:उपलब्ध|खाली))/i.test(message);
-  if (demandKeyword && requestRoute && !availabilityAdHeader) return false;
+     /\b(?:drop(?:ping)?)(?:\s+(?:city|location))?\s*(?:[:=-]|\s)\s*[^\p{L}\p{N}]*[\p{L}]/iu.test(message));
+  if (hasRequirement && hasRoute) return false;
 
-  // Explicit vehicle-availability wording wins over other booking/request words.
-  const explicitVehicleAvailable =
-    /\b(?:vehicle|car|cab|taxi|gaadi|gadi)\s+(?:(?:is|are)\s+)?(?:available|free|vacant|empty|ready)\b/i.test(message) ||
-    /\b(?:available|free|vacant|empty|ready)\s+(?:vehicle|car|cab|taxi|gaadi|gadi)\b/i.test(message) ||
-    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)\s*(?:उपलब्ध|खाली|फ्री)\s*(?:है|जा रही|आ रही)?/i.test(message) ||
-    /(?:उपलब्ध|खाली|फ्री)\s*(?:है\s*)?(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message) ||
-    /\b(?:gaadi|gadi)\s+(?:available|uplabdh|khali|khaali|free|empty|ja\s+r(?:ahi|hi)|aa\s+r(?:ahi|hi))\b/i.test(message) ||
-    /\b(?:khali|khaali|empty|vacant|free)\b.{0,55}\b(?:gaadi|gadi|vehicle|car|cab|taxi)\b/i.test(message) ||
-    /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\b.{0,55}\b(?:khali|khaali|empty|vacant|mil\s+jayegi?|mil\s+sakti|ja\s+r(?:ahi|hi)|aa\s+r(?:ahi|hi))\b/i.test(message) ||
-    /\b(?:innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b.{0,55}\b(?:khali|khaali|empty|vacant|free|available|ready|ja\s+r(?:ahi|hi)|aa\s+r(?:ahi|hi)|mil\s+jayegi?|mil\s+sakti)\b/i.test(message) ||
-    /(?:खाली\s*(?:जा|आ)\s*रही|खाली\s*जा\s*रही|खाली\s*आ\s*रही).{0,25}(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी)|(?:गाड़ी|गाड़ी|गाडी|कार|टैक्सी).{0,25}खाली\s*(?:जा|आ)\s*रही/i.test(message);
+  const vehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar|kia)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी/i;
+  const available = /\b(?:available|uplabdh|khali|khaali|empty|vacant)\b|(?:उपलब्ध|खाली)/i;
 
-  // "Duty available" is a duty lead, not an available-vehicle advertisement.
-  // Do not let a model name beside that phrase turn it into an availability ad.
-  const modelAvailable = !dutyAvailable && (
-    /\b(?:available|free|vacant|empty|ready)\b.{0,45}\b(?:innova|crysta|hycross|ertiga|dzire|swift|sedan|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|scorpio|fortuner|xuv|thar)\b/i.test(message) ||
-    /\b(?:innova|crysta|hycross|ertiga|dzire|swift|sedan|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|scorpio|fortuner|xuv|thar)\b.{0,45}\b(?:available|free|vacant|empty|ready)\b/i.test(message)
-  );
-
-  return explicitVehicleAvailable || modelAvailable;
+  // Only explicit availability wording is treated as an availability message.
+  // "Ready" by itself is not evidence that a vehicle is being offered.
+  return (vehicle.test(message) && available.test(message)) ||
+    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)\s*(?:उपलब्ध|खाली)\s*(?:है|जा रही|आ रही)?/i.test(message);
 }
 
 function isUrgentWhatsAppDutyRequest(value) {
@@ -1281,6 +1262,29 @@ function isWhatsAppDutyRequestMessage(value) {
 
   return requiredDuty || bookingDuty || vehicleWanted || dutyAvailable || urgentDuty || (hasVehicle && structuredDuty);
 }
+function isWhatsAppPendingReviewMessage(value) {
+  const message = normalizeWhatsAppMessageForDedup(value);
+  if (!message) return false;
+
+  // User-specified Pending Review categories:
+  // 1) Vehicle available / gaadi uplabdh / gaadi khali messages.
+  if (isWhatsAppAvailableVehicleMessage(message)) return true;
+
+  // 2) Generic booking solicitation such as "koi booking ho to batana".
+  const bookingSolicitation =
+    /\b(?:koi|kisi|any|if\s+anyone)\b[\s\S]{0,80}\b(?:booking|bookings|ride|rides|trip|trips)\b[\s\S]{0,80}\b(?:ho|hai|hoga|to|batana|bata\s+dena|batao|inform|call|contact)\b/i.test(message) ||
+    /(?:कोई|किसी)[\s\S]{0,80}(?:बुकिंग|सवारी|ट्रिप)[\s\S]{0,80}(?:हो तो|बताना|बताएं|बता देना|संपर्क)/i.test(message);
+  if (bookingSolicitation) return true;
+
+  // 3) WhatsApp group/channel invites and unrelated promotional links.
+  if (/(?:https?:\/\/)?(?:chat\.whatsapp\.com|whatsapp\.com\/(?:channel|groups)\/)/i.test(message)) return true;
+  const hasUrl = /(?:https?:\/\/|www\.)[^\s]+/i.test(message);
+  const isMapLink = /(?:maps\.app\.goo\.gl|maps\.google\.|goo\.gl\/maps)/i.test(message);
+  if (hasUrl && !isMapLink) return true;
+
+  return false;
+}
+
 function cleanWhatsAppPosterName(value) {
   let name = String(value || "").trim();
   if (!name) return null;
@@ -2171,41 +2175,48 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
     if (!groupName || !message) return res.status(400).json({error:"WhatsApp group and message are required"});
     const contactPhone = extractIndianMobile(message) || extractIndianMobile(senderPhone);
     const hash = createWhatsAppSourceMessageHash(message, contactPhone || senderPhone);
-    const isAvailableVehicle = isWhatsAppAvailableVehicleMessage(message);
-    // Keep ordinary group chat, reactions, phone-only follow-ups and unrelated posts
-    // out of Pending Review. Only genuine duty-request messages enter the inbox.
-    // Genuine but incomplete duty requests still remain pending for human review.
-    const isDutyRequest = isWhatsAppDutyRequestMessage(message);
-    const initialStatus = isAvailableVehicle || !isDutyRequest ? "ignored" : "pending";
-    const result = await queryWhatsAppInboxInsertWithRetry(`INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status)
-      VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO UPDATE SET status='pending',reviewed_at=NULL WHERE admin_whatsapp_duties.status='ignored' AND admin_whatsapp_duties.reviewed_at IS NULL AND $6='pending' RETURNING id,status`,
-      [groupName,senderName||null,/^[6-9]\d{9}$/.test(senderPhone)?senderPhone:null,message,hash,initialStatus]);
+    const pendingReviewMessage = isWhatsAppPendingReviewMessage(message);
+    const isDutyRequest = !pendingReviewMessage && isWhatsAppDutyRequestMessage(message);
+    const parsed = isDutyRequest ? parseWhatsAppDutyForAutoPublish(message, senderPhone) : null;
+    const shouldAutoPublish = Boolean(parsed?.complete);
+
+    // Pending Review is reserved only for the three categories specified:
+    // availability adverts, generic booking solicitations, and irrelevant links.
+    // Every other complete duty request is published using the existing
+    // India-today / now-plus-30-minutes date-time defaults.
+    const initialStatus = pendingReviewMessage || shouldAutoPublish ? "pending" : "ignored";
+    const result = await queryWhatsAppInboxInsertWithRetry(\`INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status)
+      VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO UPDATE SET status='pending',reviewed_at=NULL WHERE admin_whatsapp_duties.status='ignored' AND admin_whatsapp_duties.reviewed_at IS NULL AND $6='pending' RETURNING id,status\`,
+      [groupName,senderName||null,/^[6-9]\\d{9}$/.test(senderPhone)?senderPhone:null,message,hash,initialStatus]);
     let autoPublish = null;
-    let parsed = null;
-    if (result.rowCount && initialStatus === "pending") {
-      parsed = parseWhatsAppDutyForAutoPublish(message, senderPhone);
-      if (parsed.complete) {
-        try { autoPublish = await autoPublishWhatsAppInboxDuty(result.rows[0].id, parsed, req.admin?.username || "admin"); }
-        catch (autoError) {
-          console.warn("WhatsApp automatic publish deferred; message remains available for Admin review:", JSON.stringify({ inboxId: result.rows[0].id, message: autoError.message || "Unknown error" }));
-          autoPublish = { published: false, reason: "publish_error" };
-        }
+    if (result.rowCount && shouldAutoPublish) {
+      try {
+        autoPublish = await autoPublishWhatsAppInboxDuty(result.rows[0].id, parsed, req.admin?.username || "admin");
+      } catch (autoError) {
+        console.warn("WhatsApp automatic publish failed:", JSON.stringify({ inboxId: result.rows[0].id, message: autoError.message || "Unknown error" }));
+        autoPublish = { published: false, reason: "publish_error" };
+      }
+      if (!autoPublish?.published) {
+        // Do not place any non-approved category in Pending Review when publishing
+        // fails. Keep the failure visible in logs for correction instead.
+        await pool.query(
+          "UPDATE admin_whatsapp_duties SET status='ignored',reviewed_at=now() WHERE id=$1 AND status='pending'",
+          [result.rows[0].id]
+        );
       }
     }
-    if (result.rowCount && initialStatus === "pending") {
-      if (autoPublish?.published) {
-        await recordWhatsAppAdminNotification(
-          "WhatsApp ड्यूटी Auto-Publish हुई",
-          groupName + " — " + parsed?.pickupCity + " से " + parsed?.dropCity + " (Duty #" + autoPublish.dutyId + ")",
-          "whatsapp_published"
-        );
-      } else {
-        await recordWhatsAppAdminNotification(
-          "नई WhatsApp Entry Pending Review में",
-          groupName + " — " + message.slice(0, 760),
-          "whatsapp_pending"
-        );
-      }
+    if (result.rowCount && pendingReviewMessage) {
+      await recordWhatsAppAdminNotification(
+        "नई WhatsApp Entry Pending Review में",
+        groupName + " — " + message.slice(0, 760),
+        "whatsapp_pending"
+      );
+    } else if (result.rowCount && autoPublish?.published) {
+      await recordWhatsAppAdminNotification(
+        "WhatsApp ड्यूटी Auto-Publish हुई",
+        groupName + " — " + parsed.pickupCity + " से " + parsed.dropCity + " (Duty #" + autoPublish.dutyId + ")",
+        "whatsapp_published"
+      );
     }
     return res.status(201).json({ok:true,duplicate:!result.rowCount,ignored:initialStatus==="ignored",item:result.rows[0]||null,autoPublished:autoPublish?.published===true,dutyId:autoPublish?.dutyId||null});
   } catch(e) { next(e); }
