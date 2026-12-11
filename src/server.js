@@ -1211,8 +1211,8 @@ function hasWhatsAppPickupDropLabels(value) {
     // WhatsApp labels are often preceded by location/road emojis.
     .map(line => line.replace(/^\s*[^\p{L}\p{N}]+/u, "").trim())
     .join("\n");
-  const pickup = /(?:^|\n)\s*pickup(?:\s+(?:city|location))?\s*[_:=\-–—.]*\s*[\p{L}\p{N}]/imu.test(message);
-  const drop = /(?:^|\n)\s*(?:drop(?:ping)?|destination)(?:\s+(?:city|location))?\s*[_:=\-–—.]*\s*[\p{L}\p{N}]/imu.test(message);
+  const pickup = /(?:^|\n)\s*pickup(?:\s+(?:city|location))?\s*[_:=\-–—.]*\s*[*_]*\s*[\p{L}\p{N}]/imu.test(message);
+  const drop = /(?:^|\n)\s*(?:drop(?:ping)?|destination)(?:\s+(?:city|location))?\s*[_:=\-–—.]*\s*[*_]*\s*[\p{L}\p{N}]/imu.test(message);
   return pickup && drop;
 }
 
