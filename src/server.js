@@ -4875,6 +4875,15 @@ async function retryPendingWhatsAppDutyRows() {
     let publishedCount = 0;
     for (const row of pending.rows) {
       whatsappPendingRetryCursor = String(row.id);
+      // Older builds incorrectly queued vehicle-availability advertisements as
+      // Pending Review. Reclassify those rows as ignored without touching real jobs.
+      if (isWhatsAppAvailableVehicleMessage(row.message_text)) {
+        await pool.query(
+          "UPDATE admin_whatsapp_duties SET status='ignored',reviewed_at=now() WHERE id=$1 AND status='pending'",
+          [row.id]
+        );
+        continue;
+      }
       const parsed = parseWhatsAppDutyForAutoPublish(row.message_text, row.sender_phone || "");
       if (!parsed.complete) continue;
       try {
