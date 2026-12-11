@@ -1867,6 +1867,15 @@ function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {
 // Pickup, Drop, Vehicle, a valid date, a valid time and one valid mobile are required.
 // Trip Type is optional and defaults to ONE WAY. For genuine duty requests,
 // a missing Date defaults to today's India date and a missing Time defaults to India-local now +30 minutes.
+function formatWhatsAppDutyTimeAmPm(value) {
+  const match = String(value || "").trim().match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+  if (!match) return "";
+  const hour24 = Number(match[1]);
+  const hour12 = hour24 % 12 || 12;
+  const period = hour24 < 12 ? "AM" : "PM";
+  return String(hour12).padStart(2, "0") + ":" + match[2] + " " + period;
+}
+
 function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()) {
   const original = String(raw || "").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "");
   const flat = original.replace(/\s+/g, " ").trim();
@@ -2081,6 +2090,13 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
 
   // Some WhatsApp posters join the TIME label directly to the clock value,
   // e.g. "TIME09:00 AM". Parse labeled time first, then normal free-form time.
+  // Labeled 24-hour time with a dot separator is accepted only after a time label,
+  // so a dotted date such as 12.12.2026 is never mistaken for a clock time.
+  const labeled24HourDot = flat.match(/\b(?:pickup\s*time|pick\s*up\s*time|time)\s*[:=\-]?\s*([01]\d|2[0-3])\.([0-5]\d)\b/i);
+  if (labeled24HourDot) {
+    parsed.dutyTime = String(Number(labeled24HourDot[1])).padStart(2, "0") + ":" + labeled24HourDot[2];
+  }
+  const invalidLabeledTime = !labeled24HourDot && flat.match(/\b(?:pickup\s*time|pick\s*up\s*time|time)\s*[:=\-]?\s*(\d{1,2})[:.](\d{2})\b/i);
   let tm = flat.match(/\b(?:pickup\s*time|pick\s*up\s*time|time)\s*[:=\-]?\s*(1[0-2]|0?[1-9])[:.]([0-5]\d)\s*\.?\s*(a\.?m\.?|p\.?m\.?)\b/i)
     || flat.match(/\b(1[0-2]|0?[1-9])[:.]([0-5]\d)\s*\.?\s*(a\.?m\.?|p\.?m\.?)\b/i);
   if (!tm) {
@@ -2145,8 +2161,12 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         }
       }
     }
-    if (!parsed.dutyTime) parsed.dutyTime = defaults.futureTime;
+    if (!parsed.dutyTime && !invalidLabeledTime) parsed.dutyTime = defaults.futureTime;
   }
+  // Do not replace a malformed explicit clock such as 24:00 with the +30-minute
+  // default. It is an invalid schedule and must remain in Pending Review.
+  parsed.invalidDutyTime = Boolean(invalidLabeledTime && !parsed.dutyTime);
+  parsed.dutyTimeAmPm = formatWhatsAppDutyTimeAmPm(parsed.dutyTime);
 
   const parsedDate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
   const validDate = !!parsed.dutyDate && /^20\d{2}-\d{2}-\d{2}$/.test(parsed.dutyDate) &&
@@ -2166,7 +2186,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     (parsed.pickupCity.toLocaleLowerCase("en-IN") !== parsed.dropCity.toLocaleLowerCase("en-IN") || parsed.tripType === "local_booking") &&
     parsed.tripType &&
     parsed.vehicleType !== "Not Specified" &&
-    validDate && validTime && validContact && notPastDutyTime
+    validDate && validTime && validContact && notPastDutyTime && !parsed.invalidDutyTime
   );
   return parsed;
 }
