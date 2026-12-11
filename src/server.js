@@ -4502,6 +4502,8 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
       await client.query("DELETE FROM membership_global_reset_events WHERE event_key='all-users-unpaid-2026-11-30-2345-ist' AND executed_at IS NULL");
       await client.query("COMMIT"); transactionOpen = false; databaseReady = true; console.log("Database schema initialized successfully. databaseReady=true"); } catch (error) { if (transactionOpen) { try { await client.query("ROLLBACK"); } catch (_) {} } throw error; } finally { client.release(); } } 
 let dutyAutoBookingTimer = null;
+let whatsappPendingRetryTimer = null;
+let whatsappPendingRetryPromise = null;
 
 async function expireAdminManualMemberships() {
   if (!databaseReady) return 0;
@@ -4726,9 +4728,73 @@ async function ensureExpiredDutiesBooked() {
   return dutyExpiryOnDemandPromise;
 }
 
-// Reprocess complete WhatsApp bookings on the server even when the Admin
-// screen is not open. Import still arrives through the existing Admin phone
-// notification listener; this retry only handles rows already saved in inbox.
+// Retry complete Pending Review messages independently of the Admin screen.
+// WhatsApp capture still comes from the installed Admin phone notification listener.
+async function retryPendingWhatsAppDutyRows() {
+  if (!databaseReady || !isWhatsAppDutyImportEnabled()) return 0;
+  if (whatsappPendingRetryPromise) return whatsappPendingRetryPromise;
+  whatsappPendingRetryPromise = (async () => {
+    await ensureWhatsAppInboxSchema();
+    await ensureWhatsAppDutySchema();
+    const pending = await pool.query(
+      `SELECT id,group_name,sender_phone,message_text
+         FROM admin_whatsapp_duties
+        WHERE status='pending'
+        ORDER BY created_at ASC,id ASC
+        LIMIT 100`
+    );
+    let publishedCount = 0;
+    for (const row of pending.rows) {
+      const parsed = parseWhatsAppDutyForAutoPublish(row.message_text, row.sender_phone || "");
+      if (!parsed.complete) continue;
+      try {
+        const result = await autoPublishWhatsAppInboxDuty(
+          row.id,
+          parsed,
+          "whatsapp-pending-retry"
+        );
+        if (!result.published) continue;
+        publishedCount += 1;
+        await recordWhatsAppAdminNotification(
+          "WhatsApp ड्यूटी Auto-Publish हुई",
+          String(row.group_name || "WhatsApp Group") + " — " +
+            parsed.pickupCity + " से " + parsed.dropCity +
+            " (Duty #" + result.dutyId + ")",
+          "whatsapp_published",
+          { inboxId: row.id, dutyId: result.dutyId }
+        );
+      } catch (error) {
+        console.warn(
+          "WhatsApp pending auto-publish retry failed:",
+          JSON.stringify({ inboxId: row.id, message: error.message || "Unknown error" })
+        );
+      }
+    }
+    if (publishedCount > 0) {
+      console.log("WhatsApp Pending Review retry published:", publishedCount);
+    }
+    return publishedCount;
+  })().finally(() => {
+    whatsappPendingRetryPromise = null;
+  });
+  return whatsappPendingRetryPromise;
+}
+
+function startWhatsAppPendingRetryScheduler() {
+  if (whatsappPendingRetryTimer) return;
+  const run = async () => {
+    try {
+      await retryPendingWhatsAppDutyRows();
+    } catch (error) {
+      console.error("WhatsApp Pending Review retry scheduler failed:", error.message);
+    }
+  };
+  void run();
+  whatsappPendingRetryTimer = setInterval(() => { void run(); }, 30 * 1000);
+  if (typeof whatsappPendingRetryTimer.unref === "function") whatsappPendingRetryTimer.unref();
+}
+
+// Duty lifecycle and membership housekeeping remain on their existing 60-second scheduler.
 function startDutyAutoBookingScheduler() {
   if (dutyAutoBookingTimer) return;
   const run = async () => {
@@ -4778,6 +4844,7 @@ async function startServerWithDatabaseRetry() {
       console.log(`Starting database initialization attempt ${attempt}...`);
       await initializeDatabase();
       startDutyAutoBookingScheduler();
+      startWhatsAppPendingRetryScheduler();
 
       console.log("Database initialization completed. API is ready.");
       return;
