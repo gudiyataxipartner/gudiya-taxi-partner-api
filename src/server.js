@@ -1239,6 +1239,13 @@ function isWhatsAppAvailableVehicleMessage(value) {
     /\b(?:pickup|reporting)\b|पिकअप|रिपोर्टिंग/i.test(message) &&
     /\b(?:round[\s-]*trip|one[\s-]*way|drop)\b|आना.?जाना|ड्रॉप/i.test(message) &&
     /\b(?:today|tomorrow|kal|aaj|date|time|\d{1,2}[:.]\d{2})\b|आज|कल|समय|तारीख/i.test(message);
+  // A dated, contactable same-day passenger pickup/return is a demand even if
+  // the note says the car will become free later in the evening.
+  const scheduledPassengerPickup =
+    hasPhone &&
+    /पिकअप/i.test(message) &&
+    /आना.?जाना/i.test(message) &&
+    /कल|आज|tomorrow|today|\d{1,2}[:.]\d{2}/i.test(message);
   const availableRoutesOffer =
     /\bavailable\s+routes\b|\b(?:vehicle|car|cab|taxi|sedan|dzire|dizire|ertiga)\s+available\s+for\s+(?:booking|hire)\b/i.test(message) ||
     /(?:अगर|यदि|if).{0,65}(?:किसी|anyone).{0,65}(?:गाड़ी|गाड़ी|गाडी|कार|booking|drop).{0,35}(?:जरूरत|चाहिए|चाहिये|need|booking हो)/i.test(message);
@@ -1246,6 +1253,7 @@ function isWhatsAppAvailableVehicleMessage(value) {
   // These signals take priority over a note such as "any car going empty, call".
   // A timed, contactable pickup/round-trip request is demand, not a supply ad.
   if (availableRoutesOffer && !hasRequirement && !explicitPickupSchedule) return true;
+  if (scheduledPassengerPickup) return false;
   if (hasRoute && (hasRequirement || explicitVehicleNeed || explicitBookingDemand || explicitPickupSchedule)) return false;
 
   const dutyAvailable = /\b(?:duty|trip)\s+(?:is\s+)?(?:available|uplabdh)\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
