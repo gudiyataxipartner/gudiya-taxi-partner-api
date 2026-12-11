@@ -1253,8 +1253,8 @@ function isWhatsAppDutyRequestMessage(value) {
     /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
   const dutyAvailable = /\b(?:duty|trip|booking)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
   const structuredRoute =
-    (/\bpickup(?:\s+(?:city|location))?\s*(?:[:=-]|\s)\s*[\p{L}]/iu.test(message) &&
-      /\b(?:drop(?:ping)?)(?:\s+(?:city|location))?\s*(?:[:=-]|\s)\s*[\p{L}]/iu.test(message)) ||
+    (/\bpickup(?:\s+(?:city|location))?\s*(?:[:=-]|\s)\s*[^\p{L}\p{N}]*[\p{L}]/iu.test(message) &&
+      /\b(?:drop(?:ping)?)(?:\s+(?:city|location))?\s*(?:[:=-]|\s)\s*[^\p{L}\p{N}]*[\p{L}]/iu.test(message)) ||
     /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+to\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message) ||
     /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+से\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message);
   const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
