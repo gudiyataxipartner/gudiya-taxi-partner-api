@@ -1953,7 +1953,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         .replace(vehiclePrefix, "")
         .trim();
       // Do not interpret notes or metadata labels followed by a hyphen as a city route.
-      if (/^(?:note|remarks?|cab\s+type|vehicle|date|time|fare|payment|amount|contact|call|trip)\b/i.test(line)) continue;
+      if (/^(?:note|remarks?|cab\s+type|vehicle|date|time|fare|payment|amount|contact|call|trip|pickup|pick\s*up|reporting)\b/i.test(line)) continue;
       line = line
         // Hindi booking posts often use "<pickup> se <drop> ka drop hai".
         // Trim the duty descriptor after the destination so the city remains parseable.
