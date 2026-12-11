@@ -1253,7 +1253,8 @@ function isWhatsAppDutyRequestMessage(value) {
     /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
   const dutyAvailable = /\b(?:duty|trip|booking)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
   const structuredRoute =
-    (/\bpickup(?:\s+(?:city|location))?\s*[:=-]/i.test(message) && /\bdrop(?:\s+(?:city|location))?\s*[:=-]/i.test(message)) ||
+    (/\bpickup(?:\s+(?:city|location))?\s*(?:[:=-]|\s)\s*[\p{L}]/iu.test(message) &&
+      /\b(?:drop(?:ping)?)(?:\s+(?:city|location))?\s*(?:[:=-]|\s)\s*[\p{L}]/iu.test(message)) ||
     /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+to\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message) ||
     /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+से\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message);
   const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
@@ -1859,8 +1860,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     }
     return "";
   };
-  const pickupLabel = findLabeledPlace(/^(?:pickup(?:[\s_-]*(?:city|location))?|pick[\s_-]*up|from)\s*[:=_-]\s*(.*)$/i);
-  const dropLabel = findLabeledPlace(/^(?:drop(?:[\s_-]*(?:city|location))?|destination|to)\s*[:=_-]\s*(.*)$/i);
+  const pickupLabel = findLabeledPlace(/^(?:pickup(?:[\s_-]*(?:city|location))?|pick[\s_-]*up|from)(?:\s*[:=_-]\s*|\s+)(.*)$/i);
+  const dropLabel = findLabeledPlace(/^(?:drop(?:ping)?(?:[\s_-]*(?:city|location))?|destination|to)(?:\s*[:=_-]\s*|\s+)(.*)$/i);
   if (isPlausiblePlace(pickupLabel) && isPlausiblePlace(dropLabel)) {
     parsed.pickupCity = pickupLabel;
     parsed.dropCity = dropLabel;
@@ -1964,7 +1965,18 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   }
 
   let tm = flat.match(/\b(1[0-2]|0?[1-9])[:.]([0-5]\d)\s*(am|pm)\b/i);
-  if (tm) {
+  if (!tm) {
+    const hourOnlySlash = flat.match(/\b(1[0-2]|0?[1-9])\s*\/\s*(am|pm)\b/i);
+    if (hourOnlySlash) {
+      let h = +hourOnlySlash[1];
+      if (hourOnlySlash[2].toLowerCase() === "pm" && h < 12) h += 12;
+      if (hourOnlySlash[2].toLowerCase() === "am" && h === 12) h = 0;
+      parsed.dutyTime = String(h).padStart(2, "0") + ":00";
+    }
+  }
+  if (parsed.dutyTime) {
+    // A validated slash-separated time (e.g. 11/am) has already been normalized.
+  } else if (tm) {
     let h = +tm[1];
     if (tm[3].toLowerCase() === "pm" && h < 12) h += 12;
     if (tm[3].toLowerCase() === "am" && h === 12) h = 0;
