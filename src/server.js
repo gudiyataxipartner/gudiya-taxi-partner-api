@@ -1830,13 +1830,15 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
 
   const cleanPlace = (value) => String(value || "")
     .replace(/^[\s.,:;|→➜-]+|[\s.,:;|→➜-]+$/gu, "")
+    .replace(/^(?:(?:aaj|kal|abhi|today|tomorrow)\s+)?(?:(?:\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|baje|bj)?|subah|morning|dopahar|afternoon|shaam|sham|evening|raat|night)\s+)*(?:(?:me|mein|ko)\s+)?/i, "")
+    .replace(/\s+(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|suv|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|aura|eeco|carens|xl6|bolero|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b.*$/i, "")
     .replace(/\s+/g, " ")
     .trim();
   const isPlausiblePlace = (value) => {
     const place = cleanPlace(value);
     if (place.length < 2 || place.length > 90 || !/\p{L}/u.test(place)) return false;
     // Reject years and requirement/vehicle descriptors masquerading as route names.
-    if (/\b(?:upar|above|below|model\s+year|round[\s-]*trip|one[\s-]*way|available|required|requirement|booking|booked|vehicle|driver|payment|fare|contact|urgent|needed|chahiye|today|tomorrow|aaj|kal|abhi|subah|dopahar|shaam|sham|raat|baje|morning|evening|night|kisi|bhai|pass|koi|kam|kaam|drop|dropping|call|sampark|से|पर|कोई|किसी|भाई|पास|का|की|के|काम|ड्रॉप|सुबह|शाम|रात|बजे|अभी|उपलब्ध|खाली|फ्री|संपर्क|कॉल)\b/i.test(place)) return false;
+    if (/\b(?:upar|above|below|model\s+year|round[\s-]*trip|one[\s-]*way|available|required|requirement|booking|booked|vehicle|driver|payment|fare|contact|urgent|needed|chahiye|today|tomorrow|aaj|kal|abhi|subah|dopahar|shaam|sham|raat|baje|morning|evening|night|kisi|bhai|pass|koi|kam|kaam|drop|dropping|call|sampark|innova|crysta|hycross|ertiga|dzire|swift|sedan|suv|tempo|traveller|urbania|aura|eeco|carens|xl6|wagonr|scorpio|fortuner|xuv|से|पर|कोई|किसी|भाई|पास|का|की|के|काम|ड्रॉप|सुबह|शाम|रात|बजे|अभी|उपलब्ध|खाली|फ्री|संपर्क|कॉल)\b/i.test(place)) return false;
     return true;
   };
   const findLabeledPlace = (labelPattern) => {
