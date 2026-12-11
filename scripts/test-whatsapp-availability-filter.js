@@ -18,7 +18,7 @@ const helpers = [
 
 const production = new Function(
   helpers +
-  "\nreturn {hasWhatsAppPickupDropLabels,isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,isWhatsAppPendingReviewMessage,parseWhatsAppDutyForAutoPublish};"
+  "\nreturn {hasWhatsAppPickupDropLabels,isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,isWhatsAppPendingReviewMessage,parseWhatsAppDutyForAutoPublish,formatWhatsAppDutyTimeAmPm};"
 )();
 
 const now = new Date("2026-12-10T12:00:00Z"); // 17:30 IST
@@ -57,6 +57,52 @@ for (const message of validMessages) {
   assert.equal(parsed.dutyDate, "2026-12-11");
 }
 assert.equal(production.parseWhatsAppDutyForAutoPublish(validMessages[2], "", now).tripType, "one_way");
+
+// A 24-hour WhatsApp clock is stored canonically and interpreted as AM/PM
+// before publication. Midnight, noon, afternoon, and late-night boundaries
+// must never be shifted by 12 hours.
+const twentyFourHourCases = [
+  ["00:15", "00:15", "12:15 AM"],
+  ["09:00", "09:00", "09:00 AM"],
+  ["12:00", "12:00", "12:00 PM"],
+  ["13:05", "13:05", "01:05 PM"],
+  ["18:30", "18:30", "06:30 PM"],
+  ["21:20", "21:20", "09:20 PM"],
+  ["23:59", "23:59", "11:59 PM"]
+];
+for (const [input, stored, display] of twentyFourHourCases) {
+  const message = "TAXI REQUIRED\nPickup: Jaipur\nDrop: Delhi\nVehicle: Sedan\nOne Way\nDate: 11/12/2026\nTime: " +
+    input + "\nContact: 9414212892";
+  const parsed = production.parseWhatsAppDutyForAutoPublish(
+    message, "", new Date("2026-12-10T12:00:00Z")
+  );
+  assert.equal(parsed.complete, true, JSON.stringify({input,parsed}));
+  assert.equal(parsed.dutyTime, stored, input + " canonical 24-hour storage");
+  assert.equal(parsed.dutyTimeAmPm, display, input + " AM/PM interpretation");
+}
+
+// Dotted 24-hour format is supported only after a Time label.
+const dotted24Hour = production.parseWhatsAppDutyForAutoPublish(
+  "TAXI REQUIRED\nPickup: Jaipur\nDrop: Delhi\nVehicle: Sedan\nOne Way\nDate: 11/12/2026\nTIME 21.20\nContact: 9414212892",
+  "", new Date("2026-12-10T12:00:00Z")
+);
+assert.equal(dotted24Hour.complete, true, JSON.stringify(dotted24Hour));
+assert.equal(dotted24Hour.dutyTime, "21:20");
+assert.equal(dotted24Hour.dutyTimeAmPm, "09:20 PM");
+
+// Invalid clock values (24:00, 25:10, 09:75) must not be guessed or silently
+// replaced by the current-time +30-minute fallback.
+for (const invalidTime of ["24:00", "25:10", "09:75"]) {
+  const message = "TAXI REQUIRED\nPickup: Jaipur\nDrop: Delhi\nVehicle: Sedan\nOne Way\nDate: 11/12/2026\nTime: " +
+    invalidTime + "\nContact: 9414212892";
+  const parsed = production.parseWhatsAppDutyForAutoPublish(
+    message, "", new Date("2026-12-10T12:00:00Z")
+  );
+  assert.equal(parsed.complete, false, invalidTime);
+  assert.equal(parsed.invalidDutyTime, true, invalidTime);
+  assert.equal(parsed.dutyTime, "", invalidTime + " must not receive a guessed time");
+}
+
 
 // Some groups concatenate the TIME label and value without a space.
 const compactTimeLabelBooking = ": TAXI REQUIRED\n(ONE WAY)\nGURUGRAM TO JAIPUR\nDATE 12-12-2026\nTIME09:00 AM\nSADAN\nLOVE GURJAR\nJAIPUR\n+917073750434";
