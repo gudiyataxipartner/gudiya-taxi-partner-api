@@ -2079,7 +2079,10 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     parsed.dutyDate = getIndiaDutyTimeDefaults(now, 0).todayDate;
   }
 
-  let tm = flat.match(/\b(1[0-2]|0?[1-9])[:.]([0-5]\d)\s*\.?\s*(a\.?m\.?|p\.?m\.?)\b/i);
+  // Some WhatsApp posters join the TIME label directly to the clock value,
+  // e.g. "TIME09:00 AM". Parse labeled time first, then normal free-form time.
+  let tm = flat.match(/\b(?:pickup\s*time|pick\s*up\s*time|time)\s*[:=\-]?\s*(1[0-2]|0?[1-9])[:.]([0-5]\d)\s*\.?\s*(a\.?m\.?|p\.?m\.?)\b/i)
+    || flat.match(/\b(1[0-2]|0?[1-9])[:.]([0-5]\d)\s*\.?\s*(a\.?m\.?|p\.?m\.?)\b/i);
   if (!tm) {
     const hourOnlySlash = flat.match(/\b(1[0-2]|0?[1-9])\s*\/\s*(am|pm)\b/i);
     if (hourOnlySlash) {
