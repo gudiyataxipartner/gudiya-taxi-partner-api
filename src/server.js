@@ -2190,7 +2190,7 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
     // availability adverts, generic booking solicitations, and irrelevant links.
     // Every other complete duty request is published using the existing
     // India-today / now-plus-30-minutes date-time defaults.
-    const initialStatus = pendingReviewMessage || shouldAutoPublish ? "pending" : "ignored";
+    const initialStatus = pendingReviewMessage || isDutyRequest ? "pending" : "ignored";
     const result = await queryWhatsAppInboxInsertWithRetry(`INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status)
       VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO UPDATE SET status='pending',reviewed_at=NULL WHERE admin_whatsapp_duties.status='ignored' AND admin_whatsapp_duties.reviewed_at IS NULL AND $6='pending' RETURNING id,status`,
       [groupName,senderName||null,/^[6-9]\d{9}$/.test(senderPhone)?senderPhone:null,message,hash,initialStatus]);
@@ -2203,17 +2203,18 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
         autoPublish = { published: false, reason: "publish_error" };
       }
       if (!autoPublish?.published) {
-        // Do not place any non-approved category in Pending Review when publishing
-        // fails. Keep the failure visible in logs for correction instead.
-        await pool.query(
-          "UPDATE admin_whatsapp_duties SET status='ignored',reviewed_at=now() WHERE id=$1 AND status='pending'",
-          [result.rows[0].id]
-        );
+        // Never discard a genuine duty request because parsing is incomplete or
+        // a temporary publish dependency failed. Keep it in Pending Review so the
+        // 30-second retry scheduler or Admin correction can recover it.
+        console.warn("WhatsApp duty retained in Pending Review:", JSON.stringify({
+          inboxId: result.rows[0].id,
+          reason: autoPublish?.reason || "publish_error"
+        }));
       }
     }
-    if (result.rowCount && pendingReviewMessage) {
+    if (result.rowCount && (pendingReviewMessage || (isDutyRequest && !autoPublish?.published))) {
       await recordWhatsAppAdminNotification(
-        "नई WhatsApp Entry Pending Review में",
+        pendingReviewMessage ? "नई WhatsApp Entry Pending Review में" : "WhatsApp ड्यूटी जाँच के लिए Pending Review में",
         groupName + " — " + message.slice(0, 760),
         "whatsapp_pending"
       );
