@@ -44,7 +44,34 @@ for (const message of validMessages) {
 }
 
 
+
 assert.equal(production.parseWhatsAppDutyForAutoPublish(validMessages[2], "", now).tripType, "one_way");
+
+// Real formats recovered from WhatsApp entries that were previously ignored.
+const alternativeVehicle = "Required required\\nVehicle sedan or ertica\\nLucknow to delhi\\nTime 4:30pm\\nOne way drop\\nContact 8968956199";
+const alternativeVehicleParsed = production.parseWhatsAppDutyForAutoPublish(alternativeVehicle, "", new Date("2026-12-11T07:00:00Z"));
+assert.equal(alternativeVehicleParsed.complete, true, JSON.stringify(alternativeVehicleParsed));
+assert.equal(alternativeVehicleParsed.vehicleType, "Any Vehicle");
+
+const hindiLabelRoute = "Required 🙏 Required \\n🏠 Pickup ---- dungargarh \\nKhatu shyam \\nDrop ----- jaipur airport \\nCab ---ertiga only \\nTrip ----one way \\nDate --- 12/12/2026 \\nTime morning 6 am \\n9610730639";
+const hindiLabelParsed = production.parseWhatsAppDutyForAutoPublish(hindiLabelRoute, "", new Date("2026-12-11T07:00:00Z"));
+assert.equal(hindiLabelParsed.complete, true, JSON.stringify(hindiLabelParsed));
+assert.equal(hindiLabelParsed.pickupCity.toLowerCase(), "dungargarh");
+assert.equal(hindiLabelParsed.dropCity.toLowerCase(), "jaipur airport");
+
+const hindiDropTypo = "REQUIRED REQUIRED\\n6:30.p.m\\nInnova crysta\\nJaipur se ajmer dirop Hai Koi Khali ja rahi ho to call me\\n9928698163";
+const hindiDropTypoParsed = production.parseWhatsAppDutyForAutoPublish(hindiDropTypo, "", new Date("2026-12-11T07:00:00Z"));
+assert.equal(hindiDropTypoParsed.complete, true, JSON.stringify(hindiDropTypoParsed));
+assert.equal(hindiDropTypoParsed.pickupCity.toLowerCase(), "jaipur");
+assert.equal(hindiDropTypoParsed.dropCity.toLowerCase(), "ajmer");
+assert.equal(hindiDropTypoParsed.dutyTime, "18:30");
+
+assert.equal(
+  production.isWhatsAppPendingReviewMessage("Available available new Hyundai Aura Indore annpurna per free hai Bhopal ki booking ho to call Karen 6267223863"),
+  true
+);
+assert.equal(production.parseWhatsAppDutyForAutoPublish("Booking booking Raipur to Puri\\nKia 7 seater 3.pm", "", new Date("2026-12-11T07:00:00Z")).dutyTime, "15:00");
+
 
 // A genuine duty message must never be discarded merely because one field
 // cannot yet be parsed. Keep incomplete duty requests recoverable in Pending Review.
