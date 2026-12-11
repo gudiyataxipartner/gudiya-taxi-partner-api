@@ -1219,8 +1219,8 @@ function isWhatsAppAvailableVehicleMessage(value) {
   const dutyAvailable = /\b(?:duty|trip)\s+(?:is\s+)?(?:available|uplabdh)\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
   if (dutyAvailable) return false;
 
-  const vehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|hyundai|aura|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar|kia)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|अर्टिगा|आर्टिगा|डिजायर|डिज़ायर|इनोवा|सेडान/i;
-  const available = /\b(?:available|uplabdh|khali|khaali|empty|vacant|free)\b|(?:उपलब्ध|खाली|फ्री)/i;
+  const vehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|hyundai|aura|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar|kia)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|अर्टिगा|आर्टिगा|आटिगा|डिजायर|डिज़ायर|स्विफ्ट|इनोवा|सेडान/i;
+  const available = /\b(?:available|uplabdh|khali|khaali|empty|vacant|free)\b|(?:उपलब्ध|खाली|फ्री|अवेलेबल|अवैलेबल)/i;
 
   // Only explicit vehicle availability wording is treated as an advert.
   // "Ready" by itself is not enough; duty-available leads are excluded above.
@@ -1243,10 +1243,12 @@ function isWhatsAppDutyRequestMessage(value) {
   // Promotional app/group advertisements are not duty requests.
   if (/\b(?:booking\s+post\s+karo|driver\s+direct\s+connect|direct\s+connect\s+karo)\b/i.test(message)) return false;
 
-  const hasVehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|kia|hyundai|aura|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|अर्टिगा|आर्टिगा|डिजायर|डिज़ायर|इनोवा|सेडान/i.test(message);
+  const hasVehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|kia|hyundai|aura|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|अर्टिगा|आर्टिगा|आटिगा|डिजायर|डिज़ायर|स्विफ्ट|इनोवा|सेडान/i.test(message);
   const requiredKeyword = /\b(?:required|reqd|req|requirement|need|needed)\b/i.test(message);
   const vehicleWanted =
     /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\s*(?:chahiye|chahie|chaahiye|chahiye|needed|required|ki\s+zarurat)\b/i.test(message) ||
+    /\b(?:sedan|sadan|sedaan|suv|ertiga|ertica|dzire|innova|crysta|tempo|traveller|urbania|eeco|etios)\s*(?:chahiye|chahie|chaahiye|needed|required)\b/i.test(message) ||
+    /(?:सेडान|डिजायर|डिज़ायर|अर्टिगा|आर्टिगा|आटिगा|इनोवा).{0,20}(?:चाहिए|चाहिये)/i.test(message) ||
     /\b(?:chahiye|chahie|chaahiye|needed|required)\b.{0,35}\b(?:gaadi|gadi|vehicle|car|cab|taxi|innova|crysta|ertiga|dzire|sedan|suv)\b/i.test(message) ||
     /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
   const dutyAvailable = /\b(?:duty|trip|booking)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
@@ -1258,12 +1260,14 @@ function isWhatsAppDutyRequestMessage(value) {
   const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
   const bookingDuty = /\b(?:booking|bookings)\b/i.test(message) && structuredRoute;
   const urgentDuty = isUrgentWhatsAppDutyRequest(message);
+  const routeLead = structuredRoute && extractUniqueIndianMobiles(message).length === 1 &&
+    /\b(?:drop|dropping|booking|bookings)\b|ड्रॉप|बुकिंग/i.test(message);
   const structuredDuty = structuredRoute &&
     extractUniqueIndianMobiles(message).length === 1 &&
     (/\b(?:date|time|reporting|one[\s-]*way|round[\s-]*trip|local)\b/i.test(message) ||
       /\b\d{1,2}[\/.-]\d{1,2}[\/.-]20\d{2}\b|\b\d{1,2}[:.]\d{2}\s*(?:am|pm)\b/i.test(message));
 
-  return requiredDuty || bookingDuty || vehicleWanted || dutyAvailable || urgentDuty || (hasVehicle && structuredDuty);
+  return requiredDuty || bookingDuty || vehicleWanted || dutyAvailable || urgentDuty || routeLead || (hasVehicle && structuredDuty);
 }
 function isWhatsAppPendingReviewMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
