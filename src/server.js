@@ -1951,6 +1951,10 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         .replace(/^(?:(?:required|reqd|req|requirement|need|needed|urgent|urgently|immediate|asap|tatkal|turant|jaldi|duty\s+required|vehicle\s+required|car\s+required|one[\s-]*way\s+booking)\s+)+/i, "")
         .replace(/^(?:gaadi|gadi|vehicle|car|cab|taxi|गाड़ी|गाड़ी|गाडी|कार|वाहन)\s*(?:chahiye|chahie|chaahiye|required|needed|चाहिए|चाहिये)\s*/i, "")
         .replace(vehiclePrefix, "")
+        .trim();
+      // Do not interpret notes or metadata labels followed by a hyphen as a city route.
+      if (/^(?:note|remarks?|cab\s+type|vehicle|date|time|fare|payment|amount|contact|call|trip)\b/i.test(line)) continue;
+      line = line
         // Hindi booking posts often use "<pickup> se <drop> ka drop hai".
         // Trim the duty descriptor after the destination so the city remains parseable.
         .replace(/\s+(?:का\s+)?(?:ड्रॉप|ड्राप)(?=\s|$)[\s\S]*$/u, "")
