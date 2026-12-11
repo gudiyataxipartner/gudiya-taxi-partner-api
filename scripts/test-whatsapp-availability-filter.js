@@ -270,8 +270,18 @@ assert(
   "Availability messages must be classified before inserting the WhatsApp entry"
 );
 
-const retryStart = source.indexOf("WhatsApp Pending Review retry published:");
-assert(retryStart > 0, "Pending Review retry scheduler must remain enabled");
+const retryStart = source.indexOf("async function retryPendingWhatsAppDutyRows()");
+const retryEnd = source.indexOf("function startWhatsAppPendingRetryScheduler()", retryStart);
+assert(retryStart > 0 && retryEnd > retryStart, "Pending Review retry scheduler must remain enabled");
+const retryHandler = source.slice(retryStart, retryEnd);
+assert(
+  retryHandler.includes("if (isWhatsAppAvailableVehicleMessage(row.message_text))"),
+  "Old availability advertisements must be moved out of Pending Review by the retry scheduler"
+);
+assert(
+  retryHandler.includes("UPDATE admin_whatsapp_duties SET status='ignored',reviewed_at=now() WHERE id=$1 AND status='pending'"),
+  "Old availability advertisements must be marked Ignored"
+);
 assert(!source.includes("ignoredCandidates"));
 assert(!source.includes("const recover = await pool.query("));
 assert(source.includes("ON CONFLICT DO NOTHING"));
