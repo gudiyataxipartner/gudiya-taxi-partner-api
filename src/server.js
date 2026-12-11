@@ -2249,30 +2249,11 @@ app.get("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
     res.json({duties:r.rows});
   } catch(e) { next(e); }
 });
-// Protect Pending Review from accidental bulk-ignore actions in the existing Admin APK.
-const whatsappIgnoreAttemptsByAdmin = new Map();
 app.post("/api/admin/whatsapp-duties/:id/ignore", requireAdmin, async(req,res,next) => {
   try {
     await ensureWhatsAppInboxSchema();
-    const adminKey = String(req.admin?.username || req.admin?.id || "admin");
-    const now = Date.now();
-    const windowMs = 60 * 1000;
-    const maxIgnoresPerMinute = 10;
-    const recentAttempts = (whatsappIgnoreAttemptsByAdmin.get(adminKey) || [])
-      .filter(timestamp => now - timestamp < windowMs);
-    if (recentAttempts.length >= maxIgnoresPerMinute) {
-      const retryAfter = Math.max(1, Math.ceil((windowMs - (now - recentAttempts[0])) / 1000));
-      res.set("Retry-After", String(retryAfter));
-      return res.status(429).json({
-        error: "एक मिनट में अधिकतम 10 WhatsApp messages ही Ignore किए जा सकते हैं। इससे Pending Review की genuine duties गलती से नहीं हटेंगी।"
-      });
-    }
     const r=await pool.query(`UPDATE admin_whatsapp_duties SET status='ignored',reviewed_at=now()
       WHERE id=$1 AND status='pending' RETURNING id`,[req.params.id]);
-    if (r.rowCount) {
-      recentAttempts.push(now);
-      whatsappIgnoreAttemptsByAdmin.set(adminKey, recentAttempts);
-    }
     if(!r.rowCount) return res.status(404).json({error:"Pending WhatsApp duty not found"});
     res.json({ok:true});
   } catch(e) { next(e); }
