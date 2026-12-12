@@ -2008,7 +2008,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         // Trim the duty descriptor after the destination so the city remains parseable.
         .replace(/\s+(?:का\s+)?(?:ड्रॉप|ड्राप)(?=\s|$)[\s\S]*$/u, "")
         .trim();
-      const match = line.match(/^(.{2,55}?)\s+(?:to|tu|से|se|થી|ટુ|ટૂ|->|→|➜)\s+(.{2,90}?)(?=\s+(?:(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|dropping|dirop|drip|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|के\s+लिए|अभी|संपर्क|कॉल)|[,;]|$)/i)
+      const match = line.match(/^(.{2,55}?)\s+(?:to|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|dropping|dirop|drip|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|के\s+लिए|अभी|संपर्क|कॉल)|[,;]|$)/i)
         || line.match(/^(.{2,55}?)\s+[-–—]\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|local|vehicle|car|cab|taxi|time|date|fare|drop|pickup|booking|contact|call|urgent)\b|[,;]|$)/i);
       if (!match) continue;
       const candidatePickup = cleanPlace(match[1]);
