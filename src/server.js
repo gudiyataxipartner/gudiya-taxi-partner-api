@@ -1352,8 +1352,14 @@ function isWhatsAppDutyRequestMessage(value) {
     /पिकअप/i.test(message) &&
     /आना.?जाना/i.test(message) &&
     /कल|आज|tomorrow|today|\d{1,2}[:.]\d{2}/i.test(message);
+  const anyVehicleRequestedForRoute =
+    structuredRoute &&
+    extractUniqueIndianMobiles(message).length > 0 &&
+    /(?:कोई|किसी).{0,35}(?:छोटी|गाड़ी|गाड़ी|गाडी|कार|vehicle|car|cab)/i.test(message) &&
+    /(?:खाली\s*(?:हो|है)|चाहिए|चाहिये|चाइये|जरूरत|need)/i.test(message) &&
+    /(?:ड्रॉप|डरोप|drop|कॉल|call|संपर्क)/i.test(message);
 
-  return requiredDuty || bookingDuty || bookingTripIntent || explicitRouteTripRequest || urgentRouteVehicleRequest || vehicleWanted || dutyAvailable || urgentDuty || routeLead ||
+  return requiredDuty || bookingDuty || bookingTripIntent || explicitRouteTripRequest || urgentRouteVehicleRequest || anyVehicleRequestedForRoute || vehicleWanted || dutyAvailable || urgentDuty || routeLead ||
     scheduledPassengerPickup || (hasVehicle && structuredDuty);
 }
 function isWhatsAppPendingReviewMessage(value) {
