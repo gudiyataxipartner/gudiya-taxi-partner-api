@@ -323,6 +323,7 @@ const gujaratiParsed = production.parseWhatsAppDutyForAutoPublish(
 );
 assert.equal(gujaratiParsed.pickupCity, "ગાધીનગર");
 assert.equal(gujaratiParsed.dropCity, "ધોરાજી");
+assert.equal(gujaratiParsed.vehicleType, "Sedan");
 assert.equal(gujaratiParsed.dutyDate, "2026-12-13");
 assert.equal(gujaratiParsed.dutyTime, "10:00");
 assert.equal(gujaratiParsed.contactPhone, "7600091313");
