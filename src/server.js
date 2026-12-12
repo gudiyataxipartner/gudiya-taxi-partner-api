@@ -1260,8 +1260,23 @@ function isPickCabStructuredBooking(value) {
 }
 
 function isWhatsAppBookingAvailableRequest(value) {
-  const message = normalizeWhatsAppMessageForDedup(value);
-  return /(?:\bbooking\s+(?:is\s+)?available\b|\bavailable\s+booking\b|बुकिंग\s*(?:है\s*)?(?:अवेलेबल|उपलब्ध)|(?:अवेलेबल|उपलब्ध)\s*बुकिंग)/iu.test(message);
+  // Match the booking/available wording on the same notification line. The
+  // normalized full message collapses line breaks, which can accidentally join
+  // "AVAILABLE FOR BOOKING" with the next "Available Routes" heading.
+  const lines = String(value || "")
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .split(/\r?\n/)
+    .map(line => line.trim().replace(/[:：-]+$/, "").trim());
+  const sameLine = /(?:\bbooking[ \t]+(?:is[ \t]+)?available\b|\bavailable[ \t]+booking\b|बुकिंग[ \t]*(?:है[ \t]*)?(?:अवेलेबल|उपलब्ध)|(?:अवेलेबल|उपलब्ध)[ \t]*बुकिंग)/iu;
+  if (lines.some(line => sameLine.test(line))) return true;
+  for (let i = 0; i < lines.length - 1; i++) {
+    if (/^(?:booking|बुकिंग)$/iu.test(lines[i]) &&
+        /^(?:is[ \t]+)?(?:available|अवेलेबल|उपलब्ध)$/iu.test(lines[i + 1])) return true;
+    if (/^(?:available|अवेलेबल|उपलब्ध)$/iu.test(lines[i]) &&
+        /^(?:booking|बुकिंग)$/iu.test(lines[i + 1])) return true;
+  }
+  return false;
 }
 
 function isWhatsAppAvailableVehicleMessage(value) {

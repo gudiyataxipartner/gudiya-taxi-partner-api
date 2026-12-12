@@ -766,7 +766,9 @@ const bookingAvailableCases = [
   "BOOKING AVAILABLE\nPickup: Jaipur\nDrop: Delhi\nVehicle: Sedan\nContact: 9414212892",
   "AVAILABLE BOOKING\nPickup: Jaipur\nDrop: Ajmer\nVehicle: Ertiga\nContact: 9414213267",
   "बुकिंग अवेलेबल\nPickup: Jaipur\nDrop: Delhi\nVehicle: Sedan\nContact: 9414212892",
-  "अवेलेबल बुकिंग\nPickup: Jaipur\nDrop: Kota\nVehicle: Sedan\nContact: 9414213267"
+  "अवेलेबल बुकिंग\nPickup: Jaipur\nDrop: Kota\nVehicle: Sedan\nContact: 9414213267",
+  "BOOKING\nAVAILABLE\nPickup: Jaipur\nDrop: Delhi\nVehicle: Sedan\nContact: 9414212892",
+  "AVAILABLE\nBOOKING\nPickup: Jaipur\nDrop: Ajmer\nVehicle: Ertiga\nContact: 9414213267"
 ];
 for (const message of bookingAvailableCases) {
   assert.equal(production.isWhatsAppAvailableVehicleMessage(message), false, message);
