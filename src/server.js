@@ -1282,7 +1282,7 @@ function isWhatsAppBookingAvailableRequest(value) {
 function isWhatsAppAvailableVehicleMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   if (!message) return false;
-  const explicitBookingAvailable = isWhatsAppBookingAvailableRequest(message);
+  const explicitBookingAvailable = isWhatsAppBookingAvailableRequest(value);
   // "Available Routes" is a supply-list heading. It is not the phrase
   // "Available Booking"; keep the route-list advertisement as supply unless
   // an explicit Booking Available / Available Booking signal is on its own line.
@@ -1378,7 +1378,7 @@ function isUrgentWhatsAppDutyRequest(value) {
 
 function isWhatsAppDutyRequestMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
-  if (!message || isWhatsAppAvailableVehicleMessage(message)) return false;
+  if (!message || isWhatsAppAvailableVehicleMessage(value)) return false;
   // Recognize clear commercial website-making promotions, not ordinary taxi duties.
   // This guard is narrow: website + business + create/build + explicit advertised price.
   const isWebsitePromotion =
@@ -1391,7 +1391,7 @@ function isWhatsAppDutyRequestMessage(value) {
   const explicitDutyNeed =
     /\b(?:required|requirement|need|needed|booking\s+booking|booking\s+required|duty\s+required)\b|बुकिंग\s*(?:चाहिए|चाहिये|चाइये)|(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|vehicle|car|cab|taxi|innova|ertiga|dzire|sedan).{0,45}(?:चाहिए|चाहिये|चाइये|चिये|chahiye|chahie|required|needed)|(?:चाहिए|चाहिये|चाइये|चिये).{0,45}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|vehicle|car|cab|taxi|innova|ertiga|dzire|sedan)/i.test(message) ||
     /(?:चाहिए|चाहिये|चाइये|चिये|chahiye|chahie)/i.test(message) ||
-    isWhatsAppBookingAvailableRequest(message) ||
+    isWhatsAppBookingAvailableRequest(value) ||
     /^(?:[^\p{L}\p{N}]*)(?:booking|bookings|बुकिंग|બુકિંગ)(?=$|[^\p{L}\p{N}])/iu.test(message);
   if ((isWebsitePromotion || futureGoogleBookingPromise) && !explicitDutyNeed) return false;
   if (isPickCabStructuredBooking(message)) return true;
@@ -1401,7 +1401,7 @@ function isWhatsAppDutyRequestMessage(value) {
   // "Booking Available", "Available Booking", and "Required" are explicit
   // duty leads. Incomplete leads stay in Pending Review instead of being ignored.
   const requiredLead = /\b(?:required|reqd|req|requirement|requirements|requried)\b|रिक्वायर्ड|रिक्वायरमेंट|જરૂર|જોઈએ/i.test(message);
-  if (isWhatsAppBookingAvailableRequest(message) || requiredLead) return true;
+  if (isWhatsAppBookingAvailableRequest(value) || requiredLead) return true;
 
   const hasVehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|volvo|kia|hyundai|aura|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|tampu|tampo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|अर्टिगा|आर्टिगा|आटिगा|डिजायर|डिज़ायर|स्विफ्ट|इनोवा|क्रिस्टा|सेडान/i.test(message);
   const requiredKeyword = /\b(?:required|reqd|req|requirement|requirements|need|needed|requried)\b|જરૂર|જોઈએ/i.test(message);
