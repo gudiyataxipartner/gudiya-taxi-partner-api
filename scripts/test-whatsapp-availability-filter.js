@@ -396,6 +396,15 @@ assert.equal(production.parseWhatsAppDutyForAutoPublish(explicitDateWins, "", no
 const stale = "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 10/12/2026\nTime: 8:00 AM\nContact: 9414212892";
 assert.equal(production.parseWhatsAppDutyForAutoPublish(stale, "", now).complete, false);
 
+
+const multiStopBooking = "Booking\nJaipur Salasar Churu Jaipur drop round trip\nDesire ya Aura top model\nFull day\nUrgent\nShri Gaytri Mata tour and travels Churu\n7340629004";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(multiStopBooking), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(multiStopBooking), true);
+assert.equal(
+  production.parseWhatsAppDutyForAutoPublish(multiStopBooking, "", new Date("2026-12-12T05:43:00Z")).complete,
+  false
+);
+
 const multiRoute = "REQUIRED Ertiga\nJaipur to Delhi\nAjmer to Jaipur\nDate: 11/12/2026\nTime: 8:00 AM\nContact: 9414212892";
 assert.equal(production.parseWhatsAppDutyForAutoPublish(multiRoute, "", now).complete, false);
 
