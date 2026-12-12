@@ -721,4 +721,34 @@ assert.equal(hindiAfternoonParsed.dutyTime, "17:10");
 assert.equal(hindiAfternoonParsed.dutyTimeAmPm, "05:10 PM");
 assert.equal(hindiAfternoonParsed.complete, true, JSON.stringify(hindiAfternoonParsed));
 
+
+// A parenthetical destination area is part of the drop city and must not leave
+// an otherwise complete Jaipur-to-Delhi booking stuck in Pending Review.
+const parentheticalDestination = "TAXI REQUIRED\n(One - WAY)\nJaipur to Delhi (nangloi)\nDATE 12-12-2026\nNew sedan 07:00pM\n9571317243";
+const parentheticalParsed = production.parseWhatsAppDutyForAutoPublish(
+  parentheticalDestination, "", new Date("2026-12-12T12:30:00Z")
+);
+assert.equal(parentheticalParsed.pickupCity, "Jaipur");
+assert.equal(parentheticalParsed.dropCity, "Delhi nangloi");
+assert.equal(parentheticalParsed.dutyTime, "19:00");
+assert.equal(parentheticalParsed.complete, true, JSON.stringify(parentheticalParsed));
+
+// "Need Volvo 50 seater" is a real incomplete request, so keep it for review.
+const needVolvo = "Need Volvo\n50 seater\nPh 7340833859";
+const needVolvoParsed = production.parseWhatsAppDutyForAutoPublish(
+  needVolvo, "", new Date("2026-12-12T12:30:00Z")
+);
+assert.equal(needVolvoParsed.vehicleType, "Volvo");
+assert.equal(needVolvoParsed.isDutyRequest, true);
+assert.equal(needVolvoParsed.complete, false);
+
+// Evening 6:30 must stay 18:30, never 06:30 AM.
+const eveningSixThirty = "Required required\nPickup: Jaipur Airport\nDrop: Jodhpur\nOnly Innova Crysta\nTime: शाम 6:30 बजे\nContact: 8890519157";
+const eveningSixThirtyParsed = production.parseWhatsAppDutyForAutoPublish(
+  eveningSixThirty, "", new Date("2026-12-12T11:25:00Z")
+);
+assert.equal(eveningSixThirtyParsed.dutyTime, "18:30");
+assert.equal(eveningSixThirtyParsed.dutyTimeAmPm, "06:30 PM");
+assert.equal(eveningSixThirtyParsed.complete, true, JSON.stringify(eveningSixThirtyParsed));
+
 console.log("WhatsApp import safety regression tests passed.");
