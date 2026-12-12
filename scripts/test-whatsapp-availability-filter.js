@@ -548,4 +548,72 @@ assert(
 assert(!source.includes("ignoredCandidates"));
 assert(!source.includes("const recover = await pool.query("));
 assert(source.includes("ON CONFLICT DO NOTHING"));
+
+// Regression: emoji-arrow route separators and "Vehicle Type ... READY" in a
+// BOOKING BOOKING post describe a real requirement, not a vehicle supply ad.
+const puneIgatpuriReady = [
+  "🚘 BOOKING BOOKING 🚘",
+  "💥 ONE WAY DROP 💥",
+  "👉 पुणे ➡️ इगतपुरी",
+  "🚗 Vehicle Type: Ertiga",
+  "⏰ Time: Urgent",
+  "✨ Jay Ambe Tours & Travels ✨",
+  "👤 Chetan Bhavsar",
+  "📞 97675 57755"
+].join("\n");
+assert.equal(production.isWhatsAppAvailableVehicleMessage(puneIgatpuriReady), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(puneIgatpuriReady), true);
+const puneIgatpuriParsed = production.parseWhatsAppDutyForAutoPublish(
+  puneIgatpuriReady, "", new Date("2026-12-12T07:22:00Z")
+);
+assert.equal(puneIgatpuriParsed.pickupCity, "पुणे");
+assert.equal(puneIgatpuriParsed.dropCity, "इगतपुरी");
+assert.equal(puneIgatpuriParsed.vehicleType, "Ertiga");
+assert.equal(puneIgatpuriParsed.tripType, "one_way");
+assert.equal(puneIgatpuriParsed.dutyDate, "2026-12-12");
+assert.equal(puneIgatpuriParsed.dutyTime, "13:22");
+assert.equal(puneIgatpuriParsed.contactPhone, "9767557755");
+assert.equal(puneIgatpuriParsed.complete, true, JSON.stringify(puneIgatpuriParsed));
+
+// "Any small car empty on this route, call" is a passenger-side requirement.
+const delhiKishangarhAnyCar = "दिल्ली एयरपोर्ट से किशनगढ़ डरोप पर कोई छोटी गाड़ी खाली हो तो कॉल करें 9636303049 रुद टैक्सी सर्विस मुकेश बना किशनगढ़";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(delhiKishangarhAnyCar), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(delhiKishangarhAnyCar), true);
+const delhiKishangarhParsed = production.parseWhatsAppDutyForAutoPublish(
+  delhiKishangarhAnyCar, "", new Date("2026-12-12T07:22:00Z")
+);
+assert.equal(delhiKishangarhParsed.pickupCity, "दिल्ली एयरपोर्ट");
+assert.equal(delhiKishangarhParsed.dropCity, "किशनगढ़");
+assert.equal(delhiKishangarhParsed.vehicleType, "Any Vehicle");
+assert.equal(delhiKishangarhParsed.dutyDate, "2026-12-12");
+assert.equal(delhiKishangarhParsed.dutyTime, "13:22");
+assert.equal(delhiKishangarhParsed.contactPhone, "9636303049");
+assert.equal(delhiKishangarhParsed.complete, true, JSON.stringify(delhiKishangarhParsed));
+
+// Genuine request with no phone must be kept for Pending Review, never Ignored.
+const travellerNoPhone = "Traveller gadi chahie 24 seater Bhilai se manpat jaane ke liye 24 tarikh ko jana hai";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(travellerNoPhone), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(travellerNoPhone), true);
+assert.equal(
+  production.parseWhatsAppDutyForAutoPublish(travellerNoPhone, "", new Date("2026-12-12T07:22:00Z")).complete,
+  false
+);
+
+// Structured app booking with route and schedule but no contact is retained for review.
+const rydeNoContact = "Vehicle Requirement - Ryde Booking Service\nPickup: Ujjain\nDrop: Omkareshwar\nDate: 12-12-2026\nTime: 12:20 PM\nCar Type: SUV (ERTIGA/RUMION)\nTrip Type: One Way\nBooking Price: 2200";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(rydeNoContact), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(rydeNoContact), true);
+assert.equal(
+  production.parseWhatsAppDutyForAutoPublish(rydeNoContact, "", new Date("2026-12-12T07:22:00Z")).complete,
+  false
+);
+
+// Genuine supply ads continue to be ignored.
+const multipleRouteSupply = "Maruti Ertiga Available in Lakhisarai\nLakhisarai to Patna\nLakhisarai to Hajipur\nKoi Booking ho to call kare\n7061966553, 8789714075";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(multipleRouteSupply), true);
+assert.equal(production.isWhatsAppDutyRequestMessage(multipleRouteSupply), false);
+const freeDzireSupply = "Free Free free\nCar -Sedan Dzire\nLocation -Pink city Jaipur\nTime -2pm Today\nKisi bhai k pass Gurgaon Delhi ka Drop ho to plz contact kre\nContact no-7042359420";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(freeDzireSupply), true);
+assert.equal(production.isWhatsAppDutyRequestMessage(freeDzireSupply), false);
+
 console.log("WhatsApp import safety regression tests passed.");
