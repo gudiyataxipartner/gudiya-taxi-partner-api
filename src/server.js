@@ -2099,6 +2099,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     const routeCandidates = [];
     for (let rawLine of lines) {
       let line = rawLine
+        .replace(/\s*\(([^)]{1,40})\)/g, " $1")
         .replace(/\b(to|tu)\.\s*/ig, "$1 ")
         .replace(/[.]{2,}\s*(?:to|से)\s*[.]{2,}/ig, " to ")
         .replace(/[.]{2,}/g, " ")
@@ -2156,6 +2157,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   }
 
   const vehicles = [
+    [/\bvolvo\b/i, "Volvo"],
     [/\bkia\b/i, "Kia"],
     [/\binnova\s*hycross\b|\bhycross\b/i, "Innova Hycross"],
     [/\binnova\s*crysta\b|\bcrysta\b/i, "Innova Crysta"],
