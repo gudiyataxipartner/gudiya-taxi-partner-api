@@ -1315,6 +1315,12 @@ function isWhatsAppDutyRequestMessage(value) {
     /(?:^|[^\p{L}\p{N}])[\p{L}][\p{L}\p{M} .'-]{1,45}\s+से\s+[\p{L}][\p{L}\p{M} .'-]{1,65}(?=\s|$|[,;])/iu.test(message);
   const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
   const bookingDuty = /\b(?:booking|bookings)\b/i.test(message) && structuredRoute;
+  // Multi-stop booking requests must be retained for manual route review, not ignored.
+  const bookingTripIntent =
+    /\b(?:booking|bookings)\b/i.test(message) &&
+    hasVehicle &&
+    extractUniqueIndianMobiles(message).length > 0 &&
+    /\b(?:round[\s-]*trip|return(?:\s+trip)?|one[\s-]*way|one[\s-]*side|drop)\b|राउंड\s*ट्रिप|वन\s*वे|वन\s*साइड|ड्रॉप/i.test(message);
   const urgentDuty = isUrgentWhatsAppDutyRequest(message);
   const routeLead = structuredRoute && extractUniqueIndianMobiles(message).length === 1 &&
     /\b(?:drop|dropping|booking|bookings)\b|ड्रॉप|बुकिंग/i.test(message);
@@ -1329,7 +1335,7 @@ function isWhatsAppDutyRequestMessage(value) {
     /आना.?जाना/i.test(message) &&
     /कल|आज|tomorrow|today|\d{1,2}[:.]\d{2}/i.test(message);
 
-  return requiredDuty || bookingDuty || vehicleWanted || dutyAvailable || urgentDuty || routeLead ||
+  return requiredDuty || bookingDuty || bookingTripIntent || vehicleWanted || dutyAvailable || urgentDuty || routeLead ||
     scheduledPassengerPickup || (hasVehicle && structuredDuty);
 }
 function isWhatsAppPendingReviewMessage(value) {
