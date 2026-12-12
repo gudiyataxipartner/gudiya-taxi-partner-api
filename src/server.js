@@ -1259,12 +1259,19 @@ function isPickCabStructuredBooking(value) {
   return hasRoute && hasTripType && hasVehicle && hasPickupTime && hasDate && hasClock && hasPhone;
 }
 
+function isWhatsAppBookingAvailableRequest(value) {
+  const message = normalizeWhatsAppMessageForDedup(value);
+  return /(?:\bbooking\s+(?:is\s+)?available\b|\bavailable\s+booking\b|बुकिंग\s*(?:है\s*)?(?:अवेलेबल|उपलब्ध)|(?:अवेलेबल|उपलब्ध)\s*बुकिंग)/iu.test(message);
+}
+
 function isWhatsAppAvailableVehicleMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   if (!message) return false;
   // PickCab's "New Booking Available" wrapper is a real booking notification,
   // not an advertisement, when all booking fields and a contact are present.
   if (isPickCabStructuredBooking(message)) return false;
+  // These phrases explicitly describe a booking, not an available vehicle offer.
+  if (isWhatsAppBookingAvailableRequest(message)) return false;
 
   const hasLabeledRoute = hasWhatsAppPickupDropLabels(message);
   const hasRoute =
@@ -1331,9 +1338,12 @@ function isWhatsAppAvailableVehicleMessage(value) {
   const vehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|hyundai|aura|innova|crysta|hycross|ertiga|ertica|artiga|dzire|dizire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|tampu|tampo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar|kia|ciaz)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|अर्टिगा|आर्टिगा|आटिगा|डिजायर|डिज़ायर|स्विफ्ट|इनोवा|क्रिस्टा|सेडान/i;
   const available = /\b(?:available|uplabdh|khali|khaali|empty|vacant|free|ready|redy|parked|standing)\b|(?:उपलब्ध|खाली|फ्री|अवेलेबल|अवैलेबल|रेडी|खड़ी|खड़ी|खड़ा|मिल\s+(?:जाएगी|जाएगा|जाए)) /i;
 
+  // A requirement keyword takes priority over a generic "available/free" word.
   // Explicit supply/availability posts are ignored, not placed in Pending Review.
-  return (vehicle.test(message) && available.test(message)) ||
-    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)\s*(?:उपलब्ध|खाली|फ्री)\s*(?:है|जा रही|आ रही)?/i.test(message);
+  return !hasRequirement && !explicitBookingDemand && (
+    (vehicle.test(message) && available.test(message)) ||
+    /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)\s*(?:उपलब्ध|खाली|फ्री)\s*(?:है|जा रही|आ रही)?/i.test(message)
+  );
 }
 
 function isUrgentWhatsAppDutyRequest(value) {
@@ -1361,11 +1371,17 @@ function isWhatsAppDutyRequestMessage(value) {
   const explicitDutyNeed =
     /\b(?:required|requirement|need|needed|booking\s+booking|booking\s+required|duty\s+required)\b|बुकिंग\s*(?:चाहिए|चाहिये|चाइये)|(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|vehicle|car|cab|taxi|innova|ertiga|dzire|sedan).{0,45}(?:चाहिए|चाहिये|चाइये|चिये|chahiye|chahie|required|needed)|(?:चाहिए|चाहिये|चाइये|चिये).{0,45}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|vehicle|car|cab|taxi|innova|ertiga|dzire|sedan)/i.test(message) ||
     /(?:चाहिए|चाहिये|चाइये|चिये|chahiye|chahie)/i.test(message) ||
+    isWhatsAppBookingAvailableRequest(message) ||
     /^(?:[^\p{L}\p{N}]*)(?:booking|bookings|बुकिंग|બુકિંગ)(?=$|[^\p{L}\p{N}])/iu.test(message);
   if ((isWebsitePromotion || futureGoogleBookingPromise) && !explicitDutyNeed) return false;
   if (isPickCabStructuredBooking(message)) return true;
   // Promotional app/group advertisements are not duty requests.
   if (/\b(?:booking\s+post\s+karo|driver\s+direct\s+connect|direct\s+connect\s+karo)\b/i.test(message)) return false;
+
+  // "Booking Available", "Available Booking", and "Required" are explicit
+  // duty leads. Incomplete leads stay in Pending Review instead of being ignored.
+  const requiredLead = /\b(?:required|reqd|req|requirement|requirements|requried)\b|रिक्वायर्ड|रिक्वायरमेंट|જરૂર|જોઈએ/i.test(message);
+  if (isWhatsAppBookingAvailableRequest(message) || requiredLead) return true;
 
   const hasVehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|volvo|kia|hyundai|aura|innova|crysta|hycross|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|tampu|tampo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|अर्टिगा|आर्टिगा|आटिगा|डिजायर|डिज़ायर|स्विफ्ट|इनोवा|क्रिस्टा|सेडान/i.test(message);
   const requiredKeyword = /\b(?:required|reqd|req|requirement|requirements|need|needed|requried)\b|જરૂર|જોઈએ/i.test(message);
@@ -1959,9 +1975,11 @@ app.get("/api/driver-verification", requireAuth, async (req, res, next) => {
 
 
 // Backend-side auto parsing keeps the currently installed Admin APK compatible.
-// Auto-publish requires Pickup, Drop, Vehicle, a valid date, a valid time and one valid contact.
-// Trip Type is optional and defaults to ONE WAY; any missing required field stays in Pending Review.
-// Convert the current server time to India-local date/time without relying on the Render host timezone.
+// For a genuine booking, a missing Date defaults to today's Asia/Kolkata date and a missing Time
+// defaults to the current India-local time plus 30 minutes; missing Date/Time alone do not block
+// auto-publish. Pickup, Drop and a valid contact are required; Vehicle defaults to Any Vehicle,
+// Trip Type defaults to ONE WAY, and driver payment is optional. Unreadable route/contact or an
+// invalid explicitly stated schedule stays in Pending Review. Defaults never use the Render host timezone.
 function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kolkata",
@@ -1981,10 +1999,10 @@ function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {
   };
 }
 
-// Backend-side auto parsing keeps the currently installed Admin APK compatible.
-// Pickup, Drop, Vehicle, a valid date, a valid time and one valid mobile are required.
-// Trip Type is optional and defaults to ONE WAY. For genuine duty requests,
-// a missing Date defaults to today's India date and a missing Time defaults to India-local now +30 minutes.
+// The same India-local defaults apply to every genuine request:
+// Date missing = today's India date; Time missing = current India-local time +30 minutes.
+// These are valid defaults, not Pending Review reasons. An invalid stated date/time,
+// unreadable Pickup/Drop, or missing valid contact still prevents automatic publishing.
 function formatWhatsAppDutyTimeAmPm(value) {
   const match = String(value || "").trim().match(/^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/);
   if (!match) return "";

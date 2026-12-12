@@ -761,4 +761,37 @@ assert.equal(kp.pickupCity,"किशनगढ़");assert.equal(kp.dropCity,"�
 const separate="Requirement sedan\n\nJodhpur\n\nTo\n\nHanumangarh drop\n\nTime 11:00am\n\nDate 13/11/26\n\n7568546058\nTinku singh";
 const sp=production.parseWhatsAppDutyForAutoPublish(separate,"",new Date("2026-12-12T14:50:00Z"));
 assert.equal(sp.pickupCity,"Jodhpur");assert.equal(sp.dropCity,"Hanumangarh");assert.equal(sp.complete,false);
+// "Booking Available" and "Available Booking" are booking requests, not supply ads.
+const bookingAvailableCases = [
+  "BOOKING AVAILABLE\nPickup: Jaipur\nDrop: Delhi\nVehicle: Sedan\nContact: 9414212892",
+  "AVAILABLE BOOKING\nPickup: Jaipur\nDrop: Ajmer\nVehicle: Ertiga\nContact: 9414213267",
+  "बुकिंग अवेलेबल\nPickup: Jaipur\nDrop: Delhi\nVehicle: Sedan\nContact: 9414212892",
+  "अवेलेबल बुकिंग\nPickup: Jaipur\nDrop: Kota\nVehicle: Sedan\nContact: 9414213267"
+];
+for (const message of bookingAvailableCases) {
+  assert.equal(production.isWhatsAppAvailableVehicleMessage(message), false, message);
+  assert.equal(production.isWhatsAppDutyRequestMessage(message), true, message);
+  assert.equal(production.getWhatsAppInboxMessageType(message), "duty", message);
+  const parsed = production.parseWhatsAppDutyForAutoPublish(message, "", now);
+  assert.equal(parsed.complete, true, JSON.stringify({message,parsed}));
+  assert.equal(parsed.dutyDate, "2026-12-10", message + " missing date defaults to today's India date");
+  assert.equal(parsed.dutyTime, "18:00", message + " missing time defaults to India-local now +30 minutes");
+}
+
+// "Required" alone is still a duty lead: retain it for review instead of ignoring it.
+assert.equal(production.isWhatsAppDutyRequestMessage("REQUIRED"), true);
+assert.equal(production.getWhatsAppInboxMessageType("REQUIRED"), "duty");
+assert.equal(production.getWhatsAppInboxInitialStatus("REQUIRED"), "pending");
+const bareRequired = production.parseWhatsAppDutyForAutoPublish("REQUIRED", "", now);
+assert.equal(bareRequired.isDutyRequest, true);
+assert.equal(bareRequired.dutyDate, "2026-12-10");
+assert.equal(bareRequired.dutyTime, "18:00");
+assert.equal(bareRequired.complete, false);
+
+// A Required demand must not be reclassified as an available/free vehicle offer.
+const requiredDespiteAvailable = "REQUIRED VEHICLE AVAILABLE\nPickup: Jaipur\nDrop: Delhi\nContact: 9414212892";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(requiredDespiteAvailable), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(requiredDespiteAvailable), true);
+assert.equal(production.getWhatsAppInboxMessageType(requiredDespiteAvailable), "duty");
+
 console.log("WhatsApp import safety regression tests passed.");
