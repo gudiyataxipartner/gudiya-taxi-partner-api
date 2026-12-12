@@ -1338,7 +1338,7 @@ function isWhatsAppDutyRequestMessage(value) {
   const dutyAvailable = /\b(?:duty|trip|booking)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
   const structuredRoute =
     hasWhatsAppPickupDropLabels(message) ||
-    /(?:^|[^\p{L}\p{N}])[\p{L}][\p{L}\p{M} .'-]{1,45}\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s*[\p{L}][\p{L}\p{M} .'-]{1,65}(?=\s|$|[,;])/iu.test(message);
+    /(?:^|[^\p{L}\p{N}])[\p{L}][\p{L}\p{M} .'-]{1,45}(?:\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू)\s+|\s*(?:->|→|➜)\s*)[\p{L}][\p{L}\p{M} .'-]{1,65}(?=\s|$|[,;])/iu.test(message);
   const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
   const bookingDuty = /\b(?:booking|bookings)\b|બુકિંગ|बुकिंग/i.test(message) && structuredRoute;
   // Multi-stop booking requests must be retained for manual route review, not ignored.
@@ -2083,9 +2083,9 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     const vehiclePrefix = /^(?:kia|kia|innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|ciaz|swift|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|xcent|aura|ciaz|eeco|carens|clavis|xl6|bolero|sedan|sadan|sedaan|suv|hatchback|xylo|wagonr|alto|celerio|scorpio|fortuner|xuv(?:\s*700|\s*500)?|thar|small\s+car|mini\s*bus|bus)\s+/i;
     // An explicit Route: line is authoritative; ignore unrelated header text
     // such as "EXPRESS FOOD to BSNL Store" from the notification wrapper.
-    const explicitRouteLines = lines.filter(line => /^route\s*[-:：]/i.test(line));
+    const explicitRouteLines = lines.filter(line => /^(?:route|रूट)\s*[-:：]/i.test(line));
     if (explicitRouteLines.length === 1) {
-      const routeText = explicitRouteLines[0].replace(/^route\s*[-:：]\s*/i, "");
+      const routeText = explicitRouteLines[0].replace(/^(?:route|रूट)\s*[-:：]\s*/i, "");
       const routeMatch = routeText.match(/^(.{2,55}?)(?:\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू)\s+|\s*(?:->|→|➜)\s*)(.{2,90}?)(?=\s+(?:drop|dropping|one[\s-]*way|round[\s-]*trip|vehicle|time|date|contact)\b|[,;]|$)/iu);
       if (routeMatch) {
         const candidatePickup = cleanPlace(routeMatch[1]);
@@ -2102,7 +2102,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         .replace(/\b(to|tu)\.\s*/ig, "$1 ")
         .replace(/[.]{2,}\s*(?:to|से)\s*[.]{2,}/ig, " to ")
         .replace(/[.]{2,}/g, " ")
-        .replace(/^(?:route|from)\s*[-:]\s*/i, "")
+        .replace(/^(?:route|रूट|from)\s*[-:：]\s*/i, "")
         .replace(/^(?:(?:required|reqd|req|requirement|need|needed|urgent|urgently|immediate|asap|tatkal|turant|jaldi|booking(?:\s+booking)?|duty\s+required|vehicle\s+required|car\s+required|one[\s-]*way\s+booking)\s+)+/i, "")
         .replace(/^(?:gaadi|gadi|vehicle|car|cab|taxi|गाड़ी|गाड़ी|गाडी|कार|वाहन)\s*(?:chahiye|chahie|chaahiye|required|needed|चाहिए|चाहिये)\s*/i, "")
         .replace(vehiclePrefix, "")
@@ -2160,7 +2160,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     [/\binnova\s*hycross\b|\bhycross\b/i, "Innova Hycross"],
     [/\binnova\s*crysta\b|\bcrysta\b/i, "Innova Crysta"],
     [/\binnova\b/i, "Innova"], [/\b(?:ertiga|ertica|ertika|artiga)\b|अर्टिगा|आर्टिगा|आटिगा/i, "Ertiga"],
-    [/\b(?:dzire|dizire|desire|dezire)\b/i, "Dzire"], [/\b(?:tempo\s*traveller|tempo|traveller)\b/i, "Tempo Traveller"],
+    [/(?:\b(?:dzire|dizire|desire|dezire)\b|डिजायर|डिज़ायर)/i, "Dzire"], [/\b(?:tempo\s*traveller|tempo|traveller)\b/i, "Tempo Traveller"],
     [/\burbania\b/i, "Urbania"], [/\btavera\b/i, "Tavera"], [/\betios\b/i, "Etios"],
     [/\bxcent\b/i, "Xcent"], [/\baura\b/i, "Aura"], [/\beeco\b/i, "Eeco"],
     [/\b(?:carens|clavis)\b/i, "Carens"], [/\bxl6\b/i, "XL6"], [/\bbolero\b/i, "Bolero"],
@@ -2249,7 +2249,12 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     parsed.dutyTime = String(h).padStart(2, "0") + ":" + tm[2];
   } else {
     tm = flat.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
-    if (tm) parsed.dutyTime = String(+tm[1]).padStart(2, "0") + ":" + tm[2];
+    if (tm) {
+      let hour = Number(tm[1]);
+      if (/(शाम|रात|दोपहर|evening|night|pm)/i.test(flat) && hour < 12) hour += 12;
+      if (/(सुबह|morning|am)/i.test(flat) && hour === 12) hour = 0;
+      parsed.dutyTime = String(hour).padStart(2, "0") + ":" + tm[2];
+    }
     else {
       tm = flat.match(/\b(1[0-2]|0?[1-9])\s*(a\.?m\.?|p\.?m\.?)\b/i);
       if (tm) {
