@@ -1338,7 +1338,8 @@ function isWhatsAppDutyRequestMessage(value) {
   const dutyAvailable = /\b(?:duty|trip|booking)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
   const structuredRoute =
     hasWhatsAppPickupDropLabels(message) ||
-    /(?:^|[^\p{L}\p{N}])[\p{L}][\p{L}\p{M} .'-]{1,45}\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s*[\p{L}][\p{L}\p{M} .'-]{1,65}(?=\s|$|[,;])/iu.test(message); requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
+    /(?:^|[^\p{L}\p{N}])[\p{L}][\p{L}\p{M} .'-]{1,45}\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s*[\p{L}][\p{L}\p{M} .'-]{1,65}(?=\s|$|[,;])/iu.test(message);
+  const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
   const bookingDuty = /\b(?:booking|bookings)\b|બુકિંગ|बुकिंग/i.test(message) && structuredRoute;
   // Multi-stop booking requests must be retained for manual route review, not ignored.
   const bookingTripIntent =
