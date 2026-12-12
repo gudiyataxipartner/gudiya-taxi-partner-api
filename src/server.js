@@ -2022,6 +2022,16 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   // Passenger requests often read "Indore mein kisi ki Ertiga khali ho,
   // Ujjain ka drop hai". The empty vehicle is being requested, not offered.
   if (!parsed.pickupCity || !parsed.dropCity) {
+    const emptyVehiclePickup = flat.match(/^([\p{L}][\p{L} .'-]{1,40}?)\s+mein\b/iu);
+    const emptyVehicleDrop = flat.match(/\bcall\s+(?:karo|me)\s+([\p{L}][\p{L} .'-]{1,40}?)\s+ka\s+drop\b/iu);
+    if (emptyVehiclePickup && emptyVehicleDrop) {
+      const candidatePickup = cleanPlace(emptyVehiclePickup[1]);
+      const candidateDrop = cleanPlace(emptyVehicleDrop[1]);
+      if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
+        parsed.pickupCity = candidatePickup;
+        parsed.dropCity = candidateDrop;
+      }
+    }
     const emptyVehicleRoute = flat.match(/([\p{L}][\p{L} .'-]{1,40}?)\s+mein\b[\s\S]{0,100}?(?:kisi|koi)\s+(?:ki|ka|ke)?\s*(?:artika|ertiga|ertica|innova|dzire|sedan|suv|gadi|gaadi|vehicle|car|cab)[\s\S]{0,35}?khali\s+(?:ho|hai|h)\b[\s\S]{0,45}?(?:call\s+(?:karo|me)\s+)?([\p{L}][\p{L} .'-]{1,40}?)\s+ka\s+drop\b/iu);
     if (emptyVehicleRoute) {
       const candidatePickup = cleanPlace(emptyVehicleRoute[1]);
