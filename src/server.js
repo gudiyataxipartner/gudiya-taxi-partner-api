@@ -1150,6 +1150,8 @@ function normalizeWhatsAppMessageForDedup(value) {
   return String(value || "")
     .normalize("NFKC")
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    // Normalize emoji arrows used as city-to-city route separators.
+    .replace(/[➡➝➞⟶]\uFE0F?/gu, "→")
     // WhatsApp may render REQUIRED as separated regional-indicator letters.
     .replace(/🇷\s*🇪\s*🇶\s*🇺\s*🇮\s*🇷\s*🇪\s*🇩/gu, "required")
     .toLocaleLowerCase("en-IN")
@@ -1269,6 +1271,14 @@ function isWhatsAppAvailableVehicleMessage(value) {
   // These signals take priority over a note such as "any car going empty, call".
   // A timed, contactable pickup/round-trip request is demand, not a supply ad.
   if (availableRoutesOffer && !hasRequirement && !explicitPickupSchedule) return true;
+  // "कोई छोटी गाड़ी खाली हो तो कॉल करें" is often a passenger-side request
+  // for a car on a stated route, not a vehicle supply advertisement.
+  const anyVehicleNeededForRoute =
+    hasRoute && hasPhone &&
+    /(?:कोई|किसी).{0,35}(?:छोटी|गाड़ी|गाड़ी|गाडी|कार|vehicle|car|cab)/i.test(message) &&
+    /(?:खाली\s*(?:हो|है)|चाहिए|चाहिये|चाइये|जरूरत|need)/i.test(message) &&
+    /(?:ड्रॉप|डरोप|drop|कॉल|call|संपर्क)/i.test(message);
+  if (anyVehicleNeededForRoute) return false;
   if (scheduledPassengerPickup) return false;
   if (hasRoute && (hasRequirement || explicitVehicleNeed || explicitBookingDemand || explicitPickupSchedule)) return false;
 
@@ -1909,6 +1919,7 @@ function formatWhatsAppDutyTimeAmPm(value) {
 
 function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()) {
   const original = String(raw || "").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/[➡➝➞⟶]\uFE0F?/gu, "→")
     .replace(/[०-९૦-૯]/gu, digit => {
       const code = digit.codePointAt(0);
       const base = code >= 0x0AE6 && code <= 0x0AEF ? 0x0AE6 : 0x0966;
