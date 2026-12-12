@@ -1349,6 +1349,18 @@ function isUrgentWhatsAppDutyRequest(value) {
 function isWhatsAppDutyRequestMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   if (!message || isWhatsAppAvailableVehicleMessage(message)) return false;
+  // Recognize clear commercial website-making promotions, not ordinary taxi duties.
+  // This guard is narrow: website + business + create/build + explicit advertised price.
+  const isWebsitePromotion =
+    /(?:website|वेबसाइट)/i.test(message) &&
+    /(?:business|बिजनेस|व्यवसाय)/i.test(message) &&
+    /(?:बनाएं|बनाइए|बनाए|बनाओ|banaye|banaiye|create|develop)/i.test(message) &&
+    /(?:केवल|सिर्फ|मात्र|only)\s*(?:₹|rs\.?|inr)?\s*\d{2,6}/i.test(message);
+  const futureGoogleBookingPromise =
+    /(?:google|गूगल).{0,40}(?:bookings?|बुकिंग).{0,30}(?:will\s+(?:come|arrive)|are\s+coming|आएगी|आएगा|आएंगे|आएंगी|मिलेगी|मिलेंगे)/i.test(message);
+  const explicitDutyNeed =
+    /\b(?:required|requirement|need|needed|booking\s+booking|booking\s+required|duty\s+required)\b|बुकिंग\s*(?:चाहिए|चाहिये|चाइये)|(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|vehicle|car|cab|taxi|innova|ertiga|dzire|sedan).{0,45}(?:चाहिए|चाहिये|चाइये|चिये|chahiye|chahie|required|needed)|(?:चाहिए|चाहिये|चाइये|चिये).{0,45}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|vehicle|car|cab|taxi|innova|ertiga|dzire|sedan)/i.test(message);
+  if ((isWebsitePromotion || futureGoogleBookingPromise) && !explicitDutyNeed) return false;
   if (isPickCabStructuredBooking(message)) return true;
   // Promotional app/group advertisements are not duty requests.
   if (/\b(?:booking\s+post\s+karo|driver\s+direct\s+connect|direct\s+connect\s+karo)\b/i.test(message)) return false;
@@ -1366,11 +1378,7 @@ function isWhatsAppDutyRequestMessage(value) {
     hasWhatsAppPickupDropLabels(message) ||
     /(?:^|[^\p{L}\p{N}])[\p{L}][\p{L}\p{M} .'-]{1,45}(?:\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू)\s+|\s*(?:->|→|➜)\s*)[\p{L}][\p{L}\p{M} .'-]{1,65}(?=\s|$|[,;])/iu.test(message);
   const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
-  // A generic future-looking mention of bookings in a route-shaped sentence is not a duty.
-  // The booking-only classifier is reserved for explicit booking headers; other genuine
-  // requests are still caught by the vehicle, requirement, phone, schedule and trip checks.
-  const bookingHeader = /^(?:[^\p{L}\p{N}]*)(?:booking|bookings|बुकिंग|બુકિંગ)(?=$|[^\p{L}\p{N}])/iu.test(message);
-  const bookingDuty = bookingHeader && structuredRoute;
+  const bookingDuty = /\b(?:booking|bookings)\b|બુકિંગ|बुकિંગ/i.test(message) && structuredRoute;
   // Multi-stop booking requests must be retained for manual route review, not ignored.
   const bookingTripIntent =
     /\b(?:booking|bookings)\b/i.test(message) &&

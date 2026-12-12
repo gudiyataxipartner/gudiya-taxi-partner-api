@@ -436,11 +436,29 @@ assert.equal(multiVehicleParsed.vehicleType, "Any Vehicle");
 const appAd = "CABZZY Booking Post Karo Driver Direct Connect Karo\nInnova Crysta\nJaipur to Delhi\nDate 11/12/2026\nTime 8:00 AM\nContact 9414212892";
 assert.equal(production.parseWhatsAppDutyForAutoPublish(appAd, "", now).complete, false);
 
-// A future-looking Google bookings announcement is promotion, not a taxi duty.
-const googleBookingPromotion = "अब गूगल → भी बुकिंग आएगी";
+// Commercial website advertisements are ignored even when they include a contact number.
+const googleWebsitePromotion = "📷 अब गूगल से भी बुकिंग आएगी\\n\\nअपने बिजनेस की वेबसाइट बनाएं केवल 999/- Only \\n\\nअधिक जानकारी के लिए संपर्क करें 👇\\n9506210890";
+assert.equal(production.isWhatsAppDutyRequestMessage(googleWebsitePromotion), false);
+assert.equal(production.getWhatsAppInboxMessageType(googleWebsitePromotion), "other");
+assert.equal(production.getWhatsAppInboxInitialStatus(googleWebsitePromotion), "ignored");
+
+// A future Google-booking promise alone is also an advertisement, not a trip request.
+const googleBookingPromotion = "अब गूगल से भी बुकिंग आएगी";
 assert.equal(production.isWhatsAppDutyRequestMessage(googleBookingPromotion), false);
 assert.equal(production.getWhatsAppInboxMessageType(googleBookingPromotion), "other");
 assert.equal(production.getWhatsAppInboxInitialStatus(googleBookingPromotion), "ignored");
+
+// Hindi booking and vehicle-need messages must remain valid duty requests.
+const hindiBookingDuty = "बुकिंग\\nJaipur se Delhi drop\\nInnova\\nकल सुबह 8 बजे\\n9414212892";
+assert.equal(production.isWhatsAppDutyRequestMessage(hindiBookingDuty), true);
+assert.equal(production.getWhatsAppInboxMessageType(hindiBookingDuty), "duty");
+const hindiChahiyeDuty = "जयपुर से दिल्ली के लिए इनोवा चाहिए\\nकल सुबह 8 बजे\\n9414212892";
+assert.equal(production.isWhatsAppDutyRequestMessage(hindiChahiyeDuty), true);
+assert.equal(production.getWhatsAppInboxMessageType(hindiChahiyeDuty), "duty");
+
+// A genuine request stays eligible even if an advertising footer is appended.
+const dutyWithWebsiteFooter = googleWebsitePromotion + "\\nजयपुर से दिल्ली के लिए इनोवा चाहिए";
+assert.equal(production.isWhatsAppDutyRequestMessage(dutyWithWebsiteFooter), true);
 
 const spacedRequiredDuty = "🇷 🇪 🇶 🇺 🇮 🇷 🇪 🇩\nवनवे ड्रॉप ट्रिप\nONLY SEDAN\nरतनगढ टू चितोडगढ ड्रॉप\nPick up time - 9:00AM\nPickup Date - 12/12/2026\n9667076240\n9414086258";
 assert.equal(production.isWhatsAppDutyRequestMessage(spacedRequiredDuty), true);
