@@ -343,6 +343,40 @@ assert.equal(incompleteParsed.pickupCity, "Jaipur");
 assert.equal(incompleteParsed.dropCity, "Delhi");
 assert.equal(incompleteParsed.contactPhone, "");
 
+// A bare "3.00 baje" received at 11:52 AM means the next occurrence,
+// 3:00 PM today, not 3:00 AM and not tomorrow.
+const jaipurKota = "Jaipur to kota\nOne way Ertika\nPickup sikar road sai hai\n3.00 baje\nMukesh Kumar meena\n9694525650";
+const jaipurKotaParsed = production.parseWhatsAppDutyForAutoPublish(
+  jaipurKota, "", new Date("2026-12-12T06:22:00Z")
+);
+assert.equal(production.isWhatsAppDutyRequestMessage(jaipurKota), true);
+assert.equal(jaipurKotaParsed.pickupCity, "Jaipur");
+assert.equal(jaipurKotaParsed.dropCity, "kota");
+assert.equal(jaipurKotaParsed.vehicleType, "Ertiga");
+assert.equal(jaipurKotaParsed.dutyDate, "2026-12-12");
+assert.equal(jaipurKotaParsed.dutyTime, "15:00");
+assert.equal(jaipurKotaParsed.dutyTimeAmPm, "03:00 PM");
+assert.equal(jaipurKotaParsed.contactPhone, "9694525650");
+assert.equal(jaipurKotaParsed.complete, true, JSON.stringify(jaipurKotaParsed));
+
+const sujanagadJaipur = "Sujanagad se jaipur drop 7seetr gadi arjent";
+const sujanagadParsed = production.parseWhatsAppDutyForAutoPublish(
+  sujanagadJaipur, "", new Date("2026-12-12T06:22:00Z")
+);
+assert.equal(production.isWhatsAppDutyRequestMessage(sujanagadJaipur), true);
+assert.equal(sujanagadParsed.pickupCity, "Sujanagad");
+assert.equal(sujanagadParsed.dropCity, "jaipur");
+assert.equal(sujanagadParsed.complete, false);
+assert.equal(sujanagadParsed.contactPhone, "");
+
+const incompleteRoundTrip = "booking booking booking, Atiga taxi Private दोनों चलेगी इंदौर विधु नगर के पास राउंड ट्रिप बाक़ी जानकारी कौल पर लें urgent chahiye call 9993508381";
+assert.equal(production.isWhatsAppDutyRequestMessage(incompleteRoundTrip), true);
+assert.equal(
+  production.parseWhatsAppDutyForAutoPublish(incompleteRoundTrip, "", new Date("2026-12-12T06:22:00Z")).complete,
+  false
+);
+
+
 
 assert.equal(noVehicleParsed.complete, true);
 assert.equal(noVehicleParsed.vehicleType, "Any Vehicle");
