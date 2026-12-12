@@ -674,4 +674,51 @@ assert.equal(indoreUjjainParsed.pickupCity, "Indore");
 assert.equal(indoreUjjainParsed.dropCity, "Ujjain");
 assert.equal(indoreUjjainParsed.complete, true, JSON.stringify(indoreUjjainParsed));
 
+
+// Urgent Hindi demand must not be discarded because the message also says
+// "जो भी भाई उपलब्ध हों". It is a passenger requirement, not a supply ad.
+const urgentHindiInnova = "🚘 इनोवा क्रिस्टा की अर्जेंट आवश्यकता\nकल सुबह 1:00 बजे मंडावा से दिल्ली खान मार्केट के लिए इनोवा क्रिस्टा चाहिए।\nकिराया: ₹6,000/-\nजो भी भाई उपलब्ध हों, कृपया संपर्क करें।\nअजय चौधरी\n7296993346";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(urgentHindiInnova), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(urgentHindiInnova), true);
+const urgentHindiInnovaParsed = production.parseWhatsAppDutyForAutoPublish(
+  urgentHindiInnova, "", new Date("2026-12-12T12:30:00Z")
+);
+assert.equal(urgentHindiInnovaParsed.pickupCity, "मंडावा");
+assert.equal(urgentHindiInnovaParsed.dropCity, "दिल्ली खान मार्केट");
+assert.equal(urgentHindiInnovaParsed.dutyDate, "2026-12-13");
+assert.equal(urgentHindiInnovaParsed.dutyTime, "01:00");
+assert.equal(urgentHindiInnovaParsed.complete, true, JSON.stringify(urgentHindiInnovaParsed));
+
+// Gujarati "બુકિંગ / અર્જન્ટ / Ahmedabad ટુ Rajkot" is a real booking request.
+const gujaratiBookingRequest = "🙋 બુકિંગ 🙋\n🚖. Ertiga .w.c\n⏰. અર્જન્ટ\nઅમદાવાદ ટુ રાજકોટ\nહુસેન મેમણ\n9712412142";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(gujaratiBookingRequest), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(gujaratiBookingRequest), true);
+const gujaratiBookingParsed = production.parseWhatsAppDutyForAutoPublish(
+  gujaratiBookingRequest, "", new Date("2026-12-12T12:30:00Z")
+);
+assert.equal(gujaratiBookingParsed.pickupCity, "અમદાવાદ");
+assert.equal(gujaratiBookingParsed.dropCity, "રાજકોટ");
+assert.equal(gujaratiBookingParsed.vehicleType, "Ertiga");
+assert.equal(gujaratiBookingParsed.complete, true, JSON.stringify(gujaratiBookingParsed));
+
+// A real vehicle request without a route remains Pending Review, not Ignored.
+const needVolvoCoach = "Need Volvo\n50 seater\nPh 7340833859\nJaggu airline";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(needVolvoCoach), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(needVolvoCoach), true);
+assert.equal(production.parseWhatsAppDutyForAutoPublish(
+  needVolvoCoach, "", new Date("2026-12-12T12:30:00Z")
+).complete, false);
+
+// Hindi afternoon wording must keep 5:10 PM as 17:10, not 05:10 AM.
+const hindiAfternoonBooking = "बुकिंग सूचना\nदिनांक: 12-12-2026\nरिपोर्टिंग समय: दोपहर 5:10 बजे\nवाहन: स्विफ्ट डिजायर\nरूट : उज्जैन जंतर मंतर→ इंदौर बड़ा गणपति ड्रॉप\nबुकिंग राशि: 800/-\nसंपर्क नंबर 8305357150";
+const hindiAfternoonParsed = production.parseWhatsAppDutyForAutoPublish(
+  hindiAfternoonBooking, "", new Date("2026-12-12T11:25:00Z")
+);
+assert.equal(hindiAfternoonParsed.pickupCity, "उज्जैन जंतर मंतर");
+assert.equal(hindiAfternoonParsed.dropCity, "इंदौर बड़ा गणपति");
+assert.equal(hindiAfternoonParsed.vehicleType, "Dzire");
+assert.equal(hindiAfternoonParsed.dutyTime, "17:10");
+assert.equal(hindiAfternoonParsed.dutyTimeAmPm, "05:10 PM");
+assert.equal(hindiAfternoonParsed.complete, true, JSON.stringify(hindiAfternoonParsed));
+
 console.log("WhatsApp import safety regression tests passed.");
