@@ -751,4 +751,10 @@ assert.equal(eveningSixThirtyParsed.dutyTime, "18:30");
 assert.equal(eveningSixThirtyParsed.dutyTimeAmPm, "06:30 PM");
 assert.equal(eveningSixThirtyParsed.complete, true, JSON.stringify(eveningSixThirtyParsed));
 
+// Hindi vehicle names must preserve the exact requested model.
+const hindiInnovaCrysta = "इनोवा क्रिस्टा की अर्जेंट आवश्यकता\nकल सुबह 1:00 बजे मंडावा से दिल्ली खान मार्केट के लिए इनोवा क्रिस्टा चाहिए।\n7296993346";
+const hindiInnovaParsed = production.parseWhatsAppDutyForAutoPublish(
+  hindiInnovaCrysta, "", new Date("2026-12-12T12:30:00Z")
+);
+assert.equal(hindiInnovaParsed.vehicleType, "Innova Crysta");
 console.log("WhatsApp import safety regression tests passed.");
