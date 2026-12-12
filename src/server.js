@@ -1366,7 +1366,11 @@ function isWhatsAppDutyRequestMessage(value) {
     hasWhatsAppPickupDropLabels(message) ||
     /(?:^|[^\p{L}\p{N}])[\p{L}][\p{L}\p{M} .'-]{1,45}(?:\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू)\s+|\s*(?:->|→|➜)\s*)[\p{L}][\p{L}\p{M} .'-]{1,65}(?=\s|$|[,;])/iu.test(message);
   const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
-  const bookingDuty = /\b(?:booking|bookings)\b|બુકિંગ|बुकिंग/i.test(message) && structuredRoute;
+  // A generic future-looking mention of bookings in a route-shaped sentence is not a duty.
+  // The booking-only classifier is reserved for explicit booking headers; other genuine
+  // requests are still caught by the vehicle, requirement, phone, schedule and trip checks.
+  const bookingHeader = /^(?:[^\p{L}\p{N}]*)(?:booking|bookings|बुकिंग|બુકિંગ)(?=$|[^\p{L}\p{N}])/iu.test(message);
+  const bookingDuty = bookingHeader && structuredRoute;
   // Multi-stop booking requests must be retained for manual route review, not ignored.
   const bookingTripIntent =
     /\b(?:booking|bookings)\b/i.test(message) &&
