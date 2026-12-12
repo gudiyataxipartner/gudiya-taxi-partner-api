@@ -1243,7 +1243,7 @@ function isWhatsAppAvailableVehicleMessage(value) {
   const hasLabeledRoute = hasWhatsAppPickupDropLabels(message);
   const hasRoute =
     hasLabeledRoute ||
-    /\b[\p{L}][\p{L}\p{M} .'-]{1,45}\s+(?:to|tu|से|se|टू|->|→|➜)\s+[\p{L}][\p{L}\p{M} .'-]{1,65}\b/iu.test(message);
+    /(?:^|[^\p{L}\p{N}])[\p{L}][\p{L}\p{M} .'-]{1,45}\s+(?:to|tu|से|se|टू|->|→|➜)\s+[\p{L}][\p{L}\p{M} .'-]{1,65}(?=\s|$|[,;])/iu.test(message);
   const hasRequirement = /\b(?:required|reqd|req|requirement|requirements|need|needed|requried)\b/i.test(message);
   const explicitVehicleNeed =
     /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\s*(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|chaiye|chayie|required|needed|ki\s+zarurat)\b/i.test(message) ||
@@ -1943,6 +1943,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     .replace(/\s+(?:\+?91[\s-]?)?[6-9](?:[\s-]?\d){9}\s*$/u, "")
     .replace(/^[\s.,:;|→➜-]+|[\s.,:;|→➜-]+$/gu, "")
     .replace(/^[^\p{L}\p{N}]+/u, "")
+    .replace(/^(?:(?:tempo\s*)?traveller\s+)?(?:gadi|gaadi)\s+(?:chahiye|chahie|chaahiye|chiye|required|needed)\s*(?:\d+\s*seater\s*)?/i, "")
     .replace(/\s+(?:ka|ki|ke)\s*$/i, "")
     .replace(/^(?:(?:aaj|kal|abhi|today|tomorrow)\s+)?(?:(?:\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|baje|bj)?|subah|morning|dopahar|afternoon|shaam|sham|evening|raat|night)\s+)*(?:(?:me|mein|ko)\s+)?/i, "")
     .replace(/\s+(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|swift|sedan|sadan|sedaan|suv|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|aura|eeco|carens|xl6|bolero|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b.*$/i, "")
@@ -2031,7 +2032,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
       line = line
         // Hindi booking posts often use "<pickup> se <drop> ka drop hai".
         // Trim the duty descriptor after the destination so the city remains parseable.
-        .replace(/\s+(?:का\s+)?(?:ड्रॉप|ड्राप)(?=\s|$)[\s\S]*$/u, "")
+        .replace(/\s+(?:का\s+)?(?:ड्रॉप|ड्राप|डरोप)(?=\s|$)[\s\S]*$/u, "")
         .trim();
       const match = line.match(/^(.{2,55}?)\s+(?:to|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|dropping|dirop|drip|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|के\s+लिए|अभी|संपर्क|कॉल)|[,;]|$)/i)
         || line.match(/^(.{2,55}?)\s+[-–—]\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|local|vehicle|car|cab|taxi|time|date|fare|drop|pickup|booking|contact|call|urgent)\b|[,;]|$)/i);
