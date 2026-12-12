@@ -2032,7 +2032,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
       }
     }
   }
- "Jaipur se Khatu Shyam hote hue Ajmer".
+  // Routes written with an intermediate stop: "Jaipur se Khatu Shyam hote hue Ajmer".
   // Store the actual pickup and final drop, not the intermediate place.
   if (!parsed.pickupCity || !parsed.dropCity) {
     for (const rawLine of lines) {
