@@ -507,6 +507,11 @@ assert.equal(dottedToParsed.complete, true, JSON.stringify(dottedToParsed));
 const multiRouteVehicleOffer = "SEDAN DZIRE AVAILABLE FOR BOOKING\nAvailable Routes:\n1. Sonpur to Siwan\n2. Sonpur to Gopalganj\nअगर इन रूटों पर किसी को गाड़ी की जरूरत हो तो संपर्क करें। 7091207699";
 assert.equal(production.isWhatsAppAvailableVehicleMessage(multiRouteVehicleOffer), true);
 assert.equal(production.isWhatsAppDutyRequestMessage(multiRouteVehicleOffer), false);
+// A real Booking Available header still wins when an additional route-list heading is present.
+const bookingAvailableWithRoutesHeader = "BOOKING AVAILABLE\nAvailable Routes:\nPickup: Jaipur\nDrop: Delhi\nVehicle: Sedan\nContact: 9414212892";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(bookingAvailableWithRoutesHeader), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(bookingAvailableWithRoutesHeader), true);
+assert.equal(production.isWhatsAppDutyRequestMessage(multiRouteVehicleOffer), false);
 
 const hindiVehicleSupply = "खंडवा से इंदौर छोड़ने की सवारी या भाड़ा है तो संपर्क करो अभी से लेकर सुबह 10:00 बजे तक के छोटी गाड़ी मिल जाएगी 9329601112";
 assert.equal(production.isWhatsAppAvailableVehicleMessage(hindiVehicleSupply), true);

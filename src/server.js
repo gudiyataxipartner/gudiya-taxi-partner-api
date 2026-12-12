@@ -1282,11 +1282,16 @@ function isWhatsAppBookingAvailableRequest(value) {
 function isWhatsAppAvailableVehicleMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   if (!message) return false;
+  const explicitBookingAvailable = isWhatsAppBookingAvailableRequest(message);
+  // "Available Routes" is a supply-list heading. It is not the phrase
+  // "Available Booking"; keep the route-list advertisement as supply unless
+  // an explicit Booking Available / Available Booking signal is on its own line.
+  if (/\bavailable\s+routes\b/i.test(message) && !explicitBookingAvailable) return true;
   // PickCab's "New Booking Available" wrapper is a real booking notification,
   // not an advertisement, when all booking fields and a contact are present.
   if (isPickCabStructuredBooking(message)) return false;
   // These phrases explicitly describe a booking, not an available vehicle offer.
-  if (isWhatsAppBookingAvailableRequest(message)) return false;
+  if (explicitBookingAvailable) return false;
 
   const hasLabeledRoute = hasWhatsAppPickupDropLabels(message);
   const hasRoute =
