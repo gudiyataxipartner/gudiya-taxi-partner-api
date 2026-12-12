@@ -2012,7 +2012,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     const pickupRouteText = pickupRouteLine
       ? pickupRouteLine.replace(/^(?:pickup|pick[\s_-]*up)(?:[\s_-]*(?:city|location))?\s*[:=_-]?\s*/i, "")
       : "";
-    const combinedRoute = pickupRouteText.match(/^(.{2,55}?)\s+(?:to|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+(.{2,90}?)\s+(?:drop|dropping|ड्रॉप|ड्राप|डरोप)\.?$/iu);
+    const combinedRoute = pickupRouteText.match(/^(.{2,55}?)(?:\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू)\s+|\s*(?:->|→|➜)\s*)(.{2,90}?)\s+(?:drop|dropping|ड्रॉप|ड्राप|डरोप)\.?$/iu);
     if (combinedRoute) {
       const candidatePickup = cleanPlace(combinedRoute[1]);
       const candidateDrop = cleanPlace(combinedRoute[2]);
@@ -2049,7 +2049,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   // Store the actual pickup and final drop, not the intermediate place.
   if (!parsed.pickupCity || !parsed.dropCity) {
     for (const rawLine of lines) {
-      const viaMatch = rawLine.match(/^(.{2,55}?)\s+(?:to|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+.{1,75}?\s+(?:hote\s+hue|through|via|होते\s+हुए)\s+(.{2,90}?)(?=\s+(?:drop|dropping|booking|contact|call)\b|\s+(?:ड्रॉप|ड्राप)(?:\s|$)|[,;]|$)/iu);
+      const viaMatch = rawLine.match(/^(.{2,55}?)(?:\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू)\s+|\s*(?:->|→|➜)\s*).{1,75}?\s+(?:hote\s+hue|through|via|होते\s+हुए)\s+(.{2,90}?)(?=\s+(?:drop|dropping|booking|contact|call)\b|\s+(?:ड्रॉप|ड्राप)(?:\s|$)|[,;]|$)/iu);
       if (!viaMatch) continue;
       const candidatePickup = cleanPlace(viaMatch[1]);
       const candidateDrop = cleanPlace(viaMatch[2]);
@@ -2064,7 +2064,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   // A loop route written as "A to B to A" is one round-trip duty, not a multi-route ad.
   if (!parsed.pickupCity || !parsed.dropCity) {
     for (const rawLine of lines) {
-      const loopMatch = rawLine.match(/^(.{2,55}?)\s+(?:to|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+(.{2,55}?)\s+(?:to|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+(.{2,55}?)$/iu);
+      const loopMatch = rawLine.match(/^(.{2,55}?)(?:\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू)\s+|\s*(?:->|→|➜)\s*)(.{2,55}?)(?:\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू)\s+|\s*(?:->|→|➜)\s*)(.{2,55}?)$/iu);
       if (!loopMatch) continue;
       const first = cleanPlace(loopMatch[1]);
       const middle = cleanPlace(loopMatch[2]);
@@ -2085,7 +2085,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     const explicitRouteLines = lines.filter(line => /^route\s*[-:：]/i.test(line));
     if (explicitRouteLines.length === 1) {
       const routeText = explicitRouteLines[0].replace(/^route\s*[-:：]\s*/i, "");
-      const routeMatch = routeText.match(/^(.{2,55}?)\s+(?:to|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:drop|dropping|one[\s-]*way|round[\s-]*trip|vehicle|time|date|contact)\b|[,;]|$)/iu);
+      const routeMatch = routeText.match(/^(.{2,55}?)(?:\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू)\s+|\s*(?:->|→|➜)\s*)(.{2,90}?)(?=\s+(?:drop|dropping|one[\s-]*way|round[\s-]*trip|vehicle|time|date|contact)\b|[,;]|$)/iu);
       if (routeMatch) {
         const candidatePickup = cleanPlace(routeMatch[1]);
         const candidateDrop = cleanPlace(routeMatch[2]);
@@ -2113,7 +2113,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         // Trim the duty descriptor after the destination so the city remains parseable.
         .replace(/\s+(?:का\s+)?(?:ड्रॉप|ड्राप|डरोप)(?=\s|$)[\s\S]*$/u, "")
         .trim();
-      const match = line.match(/^(.{2,55}?)\s+(?:to|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|dropping|dirop|drip|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|के\s+लिए|अभी|संपर्क|कॉल)|[,;]|$)/i)
+      const match = line.match(/^(.{2,55}?)(?:\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू)\s+|\s*(?:->|→|➜)\s*)(.{2,90}?)(?=\s+(?:(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|dropping|dirop|drip|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|के\s+लिए|अभी|संपर्क|कॉल)|[,;]|$)/i)
         || line.match(/^(.{2,55}?)\s+[-–—]\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|local|vehicle|car|cab|taxi|time|date|fare|drop|pickup|booking|contact|call|urgent)\b|[,;]|$)/i);
       if (!match) continue;
       const candidatePickup = cleanPlace(match[1]);
