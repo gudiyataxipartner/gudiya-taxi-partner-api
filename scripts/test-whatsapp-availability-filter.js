@@ -277,6 +277,72 @@ assert.equal(pickCabParsed.dutyTime, "07:00");
 assert.equal(pickCabParsed.dutyTimeAmPm, "07:00 AM");
 assert.equal(pickCabParsed.contactPhone, "9262953331");
 
+// Recent examples that were incorrectly marked Ignored must be recognized as
+// duty requests. Missing date/time use India-local defaults; missing contact
+// stays Pending Review rather than being silently ignored.
+const jodhpurBikaner = "जोधपुर से बीकानेर के लिए अभी एक छोटी गाड़ी चाहिए वन साइड बुकिंग का संपर्क करें..\n\n9413334478";
+const jodhpurBikanerParsed = production.parseWhatsAppDutyForAutoPublish(
+  jodhpurBikaner, "", new Date("2026-12-12T05:43:00Z")
+);
+assert.equal(production.isWhatsAppDutyRequestMessage(jodhpurBikaner), true);
+assert.equal(production.isWhatsAppAvailableVehicleMessage(jodhpurBikaner), false);
+assert.equal(jodhpurBikanerParsed.pickupCity, "जोधपुर");
+assert.equal(jodhpurBikanerParsed.dropCity, "बीकानेर");
+assert.equal(jodhpurBikanerParsed.contactPhone, "9413334478");
+assert.equal(jodhpurBikanerParsed.dutyDate, "2026-12-12");
+assert.equal(jodhpurBikanerParsed.dutyTime, "11:43");
+assert.equal(jodhpurBikanerParsed.complete, true, JSON.stringify(jodhpurBikanerParsed));
+
+const thewaDelhi = "Thewa, Dehradun Uttarakhand\n\nTo\n\nDrop - Mata mandir safdarjung enclave Delhi\n\n12 pm Din m\n\nErtiga with carrier\n\nCall me 8950803600";
+const thewaDelhiParsed = production.parseWhatsAppDutyForAutoPublish(
+  thewaDelhi, "", new Date("2026-12-12T05:43:00Z")
+);
+assert.equal(thewaDelhiParsed.pickupCity, "Thewa, Dehradun Uttarakhand");
+assert.equal(thewaDelhiParsed.dropCity, "Mata mandir safdarjung enclave Delhi");
+assert.equal(thewaDelhiParsed.vehicleType, "Ertiga");
+assert.equal(thewaDelhiParsed.dutyDate, "2026-12-12");
+assert.equal(thewaDelhiParsed.dutyTime, "12:00");
+assert.equal(thewaDelhiParsed.contactPhone, "8950803600");
+assert.equal(thewaDelhiParsed.complete, true, JSON.stringify(thewaDelhiParsed));
+
+const omkareshwarIndore = "Booking booking Omkareshwar se Indore airport road Dzire\n8839872187";
+const omkareshwarParsed = production.parseWhatsAppDutyForAutoPublish(
+  omkareshwarIndore, "", new Date("2026-12-12T05:43:00Z")
+);
+assert.equal(omkareshwarParsed.pickupCity, "Omkareshwar");
+assert.equal(omkareshwarParsed.dropCity, "Indore airport road");
+assert.equal(omkareshwarParsed.vehicleType, "Dzire");
+assert.equal(omkareshwarParsed.dutyDate, "2026-12-12");
+assert.equal(omkareshwarParsed.dutyTime, "11:43");
+assert.equal(omkareshwarParsed.contactPhone, "8839872187");
+assert.equal(omkareshwarParsed.complete, true, JSON.stringify(omkareshwarParsed));
+
+const gujaratiRoute = "REQUIRED.\n\nગાધીનગર થી ધોરાજી\n\nસેડાન\n\n૧૦:૦૦વાગે અત્યારે\n\nANIRUDH CAB\nMO.7600091313";
+const gujaratiParsed = production.parseWhatsAppDutyForAutoPublish(
+  gujaratiRoute, "", new Date("2026-12-12T05:43:00Z")
+);
+assert.equal(gujaratiParsed.pickupCity, "ગાધીનગર");
+assert.equal(gujaratiParsed.dropCity, "ધોરાજી");
+assert.equal(gujaratiParsed.dutyDate, "2026-12-13");
+assert.equal(gujaratiParsed.dutyTime, "10:00");
+assert.equal(gujaratiParsed.contactPhone, "7600091313");
+assert.equal(gujaratiParsed.complete, true, JSON.stringify(gujaratiParsed));
+
+const ciazAvailable = "Available\nMaruti CIAZ\nJaipur 200fot per 11:00AM\nfree hogi koi Kishangarh Ajmer drop ho to call me\nM.9784267535";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(ciazAvailable), true);
+assert.equal(production.isWhatsAppDutyRequestMessage(ciazAvailable), false);
+
+const incompleteRequest = "Requirement Ertiga Jaipur se Delhi drop one way ready me chahie";
+assert.equal(production.isWhatsAppDutyRequestMessage(incompleteRequest), true);
+const incompleteParsed = production.parseWhatsAppDutyForAutoPublish(
+  incompleteRequest, "", new Date("2026-12-12T05:43:00Z")
+);
+assert.equal(incompleteParsed.complete, false);
+assert.equal(incompleteParsed.pickupCity, "Jaipur");
+assert.equal(incompleteParsed.dropCity, "Delhi");
+assert.equal(incompleteParsed.contactPhone, "");
+
+
 assert.equal(noVehicleParsed.complete, true);
 assert.equal(noVehicleParsed.vehicleType, "Any Vehicle");
 
