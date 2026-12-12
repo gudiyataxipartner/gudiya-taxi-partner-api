@@ -1252,6 +1252,13 @@ function isWhatsAppAvailableVehicleMessage(value) {
   const explicitBookingDemand = /\b(?:booking\s+booking|booking\s+required|duty\s+required|requirements?)\b/i.test(message);
 
   const hasPhone = extractUniqueIndianMobiles(message).length > 0;
+  const vehicleSupplyAnnouncement =
+    /^(?:[^\p{L}\p{N}]*)(?:available|free|ready|reddy)(?:\s*[-–—|:]\s*(?:available|free|ready|reddy))*/iu.test(message) &&
+    /\b(?:vehicle|car|cab|taxi|innova|crysta|ertiga|ertica|dzire|sedan|suv|swift|tempo|traveller)\b|गाड़ी|गाड़ी|गाडी|कार|टैक्सी/i.test(message);
+  const parkedVehicleSupply =
+    /\b(?:ready|reddy|redy)\s+(?:(?:me|mein)\s+)?(?:khadi|khada)\s*(?:hai|h|he)?\b/i.test(message) &&
+    !hasRequirement &&
+    !explicitBookingDemand;
   const explicitPickupSchedule =
     hasPhone &&
     /\b(?:pickup|reporting)\b|पिकअप|रिपोर्टिंग/i.test(message) &&
@@ -1268,14 +1275,19 @@ function isWhatsAppAvailableVehicleMessage(value) {
     /\bavailable\s+routes\b|\b(?:vehicle|car|cab|taxi|sedan|dzire|dizire|ertiga)\s+available\s+for\s+(?:booking|hire)\b/i.test(message) ||
     /(?:अगर|यदि|if).{0,65}(?:किसी|anyone).{0,65}(?:गाड़ी|गाड़ी|गाडी|कार|booking|drop).{0,35}(?:जरूरत|चाहिए|चाहिये|need|booking हो)/i.test(message);
 
+  // Explicit availability headlines and "ready/khadi" supply posts are offers,
+  // not passenger requests. Do not let "if anyone needs a car" wording turn them
+  // into Pending Review entries.
+  if (vehicleSupplyAnnouncement && !hasRequirement && !explicitBookingDemand) return true;
+  if (parkedVehicleSupply) return true;
   // These signals take priority over a note such as "any car going empty, call".
   // A timed, contactable pickup/round-trip request is demand, not a supply ad.
   if (availableRoutesOffer && !hasRequirement && !explicitPickupSchedule) return true;
   // "कोई छोटी गाड़ी खाली हो तो कॉल करें" is often a passenger-side request
   // for a car on a stated route, not a vehicle supply advertisement.
   const anyVehicleNeededForRoute =
-    hasRoute && hasPhone &&
-    /(?:कोई|किसी).{0,35}(?:छोटी|गाड़ी|गाड़ी|गाडी|कार|vehicle|car|cab)/i.test(message) &&
+    hasPhone &&
+    /(?:कोई|किसी).{0,35}(?:छोटी|गाड़ी|गाड़ी|गाडी|कार|vehicle|car|cab|artika|ertiga|dzire|innova)/i.test(message) &&
     /(?:खाली\s*(?:हो|है)|चाहिए|चाहिये|चाइये|जरूरत|need)/i.test(message) &&
     /(?:ड्रॉप|डरोप|drop|कॉल|call|संपर्क)/i.test(message);
   if (anyVehicleNeededForRoute) return false;
@@ -1358,9 +1370,13 @@ function isWhatsAppDutyRequestMessage(value) {
     /(?:कोई|किसी).{0,35}(?:छोटी|गाड़ी|गाड़ी|गाडी|कार|vehicle|car|cab)/i.test(message) &&
     /(?:खाली\s*(?:हो|है)|चाहिए|चाहिये|चाइये|जरूरत|need)/i.test(message) &&
     /(?:ड्रॉप|डरोप|drop|कॉल|call|संपर्क)/i.test(message);
+  const emptyVehicleDropRequest =
+    extractUniqueIndianMobiles(message).length > 0 &&
+    /(?:kisi|koi)\s+(?:ki|ka|ke)?\s*(?:artika|ertiga|ertica|innova|dzire|sedan|suv|gadi|gaadi|vehicle|car|cab)[\s\S]{0,35}?khali\s+(?:ho|hai|h)\b/i.test(message) &&
+    /\bdrop\b/i.test(message);
 
   return requiredDuty || bookingDuty || bookingTripIntent || explicitRouteTripRequest || urgentRouteVehicleRequest || anyVehicleRequestedForRoute || vehicleWanted || dutyAvailable || urgentDuty || routeLead ||
-    scheduledPassengerPickup || (hasVehicle && structuredDuty);
+    scheduledPassengerPickup || emptyVehicleDropRequest || (hasVehicle && structuredDuty);
 }
 function isWhatsAppPendingReviewMessage(value) {
   // Availability posts are ignored. Pending Review is reserved for genuine duty requests.
@@ -1986,8 +2002,37 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     parsed.pickupCity = pickupLabel;
     parsed.dropCity = dropLabel;
   }
-
-  // Routes written with an intermediate stop: "Jaipur se Khatu Shyam hote hue Ajmer".
+  // Some group templates put the entire route on the Pickup line:
+  // "Pickup: Patna Bakarganj To Kolkata Airport Drop".
+  if (!parsed.pickupCity || !parsed.dropCity) {
+    const pickupRouteLine = lines.find(line => /^(?:pickup|pick[\s_-]*up)(?:[\s_-]*(?:city|location))?\b/i.test(line));
+    const pickupRouteText = pickupRouteLine
+      ? pickupRouteLine.replace(/^(?:pickup|pick[\s_-]*up)(?:[\s_-]*(?:city|location))?\s*[:=_-]?\s*/i, "")
+      : "";
+    const combinedRoute = pickupRouteText.match(/^(.{2,55}?)\s+(?:to|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+(.{2,90}?)\s+(?:drop|dropping|ड्रॉप|ड्राप|डरोप)\.?$/iu);
+    if (combinedRoute) {
+      const candidatePickup = cleanPlace(combinedRoute[1]);
+      const candidateDrop = cleanPlace(combinedRoute[2]);
+      if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
+        parsed.pickupCity = candidatePickup;
+        parsed.dropCity = candidateDrop;
+      }
+    }
+  }
+  // Passenger requests often read "Indore mein kisi ki Ertiga khali ho,
+  // Ujjain ka drop hai". The empty vehicle is being requested, not offered.
+  if (!parsed.pickupCity || !parsed.dropCity) {
+    const emptyVehicleRoute = flat.match(/([\p{L}][\p{L} .'-]{1,40}?)\s+mein\b[\s\S]{0,100}?(?:kisi|koi)\s+(?:ki|ka|ke)?\s*(?:artika|ertiga|ertica|innova|dzire|sedan|suv|gadi|gaadi|vehicle|car|cab)[\s\S]{0,35}?khali\s+(?:ho|hai|h)\b[\s\S]{0,45}?([\p{L}][\p{L} .'-]{1,40}?)\s+ka\s+drop\b/iu);
+    if (emptyVehicleRoute) {
+      const candidatePickup = cleanPlace(emptyVehicleRoute[1]);
+      const candidateDrop = cleanPlace(emptyVehicleRoute[2]);
+      if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
+        parsed.pickupCity = candidatePickup;
+        parsed.dropCity = candidateDrop;
+      }
+    }
+  }
+ "Jaipur se Khatu Shyam hote hue Ajmer".
   // Store the actual pickup and final drop, not the intermediate place.
   if (!parsed.pickupCity || !parsed.dropCity) {
     for (const rawLine of lines) {
@@ -2022,6 +2067,21 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
 
   if (!parsed.pickupCity || !parsed.dropCity) {
     const vehiclePrefix = /^(?:kia|kia|innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|ciaz|swift|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|xcent|aura|ciaz|eeco|carens|clavis|xl6|bolero|sedan|sadan|sedaan|suv|hatchback|xylo|wagonr|alto|celerio|scorpio|fortuner|xuv(?:\s*700|\s*500)?|thar|small\s+car|mini\s*bus|bus)\s+/i;
+    // An explicit Route: line is authoritative; ignore unrelated header text
+    // such as "EXPRESS FOOD to BSNL Store" from the notification wrapper.
+    const explicitRouteLines = lines.filter(line => /^route\s*[-:：]/i.test(line));
+    if (explicitRouteLines.length === 1) {
+      const routeText = explicitRouteLines[0].replace(/^route\s*[-:：]\s*/i, "");
+      const routeMatch = routeText.match(/^(.{2,55}?)\s+(?:to|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:drop|dropping|one[\s-]*way|round[\s-]*trip|vehicle|time|date|contact)\b|[,;]|$)/iu);
+      if (routeMatch) {
+        const candidatePickup = cleanPlace(routeMatch[1]);
+        const candidateDrop = cleanPlace(routeMatch[2]);
+        if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
+          parsed.pickupCity = candidatePickup;
+          parsed.dropCity = candidateDrop;
+        }
+      }
+    }
     const routeCandidates = [];
     for (let rawLine of lines) {
       let line = rawLine
@@ -2114,7 +2174,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   const tripOptions = [
     [/\b(?:round[\s-]*trip|return\s*trip|return\s*booking|aana\s*jana)\b|आना.?जाना|राउंड ट्रिप/i, "round_trip"],
     [/\b(?:local\s*(?:booking|duty)?|city\s*booking)\b|लोकल बुकिंग|सिटी बुकिंग/i, "local_booking"],
-    [/\b(?:one[\s-]*way|one[\s-]*side|single\s*side|drop\s*only|drop)\b|वन वे|वन साइड|वन साईड|ड्रॉप/i, "one_way"]
+    [/\b(?:one[\s-]*way|one[\s-]*side|single\s*side|drop\s*only)\b|वन वे|वन साइड|वन साईड|ड्रॉप/i, "one_way"]
   ].filter(([rx]) => rx.test(flat));
   if (tripOptions.length === 1) parsed.tripType = tripOptions[0][1];
   else if (tripOptions.length > 1) parsed.tripType = "";
