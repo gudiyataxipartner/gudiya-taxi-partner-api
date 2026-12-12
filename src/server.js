@@ -1275,7 +1275,7 @@ function isWhatsAppAvailableVehicleMessage(value) {
   const dutyAvailable = /\b(?:duty|trip)\s+(?:is\s+)?(?:available|uplabdh)\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
   if (dutyAvailable) return false;
 
-  const vehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|hyundai|aura|innova|crysta|hycross|ertiga|ertica|artiga|dzire|dizire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|tampu|tampo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar|kia)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|अर्टिगा|आर्टिगा|आटिगा|डिजायर|डिज़ायर|स्विफ्ट|इनोवा|क्रिस्टा|सेडान/i;
+  const vehicle = /\b(?:vehicle|car|cab|taxi|gaadi|gadi|hyundai|aura|innova|crysta|hycross|ertiga|ertica|artiga|dzire|dizire|desire|dezire|swift|sedan|sadan|sedaan|hatchback|suv|tempo|tampu|tampo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar|kia|ciaz)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|अर्टिगा|आर्टिगा|आटिगा|डिजायर|डिज़ायर|स्विफ्ट|इनोवा|क्रिस्टा|सेडान/i;
   const available = /\b(?:available|uplabdh|khali|khaali|empty|vacant|free|ready|redy|parked|standing)\b|(?:उपलब्ध|खाली|फ्री|अवेलेबल|अवैलेबल|रेडी|खड़ी|खड़ी|खड़ा|मिल\s+(?:जाएगी|जाएगा|जाए)) /i;
 
   // Explicit supply/availability posts are ignored, not placed in Pending Review.
@@ -1894,7 +1894,12 @@ function formatWhatsAppDutyTimeAmPm(value) {
 }
 
 function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()) {
-  const original = String(raw || "").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "");
+  const original = String(raw || "").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/[०-९૦-૯]/gu, digit => {
+      const code = digit.codePointAt(0);
+      const base = code >= 0x0AE6 && code <= 0x0AEF ? 0x0AE6 : 0x0966;
+      return String(code - base);
+    });
   const flat = original.replace(/\s+/g, " ").trim();
   const messagePhones = extractUniqueIndianMobiles(original);
   const parsed = {
@@ -1954,7 +1959,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   // Store the actual pickup and final drop, not the intermediate place.
   if (!parsed.pickupCity || !parsed.dropCity) {
     for (const rawLine of lines) {
-      const viaMatch = rawLine.match(/^(.{2,55}?)\s+(?:to|tu|से|se|टू|->|→|➜)\s+.{1,75}?\s+(?:hote\s+hue|through|via|होते\s+हुए)\s+(.{2,90}?)(?=\s+(?:drop|dropping|booking|contact|call)\b|\s+(?:ड्रॉप|ड्राप)(?:\s|$)|[,;]|$)/iu);
+      const viaMatch = rawLine.match(/^(.{2,55}?)\s+(?:to|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+.{1,75}?\s+(?:hote\s+hue|through|via|होते\s+हुए)\s+(.{2,90}?)(?=\s+(?:drop|dropping|booking|contact|call)\b|\s+(?:ड्रॉप|ड्राप)(?:\s|$)|[,;]|$)/iu);
       if (!viaMatch) continue;
       const candidatePickup = cleanPlace(viaMatch[1]);
       const candidateDrop = cleanPlace(viaMatch[2]);
@@ -1969,7 +1974,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   // A loop route written as "A to B to A" is one round-trip duty, not a multi-route ad.
   if (!parsed.pickupCity || !parsed.dropCity) {
     for (const rawLine of lines) {
-      const loopMatch = rawLine.match(/^(.{2,55}?)\s+(?:to|tu|से|se|टू|->|→|➜)\s+(.{2,55}?)\s+(?:to|tu|से|se|टू|->|→|➜)\s+(.{2,55}?)$/iu);
+      const loopMatch = rawLine.match(/^(.{2,55}?)\s+(?:to|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+(.{2,55}?)\s+(?:to|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+(.{2,55}?)$/iu);
       if (!loopMatch) continue;
       const first = cleanPlace(loopMatch[1]);
       const middle = cleanPlace(loopMatch[2]);
@@ -1984,7 +1989,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   }
 
   if (!parsed.pickupCity || !parsed.dropCity) {
-    const vehiclePrefix = /^(?:kia|kia|innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|swift|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|xcent|aura|eeco|carens|clavis|xl6|bolero|sedan|sadan|sedaan|suv|hatchback|xylo|wagonr|alto|celerio|scorpio|fortuner|xuv(?:\s*700|\s*500)?|thar|small\s+car|mini\s*bus|bus)\s+/i;
+    const vehiclePrefix = /^(?:kia|kia|innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|ciaz|swift|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|xcent|aura|ciaz|eeco|carens|clavis|xl6|bolero|sedan|sadan|sedaan|suv|hatchback|xylo|wagonr|alto|celerio|scorpio|fortuner|xuv(?:\s*700|\s*500)?|thar|small\s+car|mini\s*bus|bus)\s+/i;
     const routeCandidates = [];
     for (let rawLine of lines) {
       let line = rawLine
@@ -1992,7 +1997,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         .replace(/[.]{2,}\s*(?:to|से)\s*[.]{2,}/ig, " to ")
         .replace(/[.]{2,}/g, " ")
         .replace(/^(?:route|from)\s*[-:]\s*/i, "")
-        .replace(/^(?:(?:required|reqd|req|requirement|need|needed|urgent|urgently|immediate|asap|tatkal|turant|jaldi|duty\s+required|vehicle\s+required|car\s+required|one[\s-]*way\s+booking)\s+)+/i, "")
+        .replace(/^(?:(?:required|reqd|req|requirement|need|needed|urgent|urgently|immediate|asap|tatkal|turant|jaldi|booking(?:\\s+booking)?|duty\s+required|vehicle\s+required|car\s+required|one[\s-]*way\s+booking)\s+)+/i, "")
         .replace(/^(?:gaadi|gadi|vehicle|car|cab|taxi|गाड़ी|गाड़ी|गाडी|कार|वाहन)\s*(?:chahiye|chahie|chaahiye|required|needed|चाहिए|चाहिये)\s*/i, "")
         .replace(vehiclePrefix, "")
         .trim();
@@ -2003,7 +2008,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         // Trim the duty descriptor after the destination so the city remains parseable.
         .replace(/\s+(?:का\s+)?(?:ड्रॉप|ड्राप)(?=\s|$)[\s\S]*$/u, "")
         .trim();
-      const match = line.match(/^(.{2,55}?)\s+(?:to|tu|से|se|टू|->|→|➜)\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|dropping|dirop|drip|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|[,;]|$)/i)
+      const match = line.match(/^(.{2,55}?)\s+(?:to|tu|से|se|થી|ટુ|ટૂ|ટૂ|->|→|➜)\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|dropping|dirop|drip|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|अभी|संपर्क|कॉल|के\\s+लिए|खाली|चाहिए)\b|[,;]|$)/i)
         || line.match(/^(.{2,55}?)\s+[-–—]\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|local|vehicle|car|cab|taxi|time|date|fare|drop|pickup|booking|contact|call|urgent)\b|[,;]|$)/i);
       if (!match) continue;
       const candidatePickup = cleanPlace(match[1]);
@@ -2030,7 +2035,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     for (let i = 1; i < lines.length - 1; i++) {
       if (!/^(?:to|tu|से|se|टू|->|→|➜)$/i.test(lines[i].trim())) continue;
       const candidatePickup = cleanPlace(lines[i - 1]);
-      const candidateDrop = cleanPlace(lines[i + 1]);
+      const candidateDrop = cleanPlace(lines[i + 1].replace(/^(?:drop|destination)\\s*[:=\\-–—]\\s*/i, ""));
       if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
         routeCandidates.push({ pickup: candidatePickup, drop: candidateDrop });
       }
