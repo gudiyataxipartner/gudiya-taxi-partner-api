@@ -18,53 +18,15 @@ const helpers = [
 
 const production = new Function(
   helpers +
-  "\nreturn {hasWhatsAppPickupDropLabels,isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,isWhatsAppPendingReviewMessage,parseWhatsAppDutyForAutoPublish,parseWhatsAppAvailableVehicle,formatWhatsAppDutyTimeAmPm,isPickCabStructuredBooking};"
+  "\nreturn {hasWhatsAppPickupDropLabels,isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,isWhatsAppPendingReviewMessage,getWhatsAppInboxMessageType,getWhatsAppInboxInitialStatus,parseWhatsAppDutyForAutoPublish,formatWhatsAppDutyTimeAmPm,isPickCabStructuredBooking};"
 )();
 
 const now = new Date("2026-12-10T12:00:00Z"); // 17:30 IST
 
-// Explicit vehicle-availability advertisements must be ignored, never queued
-// as Pending Review and never classified as a requested booking.
-const availabilityMessages = [
-  "Vehicle available Jaipur to Delhi Innova 9414212892",
-  "Gadi uplabdh hai Jaipur to Delhi 9414212892",
-  "Gadi khali ja rahi hai Jaipur to Delhi 9414212892",
-  "गाड़ी खाली जा रही है जयपुर से दिल्ली 9414212892",
-  "AVAILABLE AVAILABLE\nMandawa to Jaipur Airport\nTaxi Ertiga\nOne way drop\nToday\nTime 11:00\n9414213750",
-  "Available Available\nGadi Innova Crysta\nUdaipur to Jaipur\n9 pm\nKoi Booking ho to call 9001581167",
-  "Current free Ertiga in Delhi but exchange only",
-  "Cab available in patna\nXL 6 ...2cab\nMadhubani darbhagha ka booking ho to de sakte he\n9199513501",
-  "उज्जैन से ओंकारेश्वर न्यू अर्टिग खाली आ रही है कोई वन वे हो तो संपर्क करें । 7828478292"
-];
-for (const message of availabilityMessages) {
-  assert.equal(production.isWhatsAppAvailableVehicleMessage(message), true, message);
-  assert.equal(production.isWhatsAppDutyRequestMessage(message), false, message);
-  assert.equal(production.isWhatsAppPendingReviewMessage(message), false, message);
-}
-
-// Availability posts now go to Available Vehicles, not Duties or Pending Review.
-// The first city is the location where the vehicle is offered from.
-const availableVehicleCases = [
-  ["Vehicle available Jaipur to Delhi Innova 9414212892", "Jaipur", "Innova"],
-  ["Gadi uplabdh hai Jaipur to Delhi 9414212892", "Jaipur", "Any Vehicle"],
-  ["Gadi khali ja rahi hai Jaipur to Delhi 9414212892", "Jaipur", "Any Vehicle"],
-  ["गाड़ी खाली जा रही है जयपुर से दिल्ली 9414212892", "जयपुर", "Any Vehicle"],
-  ["AVAILABLE AVAILABLE\\nMandawa to Jaipur Airport\\nTaxi Ertiga\\nOne way drop\\nToday\\nTime 11:00\\n9414213750", "Mandawa", "Ertiga"]
-];
-for (const [message, expectedCity, expectedVehicle] of availableVehicleCases) {
-  const parsed = production.parseWhatsAppAvailableVehicle(message, "");
-  assert.equal(parsed.complete, true, JSON.stringify({message,parsed}));
-  assert.equal(parsed.city, expectedCity, message);
-  assert.equal(parsed.vehicleType, expectedVehicle, message);
-  assert.equal(parsed.contactPhone, message.match(/[6-9]\\d{9}/)?.[0] || "", message);
-}
-const availabilityWithoutContact = production.parseWhatsAppAvailableVehicle(
-  "Current free Ertiga in Delhi but exchange only", ""
-);
-assert.equal(availabilityWithoutContact.complete, false);
-assert.equal(availabilityWithoutContact.reason, "missing_contact");
-assert.equal(availabilityWithoutContact.city, "Delhi");
-
+// Supply messages stay in Pending Review until Admin explicitly selects their type.
+const availabilityMessages=["Vehicle available Jaipur to Delhi Innova 9414212892","Gadi uplabdh hai Jaipur to Delhi 9414212892","Gadi khali ja rahi hai Jaipur to Delhi 9414212892","गाड़ी खाली जा रही है जयपुर से दिल्ली 9414212892","AVAILABLE AVAILABLE Mandawa to Jaipur Airport Taxi Ertiga One way drop Today Time 11:00 9414213750","Current free Ertiga in Delhi but exchange only","उज्जैन से ओंकारेश्वर न्यू अर्टिग खाली आ रही है कोई वन वे हो तो संपर्क करें । 7828478292"];
+for(const m of availabilityMessages){assert.equal(production.isWhatsAppAvailableVehicleMessage(m),true,m);assert.equal(production.isWhatsAppDutyRequestMessage(m),false,m);assert.equal(production.getWhatsAppInboxMessageType(m),"available_vehicle",m);assert.equal(production.getWhatsAppInboxInitialStatus(m),"pending",m);assert.equal(production.isWhatsAppPendingReviewMessage(m),true,m);}
+assert.equal(production.getWhatsAppInboxInitialStatus("Hello everyone"),"ignored");
 // Complete, explicit route-based requirements are eligible for auto-publish.
 const validMessages = [
   "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 11/12/2026\nTime: 8:00 AM\nContact: 9414212892",
@@ -542,32 +504,20 @@ const scheduledPickupRequest = "किसी भाई की गाड़ी �
 assert.equal(production.isWhatsAppAvailableVehicleMessage(scheduledPickupRequest), false);
 assert.equal(production.isWhatsAppDutyRequestMessage(scheduledPickupRequest), true);
 
-// Verify the intake endpoint only stores real requests as pending and ignores ads.
-const handlerStart = source.indexOf('app.post("/api/admin/whatsapp-duties"');
-const handlerEnd = source.indexOf('app.get("/api/admin/whatsapp-duties"', handlerStart);
-assert(handlerStart >= 0 && handlerEnd > handlerStart, "WhatsApp intake handler must exist");
-const intakeHandler = source.slice(handlerStart, handlerEnd);
-assert(
-  intakeHandler.includes('const initialStatus = isDutyRequest ? "pending" : "ignored";'),
-  "Only duty requests should be queued; availability advertisements must be ignored"
-);
-assert(
-  intakeHandler.includes("const isAvailabilityAdvertisement = isWhatsAppAvailableVehicleMessage(message);"),
-  "Availability messages must be classified before inserting the WhatsApp entry"
-);
-
-const retryStart = source.indexOf("async function retryPendingWhatsAppDutyRows()");
-const retryEnd = source.indexOf("function startWhatsAppPendingRetryScheduler()", retryStart);
-assert(retryStart > 0 && retryEnd > retryStart, "Pending Review retry scheduler must remain enabled");
-const retryHandler = source.slice(retryStart, retryEnd);
-assert(
-  retryHandler.includes("if (isWhatsAppAvailableVehicleMessage(row.message_text))"),
-  "Old availability advertisements must be moved out of Pending Review by the retry scheduler"
-);
-assert(
-  retryHandler.includes("UPDATE admin_whatsapp_duties SET status='ignored',reviewed_at=now() WHERE id=$1 AND status='pending'"),
-  "Old availability advertisements must be marked Ignored"
-);
+// Intake preserves supply posts; retry scheduler only processes duty messages.
+const intakeStart=source.indexOf('app.post("/api/admin/whatsapp-duties"'),intakeEnd=source.indexOf('app.get("/api/admin/whatsapp-duties"',intakeStart);
+assert(intakeStart>=0&&intakeEnd>intakeStart);
+const intake=source.slice(intakeStart,intakeEnd);
+assert(intake.includes("const initialStatus=getWhatsAppInboxInitialStatus(message);"));
+assert(intake.includes("const shouldAutoPublish=Boolean(parsed?.complete);"));
+const retryStart=source.indexOf("async function retryPendingWhatsAppDutyRows()"),retryEnd=source.indexOf("function startWhatsAppPendingRetryScheduler()",retryStart);
+assert(retryStart>0&&retryEnd>retryStart);
+const retry=source.slice(retryStart,retryEnd);
+assert(retry.includes('if(getWhatsAppInboxMessageType(row.message_text)!=="duty")continue;'));
+assert(!retry.includes("SET status='ignored'"));
+assert(source.includes('app.post("/api/admin/whatsapp-duties/:id/publish-available"'));
+assert(!source.includes("autoPublishWhatsAppAvailableVehicle"));
+assert(!source.includes("parseWhatsAppAvailableVehicle"));
 assert(!source.includes("ignoredCandidates"));
 assert(!source.includes("const recover = await pool.query("));
 assert(source.includes("ON CONFLICT DO NOTHING"));
@@ -780,4 +730,11 @@ const hindiInnovaParsed = production.parseWhatsAppDutyForAutoPublish(
   hindiInnovaCrysta, "", new Date("2026-12-12T12:30:00Z")
 );
 assert.equal(hindiInnovaParsed.vehicleType, "Innova Crysta");
+// Screenshot duty: Hindi route/date and afternoon 2 PM; plus older multi-line route with expired date.
+const kishan=["छोटी गाड़ी चाहिए","किशनगढ़ से दिल्ली","एयरपोर्ट जाकर एक मेंबर को पिकअप करना है नियर बाय एयरपोर्ट के पास होटल ड्राप करना है","नीट एंड क्लीन गाड़ी चाहिए","दिनांक 14 दिसंबर को दोपहर 2:00 बजे किशनगढ़ से दिल्ली","कॉन्टेक्ट 9001234471"].join("\n");
+const kp=production.parseWhatsAppDutyForAutoPublish(kishan,"",new Date("2026-12-12T14:50:00Z"));
+assert.equal(kp.pickupCity,"किशनगढ़");assert.equal(kp.dropCity,"दिल्ली");assert.equal(kp.vehicleType,"Small Car");assert.equal(kp.dutyDate,"2026-12-14");assert.equal(kp.dutyTime,"14:00");assert.equal(kp.dutyTimeAmPm,"02:00 PM");assert.equal(kp.contactPhone,"9001234471");assert.equal(kp.complete,true,JSON.stringify(kp));
+const separate="Requirement sedan\n\nJodhpur\n\nTo\n\nHanumangarh drop\n\nTime 11:00am\n\nDate 13/11/26\n\n7568546058\nTinku singh";
+const sp=production.parseWhatsAppDutyForAutoPublish(separate,"",new Date("2026-12-12T14:50:00Z"));
+assert.equal(sp.pickupCity,"Jodhpur");assert.equal(sp.dropCity,"Hanumangarh");assert.equal(sp.complete,false);
 console.log("WhatsApp import safety regression tests passed.");
