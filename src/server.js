@@ -1359,7 +1359,9 @@ function isWhatsAppDutyRequestMessage(value) {
   const futureGoogleBookingPromise =
     /(?:google|गूगल).{0,40}(?:bookings?|बुकिंग).{0,30}(?:will\s+(?:come|arrive)|are\s+coming|आएगी|आएगा|आएंगे|आएंगी|मिलेगी|मिलेंगे)/i.test(message);
   const explicitDutyNeed =
-    /\b(?:required|requirement|need|needed|booking\s+booking|booking\s+required|duty\s+required)\b|बुकिंग\s*(?:चाहिए|चाहिये|चाइये)|(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|vehicle|car|cab|taxi|innova|ertiga|dzire|sedan).{0,45}(?:चाहिए|चाहिये|चाइये|चिये|chahiye|chahie|required|needed)|(?:चाहिए|चाहिये|चाइये|चिये).{0,45}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|vehicle|car|cab|taxi|innova|ertiga|dzire|sedan)/i.test(message);
+    /\b(?:required|requirement|need|needed|booking\s+booking|booking\s+required|duty\s+required)\b|बुकिंग\s*(?:चाहिए|चाहिये|चाइये)|(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|vehicle|car|cab|taxi|innova|ertiga|dzire|sedan).{0,45}(?:चाहिए|चाहिये|चाइये|चिये|chahiye|chahie|required|needed)|(?:चाहिए|चाहिये|चाइये|चिये).{0,45}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|vehicle|car|cab|taxi|innova|ertiga|dzire|sedan)/i.test(message) ||
+    /(?:चाहिए|चाहिये|चाइये|चिये|chahiye|chahie)/i.test(message) ||
+    /^(?:[^\p{L}\p{N}]*)(?:booking|bookings|बुकिंग|બુકિંગ)(?=$|[^\p{L}\p{N}])/iu.test(message);
   if ((isWebsitePromotion || futureGoogleBookingPromise) && !explicitDutyNeed) return false;
   if (isPickCabStructuredBooking(message)) return true;
   // Promotional app/group advertisements are not duty requests.
