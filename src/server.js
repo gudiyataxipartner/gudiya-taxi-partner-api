@@ -1245,7 +1245,7 @@ function isWhatsAppAvailableVehicleMessage(value) {
   const hasRequirement = /\b(?:required|reqd|req|requirement|requirements|need|needed|requried)\b/i.test(message);
   const explicitVehicleNeed =
     /\b(?:gaadi|gadi|vehicle|car|cab|taxi)\s*(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|chaiye|chayie|required|needed|ki\s+zarurat)\b/i.test(message) ||
-    /\b(?:sedan|sadan|sedaan|suv|ertiga|ertica|artiga|dzire|desire|dezire|innova|crysta|tampu|tampo|tempo|traveller|urbania|eeco|etios)\s*(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|chaiye|chayie|needed|required)\b/i.test(message) ||
+    /\b(?:sedan|sadan|sedaan|suv|ertiga|ertica|ertika|artiga|dzire|desire|dezire|innova|crysta|tampu|tampo|tempo|traveller|urbania|eeco|etios)\s*(?:chahiye|chahie|chaahiye|chiye|chhiye|chhie|chaiye|chayie|needed|required)\b/i.test(message) ||
     /(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी).{0,40}(?:चाहिए|चाहिये|चाइये|चिये|आवश्यकता|जरूरत)|(?:चाहिए|चाहिये|चाइये|चिये|आवश्यकता|जरूरत).{0,40}(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी)/i.test(message);
   const explicitBookingDemand = /\b(?:booking\s+booking|booking\s+required|duty\s+required|requirements?)\b/i.test(message);
 
@@ -1321,6 +1321,14 @@ function isWhatsAppDutyRequestMessage(value) {
     hasVehicle &&
     extractUniqueIndianMobiles(message).length > 0 &&
     /\b(?:round[\s-]*trip|return(?:\s+trip)?|one[\s-]*way|one[\s-]*side|drop)\b|राउंड\s*ट्रिप|वन\s*वे|वन\s*साइड|ड्रॉप/i.test(message);
+  const explicitRouteTripRequest =
+    structuredRoute &&
+    (hasVehicle || extractUniqueIndianMobiles(message).length > 0) &&
+    /\b(?:one[\s-]*way|one[\s-]*side|round[\s-]*trip|return(?:\s+trip)?|local|drop)\b|राउंड\s*ट्रिप|वन\s*वे|वन\s*साइड|ड्रॉप/i.test(message);
+  const urgentRouteVehicleRequest =
+    structuredRoute &&
+    /\b(?:urgent|urgently|arjent|arjnt|turant|tatkal|immediate|asap)\b|अर्जेंट|तुरंत|तत्काल/i.test(message) &&
+    /\b(?:gaadi|gadi|vehicle|car|cab|taxi|seater|ertika|ertiga|dzire|sedan|suv)\b|गाड़ी|गाड़ी|गाडी|टैक्सी|सीटर/i.test(message);
   const urgentDuty = isUrgentWhatsAppDutyRequest(message);
   const routeLead = structuredRoute && extractUniqueIndianMobiles(message).length === 1 &&
     /\b(?:drop|dropping|booking|bookings)\b|ड्रॉप|बुकिंग/i.test(message);
@@ -1335,7 +1343,7 @@ function isWhatsAppDutyRequestMessage(value) {
     /आना.?जाना/i.test(message) &&
     /कल|आज|tomorrow|today|\d{1,2}[:.]\d{2}/i.test(message);
 
-  return requiredDuty || bookingDuty || bookingTripIntent || vehicleWanted || dutyAvailable || urgentDuty || routeLead ||
+  return requiredDuty || bookingDuty || bookingTripIntent || explicitRouteTripRequest || urgentRouteVehicleRequest || vehicleWanted || dutyAvailable || urgentDuty || routeLead ||
     scheduledPassengerPickup || (hasVehicle && structuredDuty);
 }
 function isWhatsAppPendingReviewMessage(value) {
@@ -2059,7 +2067,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     [/\bkia\b/i, "Kia"],
     [/\binnova\s*hycross\b|\bhycross\b/i, "Innova Hycross"],
     [/\binnova\s*crysta\b|\bcrysta\b/i, "Innova Crysta"],
-    [/\binnova\b/i, "Innova"], [/\b(?:ertiga|ertica|artiga)\b|अर्टिगा|आर्टिगा|आटिगा/i, "Ertiga"],
+    [/\binnova\b/i, "Innova"], [/\b(?:ertiga|ertica|ertika|artiga)\b|अर्टिगा|आर्टिगा|आटिगा/i, "Ertiga"],
     [/\b(?:dzire|dizire|desire|dezire)\b/i, "Dzire"], [/\b(?:tempo\s*traveller|tempo|traveller)\b/i, "Tempo Traveller"],
     [/\burbania\b/i, "Urbania"], [/\btavera\b/i, "Tavera"], [/\betios\b/i, "Etios"],
     [/\bxcent\b/i, "Xcent"], [/\baura\b/i, "Aura"], [/\beeco\b/i, "Eeco"],
@@ -2158,12 +2166,35 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         if (tm[2].toLowerCase().startsWith("a") && h === 12) h = 0;
         parsed.dutyTime = String(h).padStart(2, "0") + ":00";
       } else {
-        tm = flat.match(/\b(1[0-2]|0?[1-9])\s*(?:baje|bj|bje)\b/i) || flat.match(/\b(1[0-2]|0?[1-9])\s*बजे/u);
+        tm = flat.match(/\b(1[0-2]|0?[1-9])[:.]([0-5]\d)\s*(?:baje|bj|bje)\b/i);
         if (tm) {
-          let h = +tm[1];
-          if (/(शाम|रात|evening|night|pm)/i.test(flat) && h < 12) h += 12;
-          if (/(सुबह|morning|am)/i.test(flat) && h === 12) h = 0;
-          parsed.dutyTime = String(h).padStart(2, "0") + ":00";
+          const hour12 = Number(tm[1]) % 12;
+          const minute = Number(tm[2]);
+          if (/(शाम|रात|evening|night|pm)/i.test(flat)) {
+            parsed.dutyTime = String(hour12 + 12).padStart(2, "0") + ":" + tm[2];
+          } else if (/(सुबह|morning|am)/i.test(flat)) {
+            parsed.dutyTime = String(hour12).padStart(2, "0") + ":" + tm[2];
+          } else {
+            // No AM/PM was stated. Choose the next occurrence of this 12-hour
+            // clock time in India (e.g. 3:00 at 11:50 AM means 3:00 PM today).
+            const parts = new Intl.DateTimeFormat("en-GB", {
+              timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+            }).formatToParts(now);
+            const values = Object.fromEntries(parts.filter(p => p.type !== "literal").map(p => [p.type, p.value]));
+            const currentMinutes = Number(values.hour) * 60 + Number(values.minute);
+            const candidates = [hour12 * 60 + minute, (hour12 + 12) * 60 + minute];
+            const futureCandidates = candidates.map(value => value <= currentMinutes ? value + 1440 : value);
+            const chosen = futureCandidates.indexOf(Math.min(...futureCandidates));
+            parsed.dutyTime = String(Math.floor(candidates[chosen] / 60)).padStart(2, "0") + ":" + String(minute).padStart(2, "0");
+          }
+        } else {
+          tm = flat.match(/\b(1[0-2]|0?[1-9])\s*(?:baje|bj|bje)\b/i) || flat.match(/\b(1[0-2]|0?[1-9])\s*बजे/u);
+          if (tm) {
+            let h = +tm[1];
+            if (/(शाम|रात|evening|night|pm)/i.test(flat) && h < 12) h += 12;
+            if (/(सुबह|morning|am)/i.test(flat) && h === 12) h = 0;
+            parsed.dutyTime = String(h).padStart(2, "0") + ":00";
+          }
         }
       }
     }
