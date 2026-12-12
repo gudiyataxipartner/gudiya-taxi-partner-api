@@ -45,6 +45,12 @@ CREATE TABLE IF NOT EXISTS duties (
   source_poster_phone TEXT,
   source_message_hash TEXT
 );
+-- Add the WhatsApp source columns to installations created before these fields existed.
+ALTER TABLE duties ADD COLUMN IF NOT EXISTS source_type TEXT;
+ALTER TABLE duties ADD COLUMN IF NOT EXISTS source_group TEXT;
+ALTER TABLE duties ADD COLUMN IF NOT EXISTS source_poster_name TEXT;
+ALTER TABLE duties ADD COLUMN IF NOT EXISTS source_poster_phone TEXT;
+ALTER TABLE duties ADD COLUMN IF NOT EXISTS source_message_hash TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS duties_source_message_hash_unique ON duties(source_message_hash) WHERE source_message_hash IS NOT NULL;
 CREATE INDEX IF NOT EXISTS duties_open_created ON duties(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS duties_auto_booked_cleanup_idx ON duties(auto_booked_at, id) WHERE auto_booked_at IS NOT NULL;
@@ -221,6 +227,12 @@ CREATE TABLE IF NOT EXISTS available_vehicles (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK (available_until IS NULL OR available_until > available_from)
 );
+-- Existing marketplace tables need additive WhatsApp metadata columns before indexes run.
+ALTER TABLE available_vehicles ADD COLUMN IF NOT EXISTS source_type TEXT;
+ALTER TABLE available_vehicles ADD COLUMN IF NOT EXISTS source_group TEXT;
+ALTER TABLE available_vehicles ADD COLUMN IF NOT EXISTS source_poster_name TEXT;
+ALTER TABLE available_vehicles ADD COLUMN IF NOT EXISTS source_poster_phone TEXT;
+ALTER TABLE available_vehicles ADD COLUMN IF NOT EXISTS source_message_hash TEXT;
 CREATE INDEX IF NOT EXISTS available_vehicles_status_time_idx
   ON available_vehicles(status, available_from, available_until);
 CREATE INDEX IF NOT EXISTS available_vehicles_user_created_idx
