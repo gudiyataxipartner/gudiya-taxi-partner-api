@@ -616,4 +616,62 @@ const freeDzireSupply = "Free Free free\nCar -Sedan Dzire\nLocation -Pink city J
 assert.equal(production.isWhatsAppAvailableVehicleMessage(freeDzireSupply), true);
 assert.equal(production.isWhatsAppDutyRequestMessage(freeDzireSupply), false);
 
+
+// Regression: available cars posted as supply offers must be ignored even when
+// the text says "if anyone needs a car", while passenger-side empty-car requests
+// must remain genuine duty requests.
+const bhopalAvailableDzire = "🚖 AVAILABLE – AVAILABLE – AVAILABLE 🚖\n🚘 NEW MODEL DZIRE 4+1 SEATER\nभोपाल रानी कमलापति रेलवे स्टेशन पर गाड़ी तैयार खड़ी है।\nONE WAY DROP SERVICE\n1. भोपाल ➡️ देवास\n2. भोपाल ➡️ इंदौर\n3. भोपाल ➡️ उज्जैन\nजिस किसी भाई को गाड़ी की आवश्यकता हो, तुरंत संपर्क करें।\n9098136697";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(bhopalAvailableDzire), true);
+assert.equal(production.isWhatsAppDutyRequestMessage(bhopalAvailableDzire), false);
+
+const ujjainReadyDzireSupply = "New Dzire ujjain hari fatak pr reddy khadi h indore ka drop ho to bataye 8959999956";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(ujjainReadyDzireSupply), true);
+assert.equal(production.isWhatsAppDutyRequestMessage(ujjainReadyDzireSupply), false);
+
+// Explicit Route labels must take precedence over unrelated "X to Y" app headers.
+const expressFoodRoute = "EXPRESS FOOD to BSNL Store | SAFAR MITRA\nBOOKING BOOKING\nDate: 12-12-2026\nTime: 11:30 PM\nRoute: Samastipur To Bahera\nAmount:?\nVehicle: SUV (one way)\nContact number 9843765666";
+const expressFoodParsed = production.parseWhatsAppDutyForAutoPublish(
+  expressFoodRoute, "", new Date("2026-12-12T12:26:00Z")
+);
+assert.equal(expressFoodParsed.pickupCity, "Samastipur");
+assert.equal(expressFoodParsed.dropCity, "Bahera");
+assert.equal(expressFoodParsed.vehicleType, "SUV");
+assert.equal(expressFoodParsed.tripType, "one_way");
+assert.equal(expressFoodParsed.dutyDate, "2026-12-12");
+assert.equal(expressFoodParsed.dutyTime, "23:30");
+assert.equal(expressFoodParsed.complete, true, JSON.stringify(expressFoodParsed));
+
+// A combined Pickup line can contain both cities and the word "Drop".
+const combinedPickupRoute = "BOOKING BOOKING\nVehicle: New Sedan\nPickup: Patna Bakarganj To Kolkata Airport Drop.\nDate: 13/12/2026\nTime: 06:00 AM\nContact: 8877602182";
+const combinedPickupParsed = production.parseWhatsAppDutyForAutoPublish(
+  combinedPickupRoute, "", new Date("2026-12-12T12:26:00Z")
+);
+assert.equal(combinedPickupParsed.pickupCity, "Patna Bakarganj");
+assert.equal(combinedPickupParsed.dropCity, "Kolkata Airport");
+assert.equal(combinedPickupParsed.dutyDate, "2026-12-13");
+assert.equal(combinedPickupParsed.dutyTime, "06:00");
+assert.equal(combinedPickupParsed.complete, true, JSON.stringify(combinedPickupParsed));
+
+// The word "Drop" in a destination label must not conflict with ROUND TRIP.
+const roundTripWithDropLabel = "BOOKING REQUIRED\nCAR SEDAN\nPICKUP: PUNE SWARGATE\nDROP: WARDHA\nROUND TRIP 2 DAY'S\nTIME: 9.30 PM\nCONTACT: 8530472526";
+const roundTripWithDropParsed = production.parseWhatsAppDutyForAutoPublish(
+  roundTripWithDropLabel, "", new Date("2026-12-12T12:26:00Z")
+);
+assert.equal(roundTripWithDropParsed.pickupCity, "PUNE SWARGATE");
+assert.equal(roundTripWithDropParsed.dropCity, "WARDHA");
+assert.equal(roundTripWithDropParsed.tripType, "round_trip");
+assert.equal(roundTripWithDropParsed.complete, true, JSON.stringify(roundTripWithDropParsed));
+
+// "Indore mein kisi ki Artika khali ho ... Ujjain ka drop" is a request,
+// not a vehicle-availability offer.
+const indoreUjjainEmptyArtika = "Indore mein kisi ki artika Khali ho to call karo Ujjain ka drop hai 7974737573";
+assert.equal(production.isWhatsAppAvailableVehicleMessage(indoreUjjainEmptyArtika), false);
+assert.equal(production.isWhatsAppDutyRequestMessage(indoreUjjainEmptyArtika), true);
+const indoreUjjainParsed = production.parseWhatsAppDutyForAutoPublish(
+  indoreUjjainEmptyArtika, "", new Date("2026-12-12T12:26:00Z")
+);
+assert.equal(indoreUjjainParsed.pickupCity, "Indore");
+assert.equal(indoreUjjainParsed.dropCity, "Ujjain");
+assert.equal(indoreUjjainParsed.complete, true, JSON.stringify(indoreUjjainParsed));
+
 console.log("WhatsApp import safety regression tests passed.");
