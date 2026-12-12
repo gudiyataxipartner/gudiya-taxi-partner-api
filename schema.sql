@@ -212,6 +212,11 @@ CREATE TABLE IF NOT EXISTS available_vehicles (
   available_until TIMESTAMPTZ,
   notes TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available','unavailable')),
+  source_type TEXT,
+  source_group TEXT,
+  source_poster_name TEXT,
+  source_poster_phone TEXT,
+  source_message_hash TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK (available_until IS NULL OR available_until > available_from)
@@ -220,3 +225,5 @@ CREATE INDEX IF NOT EXISTS available_vehicles_status_time_idx
   ON available_vehicles(status, available_from, available_until);
 CREATE INDEX IF NOT EXISTS available_vehicles_user_created_idx
   ON available_vehicles(user_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS available_vehicles_source_message_hash_unique
+  ON available_vehicles(source_message_hash) WHERE source_message_hash IS NOT NULL;

@@ -18,7 +18,7 @@ const helpers = [
 
 const production = new Function(
   helpers +
-  "\nreturn {hasWhatsAppPickupDropLabels,isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,isWhatsAppPendingReviewMessage,parseWhatsAppDutyForAutoPublish,formatWhatsAppDutyTimeAmPm,isPickCabStructuredBooking};"
+  "\nreturn {hasWhatsAppPickupDropLabels,isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,isWhatsAppPendingReviewMessage,parseWhatsAppDutyForAutoPublish,parseWhatsAppAvailableVehicle,formatWhatsAppDutyTimeAmPm,isPickCabStructuredBooking};"
 )();
 
 const now = new Date("2026-12-10T12:00:00Z"); // 17:30 IST
@@ -41,6 +41,29 @@ for (const message of availabilityMessages) {
   assert.equal(production.isWhatsAppDutyRequestMessage(message), false, message);
   assert.equal(production.isWhatsAppPendingReviewMessage(message), false, message);
 }
+
+// Availability posts now go to Available Vehicles, not Duties or Pending Review.
+// The first city is the location where the vehicle is offered from.
+const availableVehicleCases = [
+  ["Vehicle available Jaipur to Delhi Innova 9414212892", "Jaipur", "Innova"],
+  ["Gadi uplabdh hai Jaipur to Delhi 9414212892", "Jaipur", "Any Vehicle"],
+  ["Gadi khali ja rahi hai Jaipur to Delhi 9414212892", "Jaipur", "Any Vehicle"],
+  ["गाड़ी खाली जा रही है जयपुर से दिल्ली 9414212892", "जयपुर", "Any Vehicle"],
+  ["AVAILABLE AVAILABLE\\nMandawa to Jaipur Airport\\nTaxi Ertiga\\nOne way drop\\nToday\\nTime 11:00\\n9414213750", "Mandawa", "Ertiga"]
+];
+for (const [message, expectedCity, expectedVehicle] of availableVehicleCases) {
+  const parsed = production.parseWhatsAppAvailableVehicle(message, "");
+  assert.equal(parsed.complete, true, JSON.stringify({message,parsed}));
+  assert.equal(parsed.city, expectedCity, message);
+  assert.equal(parsed.vehicleType, expectedVehicle, message);
+  assert.equal(parsed.contactPhone, message.match(/[6-9]\\d{9}/)?.[0] || "", message);
+}
+const availabilityWithoutContact = production.parseWhatsAppAvailableVehicle(
+  "Current free Ertiga in Delhi but exchange only", ""
+);
+assert.equal(availabilityWithoutContact.complete, false);
+assert.equal(availabilityWithoutContact.reason, "missing_contact");
+assert.equal(availabilityWithoutContact.city, "Delhi");
 
 // Complete, explicit route-based requirements are eligible for auto-publish.
 const validMessages = [

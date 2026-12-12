@@ -111,6 +111,32 @@ async function ensureWhatsAppDutySchema() {
   }
   return whatsappDutySchemaPromise;
 }
+ 
+// Lazy, additive schema setup for WhatsApp availability posts. Existing marketplace rows are preserved.
+let whatsappAvailableVehicleSchemaPromise = null;
+async function ensureWhatsAppAvailableVehicleSchema() {
+  if (!whatsappAvailableVehicleSchemaPromise) {
+    whatsappAvailableVehicleSchemaPromise = (async () => {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SELECT pg_advisory_xact_lock($1)", [741029319]);
+        await client.query("ALTER TABLE available_vehicles ADD COLUMN IF NOT EXISTS source_type TEXT");
+        await client.query("ALTER TABLE available_vehicles ADD COLUMN IF NOT EXISTS source_group TEXT");
+        await client.query("ALTER TABLE available_vehicles ADD COLUMN IF NOT EXISTS source_poster_name TEXT");
+        await client.query("ALTER TABLE available_vehicles ADD COLUMN IF NOT EXISTS source_poster_phone TEXT");
+        await client.query("ALTER TABLE available_vehicles ADD COLUMN IF NOT EXISTS source_message_hash TEXT");
+        await client.query("CREATE UNIQUE INDEX IF NOT EXISTS available_vehicles_source_message_hash_unique ON available_vehicles(source_message_hash) WHERE source_message_hash IS NOT NULL");
+        await client.query("COMMIT");
+      } catch (error) {
+        try { await client.query("ROLLBACK"); } catch (_) {}
+        throw error;
+      } finally { client.release(); }
+    })().catch((error) => { whatsappAvailableVehicleSchemaPromise = null; throw error; });
+  }
+  return whatsappAvailableVehicleSchemaPromise;
+}
+
 // Legacy referral codes remain valid after switching the displayed code to the user's mobile number.
 let referralCodeAliasSchemaPromise = null;
 async function ensureReferralCodeAliasSchema() {
@@ -1386,6 +1412,82 @@ function isWhatsAppPendingReviewMessage(value) {
   // Availability posts are ignored. Pending Review is reserved for genuine duty requests.
   return false;
 }
+
+function cleanWhatsAppAvailableVehicleCity(value) {
+  return String(value || "")
+    .replace(/(?:\+?91[\s-]?)?[6-9](?:[\s-]?\d){9}/g, " ")
+    .replace(/\b(?:vehicle|vehicles|car|cab|taxi|gaadi|gadi|available|availability|free|ready|reddy|redy|empty|vacant|khali|khaali|uplabdh|standing|parked|current|from|in|at|location|city|pickup|drop|booking|bookings|book|required|requirement|requirements|need|needed|chahiye|chaiye|one|way|round|trip|local|today|tomorrow|morning|evening|night|time|date|contact|call|phone|mobile|number|only|but|exchange|if|anyone|any|koi|kisi|ho|hai|h|he|ja|rahi|raha|rahe|rhi|going|coming|seat|seater|xl|six)\b/giu, " ")
+    .replace(/\b(?:innova|crysta|hycross|ertiga|ertica|ertika|artiga|dzire|dizire|desire|dezire|sedan|sadan|sedaan|suv|swift|tempo|tampu|tampo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar|kia|hyundai|aura|volvo|hatchback)\b/giu, " ")
+    .replace(/(?:गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|उपलब्ध|खाली|फ्री|अवेलेबल|अवैलेबल|रेडी|खड़ी|खड़ी|खड़ा|जा रही है|जा रहा है|आ रही है|आ रहा है|रही|रहा|रहे|है|में|संपर्क|कॉल|आज|कल|सुबह|शाम|रात|वन वे|राउंड ट्रिप)/giu, " ")
+    .replace(/[^\p{L}\p{M}\s.'-]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[\s.'-]+|[\s.'-]+$/g, "")
+    .slice(0, 120);
+}
+
+function extractWhatsAppAvailableVehicleCity(value) {
+  const lines = String(value || "").normalize("NFKC").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  // Prefer an explicit location label such as "available in Jaipur" or "City: Jaipur".
+  for (const line of lines) {
+    const locationMatch = line.match(/(?:\b(?:available\s+in|in|at|from|location|city|pickup)\b|में)\s*[:=-]?\s*([\p{L}][\p{L}\p{M} .'-]{1,70})/iu);
+    if (!locationMatch) continue;
+    const beforeRoute = locationMatch[1].split(/(?:\bto\b|\btu\b|\bse\b|से|->|→|➜)/iu)[0];
+    const city = cleanWhatsAppAvailableVehicleCity(beforeRoute);
+    if (city && city.split(/\s+/).length <= 5) {
+      return city.split(/\s+/).map(word => {
+        const chars = [...word];
+        return chars.length ? chars[0].toLocaleUpperCase("en-IN") + chars.slice(1).join("") : word;
+      }).join(" ");
+    }
+  }
+  // For a route advertisement, the vehicle is considered available from its first city.
+  for (const line of lines) {
+    const route = /(?:\bto\b|\btu\b|\bse\b|से|->|→|➜)/iu.exec(line);
+    if (!route) continue;
+    const city = cleanWhatsAppAvailableVehicleCity(line.slice(0, route.index));
+    if (city && city.split(/\s+/).length <= 5) {
+      return city.split(/\s+/).map(word => {
+        const chars = [...word];
+        return chars.length ? chars[0].toLocaleUpperCase("en-IN") + chars.slice(1).join("") : word;
+      }).join(" ");
+    }
+  }
+  // Finally support short posts such as "Available vehicle Jaipur" without a route label.
+  for (const line of lines) {
+    const city = cleanWhatsAppAvailableVehicleCity(line);
+    if (city && city.split(/\s+/).length <= 4) {
+      return city.split(/\s+/).map(word => {
+        const chars = [...word];
+        return chars.length ? chars[0].toLocaleUpperCase("en-IN") + chars.slice(1).join("") : word;
+      }).join(" ");
+    }
+  }
+  return "";
+}
+
+function parseWhatsAppAvailableVehicle(value, senderPhone = "") {
+  if (!isWhatsAppAvailableVehicleMessage(value)) {
+    return { complete: false, reason: "not_an_availability_post" };
+  }
+  const contactPhone = extractIndianMobile(value) || extractIndianMobile(senderPhone) || "";
+  const city = extractWhatsAppAvailableVehicleCity(value);
+  const dutyParsed = parseWhatsAppDutyForAutoPublish(value, contactPhone || senderPhone);
+  const vehicleType = String(dutyParsed?.vehicleType || "").trim() || "Any Vehicle";
+  const seatMatch = String(value || "").match(/\b([1-9]|[1-4]\d|50)\s*(?:seater|seat)\b|([1-9]|[1-4]\d|50)\s*सीटर/i);
+  const seats = seatMatch ? Number(seatMatch[1] || seatMatch[2]) : 4;
+  if (!city) return { complete: false, reason: "missing_city", city: "", vehicleType, contactPhone };
+  if (!contactPhone) return { complete: false, reason: "missing_contact", city, vehicleType, contactPhone: "" };
+  return {
+    complete: true,
+    city,
+    vehicleType,
+    vehicleModel: vehicleType === "Any Vehicle" ? "" : vehicleType,
+    seats,
+    contactPhone
+  };
+}
+
 function cleanWhatsAppPosterName(value) {
   let name = String(value || "").trim();
   if (!name) return null;
@@ -2421,6 +2523,59 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
   return { published: true, dutyId, duplicate: !inserted };
 }
 
+
+async function autoPublishWhatsAppAvailableVehicle({ message, groupName, senderName, senderPhone, ownerUserId = null }) {
+  const parsed = parseWhatsAppAvailableVehicle(message, senderPhone);
+  if (!parsed.complete) return { published: false, reason: parsed.reason || "incomplete_vehicle_post" };
+
+  let userId = ownerUserId;
+  if (!userId) {
+    const vendorPhone = String(process.env.WHATSAPP_VENDOR_PHONE || "").replace(/\D/g, "").slice(-10);
+    if (!/^[6-9]\d{9}$/.test(vendorPhone)) {
+      return { published: false, reason: "vendor_not_configured" };
+    }
+    const vendor = await pool.query(
+      "SELECT id FROM users WHERE right(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'),10)=$1 AND role_mode IN ('vendor','both') LIMIT 2",
+      [vendorPhone]
+    );
+    if (vendor.rowCount !== 1) return { published: false, reason: "vendor_account_mismatch" };
+    userId = vendor.rows[0].id;
+  }
+
+  await ensureWhatsAppAvailableVehicleSchema();
+  const sourceHash = createWhatsAppSourceMessageHash(message, parsed.contactPhone);
+  const inserted = await pool.query(
+    "INSERT INTO available_vehicles(user_id,vehicle_type,vehicle_model,registration_number,city,seats,available_from,available_until,notes,status,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash) " +
+    "VALUES($1,$2,$3,'',$4,$5,now(),NULL,$6,'available','whatsapp',$7,$8,$9,$10) " +
+    "ON CONFLICT (source_message_hash) WHERE source_message_hash IS NOT NULL DO NOTHING RETURNING id,city,vehicle_type",
+    [
+      userId, parsed.vehicleType, parsed.vehicleModel, parsed.city, parsed.seats,
+      String(message || "").slice(0, 800), String(groupName || "").slice(0, 180),
+      getWhatsAppPosterName(senderName, groupName), parsed.contactPhone, sourceHash
+    ]
+  );
+  if (!inserted.rowCount) {
+    const existing = await pool.query(
+      "SELECT id,city,vehicle_type FROM available_vehicles WHERE source_message_hash=$1 LIMIT 1",
+      [sourceHash]
+    );
+    return {
+      published: true,
+      duplicate: true,
+      vehicleId: existing.rows[0]?.id || null,
+      city: existing.rows[0]?.city || parsed.city,
+      vehicleType: existing.rows[0]?.vehicle_type || parsed.vehicleType
+    };
+  }
+  return {
+    published: true,
+    duplicate: false,
+    vehicleId: inserted.rows[0].id,
+    city: inserted.rows[0].city,
+    vehicleType: inserted.rows[0].vehicle_type
+  };
+}
+
 async function notifyWhatsAppAdminUser(title, body, extraData = {}) {
   const vendorPhone = String(process.env.WHATSAPP_VENDOR_PHONE || "").replace(/\D/g, "").slice(-10);
   if (!/^[6-9]\d{9}$/.test(vendorPhone)) {
@@ -2476,10 +2631,26 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
     const senderPhone = String(req.body.senderPhone || "").replace(/\D/g,"").slice(-10);
     const message = String(req.body.message || req.body.messageText || "").trim().slice(0,5000);
     if (!groupName || !message) return res.status(400).json({error:"WhatsApp group and message are required"});
+    const isAvailabilityAdvertisement = isWhatsAppAvailableVehicleMessage(message);
+    if (isAvailabilityAdvertisement) {
+      const availableVehicle = await autoPublishWhatsAppAvailableVehicle({
+        message, groupName, senderName, senderPhone
+      });
+      if (!availableVehicle.published) {
+        return res.json({
+          ok: true, ignored: true, availableVehicle: false,
+          reason: availableVehicle.reason || "Vehicle post needs a city and contact number."
+        });
+      }
+      return res.status(availableVehicle.duplicate ? 200 : 201).json({
+        ok: true, availableVehicle: true, imported: !availableVehicle.duplicate,
+        duplicate: availableVehicle.duplicate, vehicleId: availableVehicle.vehicleId,
+        city: availableVehicle.city, vehicleType: availableVehicle.vehicleType
+      });
+    }
     const contactPhone = extractIndianMobile(message) || extractIndianMobile(senderPhone);
     const hash = createWhatsAppSourceMessageHash(message, contactPhone || senderPhone);
-    const isAvailabilityAdvertisement = isWhatsAppAvailableVehicleMessage(message);
-    const isDutyRequest = !isAvailabilityAdvertisement && isWhatsAppDutyRequestMessage(message);
+    const isDutyRequest = isWhatsAppDutyRequestMessage(message);
     const parsed = isDutyRequest ? parseWhatsAppDutyForAutoPublish(message, senderPhone) : null;
     const shouldAutoPublish = Boolean(parsed?.complete);
 
@@ -2677,7 +2848,20 @@ app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
     const message = String(req.body.message || "").trim().slice(0, 5000);
     if (!groupName || !message) return res.status(400).json({ error: "WhatsApp group and message are required" });
     if (isWhatsAppAvailableVehicleMessage(message)) {
-      return res.json({ ok: true, ignored: true, reason: "Available vehicle information is not a duty and was not published" });
+      const availableVehicle = await autoPublishWhatsAppAvailableVehicle({
+        message, groupName, senderName, senderPhone, ownerUserId: req.auth.user_id
+      });
+      if (!availableVehicle.published) {
+        return res.json({
+          ok: true, ignored: true, availableVehicle: false,
+          reason: availableVehicle.reason || "Vehicle post needs a city and contact number."
+        });
+      }
+      return res.status(availableVehicle.duplicate ? 200 : 201).json({
+        ok: true, availableVehicle: true, imported: !availableVehicle.duplicate,
+        duplicate: availableVehicle.duplicate, vehicleId: availableVehicle.vehicleId,
+        city: availableVehicle.city, vehicleType: availableVehicle.vehicleType
+      });
     }
 
     const parsed = parseWhatsAppDutyForAutoPublish(message, senderPhone);
@@ -2833,11 +3017,13 @@ app.post("/api/duties/:id/report",requireAuth,async(req,res,next)=>{try{if(!/^\d
 // Available Vehicles marketplace. Users can post, view and manage vehicles that are free.
 app.get("/api/vehicles/available", requireAuth, async (req, res, next) => {
   try {
+    await ensureWhatsAppAvailableVehicleSchema();
     const city = String(req.query.city || "").trim().slice(0, 120);
     const result = await pool.query(
       "SELECT v.id,v.user_id,v.vehicle_type,v.vehicle_model,v.registration_number," +
       "v.city,v.seats,v.available_from,v.available_until,v.notes,v.created_at," +
-      "u.name AS owner_name,u.phone AS owner_phone,(v.user_id=$2) AS is_owner " +
+      "COALESCE(NULLIF(v.source_poster_name,''),u.name) AS owner_name," +
+      "COALESCE(NULLIF(v.source_poster_phone,''),u.phone) AS owner_phone,(v.user_id=$2) AS is_owner " +
       "FROM available_vehicles v JOIN users u ON u.id=v.user_id " +
       "WHERE v.status='available' AND v.available_from <= now() " +
       "AND (v.available_until IS NULL OR v.available_until > now()) " +
@@ -2853,6 +3039,7 @@ app.get("/api/vehicles/available", requireAuth, async (req, res, next) => {
 
 app.get("/api/vehicles/available/mine", requireAuth, async (req, res, next) => {
   try {
+    await ensureWhatsAppAvailableVehicleSchema();
     const result = await pool.query(
       "SELECT id,vehicle_type,vehicle_model,registration_number,city,seats," +
       "available_from,available_until,notes,status,created_at,updated_at " +
