@@ -2081,6 +2081,16 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
 
   if (!parsed.pickupCity || !parsed.dropCity) {
     const vehiclePrefix = /^(?:kia|kia|innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|artiga|dzire|desire|dezire|ciaz|swift|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|xcent|aura|ciaz|eeco|carens|clavis|xl6|bolero|sedan|sadan|sedaan|suv|hatchback|xylo|wagonr|alto|celerio|scorpio|fortuner|xuv(?:\s*700|\s*500)?|thar|small\s+car|mini\s*bus|bus)\s+/i;
+    // Route destinations may include a parenthetical locality, e.g. "Jaipur to Delhi (Nangloi)".
+    const parentheticalRoute = flat.match(/([\p{L}][\p{L} .'-]{1,40}?)\s+to\s+([\p{L}][\p{L} .'-]{1,40}?)\s*\(([^)]{2,40})\)/iu);
+    if (parentheticalRoute) {
+      const candidatePickup = cleanPlace(parentheticalRoute[1]);
+      const candidateDrop = cleanPlace(parentheticalRoute[2] + " " + parentheticalRoute[3]);
+      if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
+        parsed.pickupCity = candidatePickup;
+        parsed.dropCity = candidateDrop;
+      }
+    }
     // An explicit Route: line is authoritative; ignore unrelated header text
     // such as "EXPRESS FOOD to BSNL Store" from the notification wrapper.
     const explicitRouteLines = lines.filter(line => /^(?:route|रूट)\s*[-:：]/i.test(line));
