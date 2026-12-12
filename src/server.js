@@ -2185,7 +2185,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   const matchedVehicles = [];
   for (const [rx, value] of vehicles) {
     if (!rx.test(flat)) continue;
-    if (value === "Innova" && /\binnova\s*(?:crysta|hycross)\b/i.test(flat)) continue;
+    if (value === "Innova" && (/\binnova\s*(?:crysta|hycross)\b/i.test(flat) || /इनोवा\s*क्रिस्टा/u.test(flat))) continue;
     matchedVehicles.push(value);
   }
   const uniqueVehicles = [...new Set(matchedVehicles)];
