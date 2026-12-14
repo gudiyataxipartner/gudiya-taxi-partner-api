@@ -1377,7 +1377,15 @@ function isUrgentWhatsAppDutyRequest(value) {
 }
 
 function isWhatsAppDutyRequestMessage(value) {
-  const message = normalizeWhatsAppMessageForDedup(value).replace(/([^\s])\s*[.,;:]\s*(?:se|to|tu|से|થી|टु|टू)\s*[.,;:]?(?=\s|$)/giu, "$1 to ");
+  const message = normalizeWhatsAppMessageForDedup(value)
+    // URLs are metadata, not evidence that the message asks for a taxi.
+    // Otherwise a promotional app link containing "taxi" can make a PSA look like a vehicle request.
+    .replace(/(?:https?:\/\/|www\.)\S+/giu, " ")
+    // Generic group appeals are not pickup/drop routes.
+    .replace(/सभी\s+(?:भाइयों|साथियों|दोस्तों)\s+से\s+(?:निवेदन|अनुरोध)\s+(?:है)?/giu, " ")
+    .replace(/([^\s])\s*[.,;:]\s*(?:se|to|tu|से|થી|टु|टू)\s*[.,;:]?(?=\s|$)/giu, "$1 to ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!message || isWhatsAppAvailableVehicleMessage(value)) return false;
   // Recognize clear commercial website-making promotions, not ordinary taxi duties.
   // This guard is narrow: website + business + create/build + explicit advertised price.

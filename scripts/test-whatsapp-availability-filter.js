@@ -484,6 +484,25 @@ assert.equal(production.isWhatsAppDutyRequestMessage(googleBookingPromotion), fa
 assert.equal(production.getWhatsAppInboxMessageType(googleBookingPromotion), "other");
 assert.equal(production.getWhatsAppInboxInitialStatus(googleBookingPromotion), "ignored");
 
+
+// WhatsApp group announcements that promote the app must never become trips.
+// A URL containing "taxi" is not a vehicle request, and "सभी भाइयों से निवेदन है"
+// is a group appeal, not a pickup-to-drop route.
+const appPromotionMessage = "📷 🚨 सबसे पहले Booking पानी है? तो App डाउनलोड करें! 🚖\n\nसभी भाइयों से निवेदन है 🙏\n\nअब नई All India One Way और Round Trip Bookings लगभग 10 मिनट बाद ही WhatsApp Groups में शेयर होंगी।\n\n⏳ 10 मिनट पहले Booking पाने का मौका न गंवाएं!\n\n📲 आज ही App डाउनलोड करें।\nhttps://play.google.com/store/apps/details?id=com.taxi.call_taxi_partner\n📲 I phone user download now\nhttps://apps.apple.com/in/app/gora-cabs/id6840905228\n📌 Whatsapp chanal all india\nhttps://whatsapp.com/channel/0029VbDwXMVGk1FpeB05Fo3Q\n🎥 Youtube Link\nhttps://youtube.com/@gorataxipartner\n🖇️ WhatsApp community\nhttps://chat.whatsapp.com/KInGBxSqAoOCn0qyXOSRE5\n🆔 Instagram\nhttps://www.instagram.com/gorataxi.india\nHelpline - 9694991963\n@all";
+assert.equal(production.isWhatsAppDutyRequestMessage(appPromotionMessage), false);
+assert.equal(production.getWhatsAppInboxMessageType(appPromotionMessage), "other");
+assert.equal(production.getWhatsAppInboxInitialStatus(appPromotionMessage), "ignored");
+assert.equal(production.isWhatsAppPendingReviewMessage(appPromotionMessage), false);
+
+const genericGroupAppeal = "सभी भाइयों से निवेदन है 🙏\nअब नई One Way और Round Trip Bookings 10 मिनट बाद शेयर होंगी।\nHelpline 9694991963";
+assert.equal(production.isWhatsAppDutyRequestMessage(genericGroupAppeal), false);
+assert.equal(production.getWhatsAppInboxInitialStatus(genericGroupAppeal), "ignored");
+
+// A real trip remains a duty even when an app-promotion footer is appended.
+const realDutyWithAppFooter = "REQUIRED\nPickup: Jaipur\nDrop: Delhi\nVehicle: Innova\nOne Way Drop\nDate: 15/12/2026\nTime: 8:00 AM\nContact: 9414212892\nआज ही App डाउनलोड करें https://play.google.com/store/apps/details?id=com.taxi.call_taxi_partner";
+assert.equal(production.isWhatsAppDutyRequestMessage(realDutyWithAppFooter), true);
+assert.equal(production.getWhatsAppInboxMessageType(realDutyWithAppFooter), "duty");
+
 // Hindi booking and vehicle-need messages must remain valid duty requests.
 const hindiBookingDuty = "बुकिंग\\nJaipur se Delhi drop\\nInnova\\nकल सुबह 8 बजे\\n9414212892";
 assert.equal(production.isWhatsAppDutyRequestMessage(hindiBookingDuty), true);
