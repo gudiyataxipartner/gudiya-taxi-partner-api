@@ -2468,9 +2468,6 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     if (!parsed.dutyTime && !invalidLabeledTime && !invalidUnlabeled24HourTime) parsed.dutyTime = defaults.futureTime;
     if (!parsed.tripType) parsed.tripType = "one_way";
     if (!parsed.vehicleType || parsed.vehicleType === "Not Specified") parsed.vehicleType = "Any Vehicle";
-    if (!parsed.pickupCity) parsed.pickupCity = "Location details in message";
-    if (!parsed.dropCity) parsed.dropCity = "Destination details in message";
-    if (parsed.pickupCity.toLocaleLowerCase("en-IN") === parsed.dropCity.toLocaleLowerCase("en-IN") && parsed.tripType !== "local_booking") parsed.dropCity = "Destination details in message";
   }
   // Do not replace a malformed explicit clock such as 24:00 with the +30-minute
   // default. It is an invalid schedule and must remain in Pending Review.
