@@ -2291,6 +2291,25 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     }
   }
 
+  // Some booking requests embed the route after a written date:
+  // "ek booking h 24 December ki Mukteshwar to dehradun.....".
+  if ((!parsed.pickupCity || !parsed.dropCity) &&
+      /\b(?:booking|bookings|required|requirement|need|duty)\b|बुकिंग|चाहिए|चाहिये/i.test(flat)) {
+    for (const rawLine of lines) {
+      const embeddedDateRoute = rawLine.match(
+        /\b\d{1,2}\s+(?:january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sep|october|oct|november|nov|december|dec)\s+(?:ka|ki|ke)\s+([\p{L}\p{M}][\p{L}\p{M} .'-]{1,35}?)\s+to\.?\s+([\p{L}\p{M}][\p{L}\p{M} .'-]{1,35}?)(?=\s*(?:\.{2,}|[,;]|$))/iu
+      );
+      if (!embeddedDateRoute) continue;
+      const candidatePickup = cleanPlace(embeddedDateRoute[1]);
+      const candidateDrop = cleanPlace(embeddedDateRoute[2]);
+      if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
+        parsed.pickupCity = candidatePickup;
+        parsed.dropCity = candidateDrop;
+        break;
+      }
+    }
+  }
+
   // Some genuine group posts put "To" on a separate line between the two cities.
   // Parse only a standalone connector and two plausible adjacent place names.
   if (!parsed.pickupCity || !parsed.dropCity) {

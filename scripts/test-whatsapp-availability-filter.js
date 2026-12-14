@@ -517,6 +517,17 @@ assert.equal(hindiDropParsed.payoutRupees, "1800");
 assert.equal(hindiDropParsed.contactPhone, "7828346937");
 assert.equal(hindiDropParsed.complete, true, JSON.stringify(hindiDropParsed));
 
+// A natural-language booking with a route embedded after its written date.
+const embeddedMukteshwarBooking = "Koi bhai Mukteshwar (kumaon wala) ka rehne wala jiske pass dezire ya aura ho ek booking h 24 December ki Mukteshwar to dehradun.....jo bhi bhai Mukteshwar ka ho iss no. M call krein 7060366830";
+assert.equal(production.getWhatsAppInboxMessageType(embeddedMukteshwarBooking), "duty");
+const embeddedMukteshwarParsed = production.parseWhatsAppDutyForAutoPublish(embeddedMukteshwarBooking, "", now);
+assert.equal(embeddedMukteshwarParsed.pickupCity, "Mukteshwar");
+assert.equal(embeddedMukteshwarParsed.dropCity, "dehradun");
+assert.equal(embeddedMukteshwarParsed.vehicleType, "Any Vehicle");
+assert.equal(embeddedMukteshwarParsed.dutyDate, "2026-12-24");
+assert.equal(embeddedMukteshwarParsed.contactPhone, "7060366830");
+assert.equal(embeddedMukteshwarParsed.complete, true, JSON.stringify(embeddedMukteshwarParsed));
+
 // Hindi booking and vehicle-need messages must remain valid duty requests.
 const hindiBookingDuty = "बुकिंग\\nJaipur se Delhi drop\\nInnova\\nकल सुबह 8 बजे\\n9414212892";
 assert.equal(production.isWhatsAppDutyRequestMessage(hindiBookingDuty), true);
