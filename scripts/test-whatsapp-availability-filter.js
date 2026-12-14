@@ -382,6 +382,13 @@ assert.equal(production.isWhatsAppDutyRequestMessage(incompleteRoundTrip), true)
 const incompleteRoundTripParsed = production.parseWhatsAppDutyForAutoPublish(incompleteRoundTrip, "", new Date("2026-12-12T06:22:00Z"));
 assert.equal(incompleteRoundTripParsed.complete, true, JSON.stringify(incompleteRoundTripParsed));
 
+// Multi-stop destinations should retain cities, not fall back to placeholders.
+const multiStopDestination = "BOOKING AVAILABLE\n32 SEATER BUS\nTalegaon To Mahabaleshwar + Pratapgad\nReturn Trip\nDate: 18/12/2026\nMorning 6:00 AM\nContact: 9823332535";
+const multiStopDestinationParsed = production.parseWhatsAppDutyForAutoPublish(multiStopDestination, "", now);
+assert.equal(multiStopDestinationParsed.pickupCity, "Talegaon");
+assert.equal(multiStopDestinationParsed.dropCity, "Mahabaleshwar Pratapgad");
+assert.equal(multiStopDestinationParsed.complete, true, JSON.stringify(multiStopDestinationParsed));
+
 
 
 assert.equal(noVehicleParsed.complete, true);

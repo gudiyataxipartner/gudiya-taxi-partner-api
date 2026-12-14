@@ -2233,6 +2233,17 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         // Trim the duty descriptor after the destination so the city remains parseable.
         .replace(/\s+(?:का\s+)?(?:ड्रॉप|ड्राप|डरोप)(?=\s|$)[\s\S]*$/u, "")
         .trim();
+      // Preserve multi-stop destinations joined with "+" or "&" in the public route.
+      // Example: "Talegaon To Mahabaleshwar + Pratapgad".
+      const multiStopRoute = line.match(/^(.{2,55}?)\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू)\s+(.{2,65}?)\s*[+&]\s*(.{2,55}?)$/iu);
+      if (multiStopRoute) {
+        const candidatePickup = cleanPlace(multiStopRoute[1]);
+        const candidateDrop = cleanPlace(multiStopRoute[2] + " " + multiStopRoute[3]);
+        if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
+          routeCandidates.push({ pickup: candidatePickup, drop: candidateDrop });
+          continue;
+        }
+      }
       const match = line.match(/^(.{2,55}?)(?:\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू)\s+|\s*(?:->|→|➜)\s*)(.{2,90}?)(?=\s+(?:(?:round[\s-]*trip|return|one[\s-]*way|one[\s-]*side|local|vehicle|car|cab|taxi|time|date|payment|fare|drop|dropping|dirop|drip|pickup|booking|book|contact|call|urgent|asap|now|abhi|chahiye|खाली|चाहिए)\b|के\s+लिए|अभी|संपर्क|कॉल)|[,;]|$)/i)
         || line.match(/^(.{2,55}?)\s+[-–—]\s+(.{2,90}?)(?=\s+(?:round[\s-]*trip|return|one[\s-]*way|local|vehicle|car|cab|taxi|time|date|fare|drop|pickup|booking|contact|call|urgent)\b|[,;]|$)/i);
       if (!match) continue;
