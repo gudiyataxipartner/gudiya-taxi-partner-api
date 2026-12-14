@@ -2045,7 +2045,7 @@ function formatWhatsAppDutyTimeAmPm(value) {
 }
 
 function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()) {
-  const original = String(raw || "").normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "")
+  const original = String(raw || "").normalize("NFKC").replace(/ॐ(?=[\p{L}\p{M}])/gu, "ओं").replace(/[\u200B-\u200D\uFEFF]/g, "")
     .replace(/[➡➝➞⟶]\uFE0F?/gu, "→")
     .replace(/([^\s])\s*[.,;:]\s*(?:se|to|tu|से|થી|टु|टू)\s*[.,;:]?(?=\s|$)/giu, "$1 to ")
     .replace(/[०-९૦-૯]/gu, digit => {
@@ -2107,6 +2107,25 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   if (isPlausiblePlace(pickupLabel) && isPlausiblePlace(dropLabel)) {
     parsed.pickupCity = pickupLabel;
     parsed.dropCity = dropLabel;
+  }
+
+  // Hindi demand posts commonly write "<pickup> se <drop> DROP <vehicle/time>".
+  // Skip "via/hote hue" routes, which are handled by the multi-stop parser below.
+  if (!parsed.pickupCity || !parsed.dropCity) {
+    for (const rawLine of lines) {
+      if (/(?:hote\s+hue|through|via|होते\s+हुए)/iu.test(rawLine)) continue;
+      const hindiDropRoute = rawLine.match(
+        /^([\p{L}\p{M}][\p{L}\p{M} .'-]{1,45}?)\s+से\s+([\p{L}\p{M}][\p{L}\p{M} .'-]{1,65}?)(?=\s+(?:ड्रॉप|ड्राप|डरोप))/iu
+      );
+      if (!hindiDropRoute) continue;
+      const candidatePickup = cleanPlace(hindiDropRoute[1]);
+      const candidateDrop = cleanPlace(hindiDropRoute[2]);
+      if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
+        parsed.pickupCity = candidatePickup;
+        parsed.dropCity = candidateDrop;
+        break;
+      }
+    }
   }
   // Some group templates put the entire route on the Pickup line:
   // "Pickup: Patna Bakarganj To Kolkata Airport Drop".

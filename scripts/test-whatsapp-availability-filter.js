@@ -503,6 +503,20 @@ const realDutyWithAppFooter = "REQUIRED\nPickup: Jaipur\nDrop: Delhi\nVehicle: I
 assert.equal(production.isWhatsAppDutyRequestMessage(realDutyWithAppFooter), true);
 assert.equal(production.getWhatsAppInboxMessageType(realDutyWithAppFooter), "duty");
 
+// Hindi "से <destination> ड्रॉप <vehicle>" must not leak trailing details into the city.
+const hindiDropBooking = "Booking Booking\n\nउज्जैन से ॐकारेश्वर ड्रॉप स्विफ्ट डिजायर करियर वाली चाहिए कल सुबह 08:00 बजे पिक अप ।\n\nभाड़ा - 1800/- मात्र\n\nसंपर्क करें -\n+91 7828346937\n(ट्रैवल तांगा टूरिज्म उज्जैन)";
+assert.equal(production.getWhatsAppInboxMessageType(hindiDropBooking), "duty");
+const hindiDropParsed = production.parseWhatsAppDutyForAutoPublish(hindiDropBooking, "", now);
+assert.equal(hindiDropParsed.pickupCity, "उज्जैन");
+assert.equal(hindiDropParsed.dropCity, "ओंकारेश्वर");
+assert.equal(hindiDropParsed.vehicleType, "Dzire");
+assert.equal(hindiDropParsed.tripType, "one_way");
+assert.equal(hindiDropParsed.dutyDate, "2026-12-11");
+assert.equal(hindiDropParsed.dutyTime, "08:00");
+assert.equal(hindiDropParsed.payoutRupees, "1800");
+assert.equal(hindiDropParsed.contactPhone, "7828346937");
+assert.equal(hindiDropParsed.complete, true, JSON.stringify(hindiDropParsed));
+
 // Hindi booking and vehicle-need messages must remain valid duty requests.
 const hindiBookingDuty = "बुकिंग\\nJaipur se Delhi drop\\nInnova\\nकल सुबह 8 बजे\\n9414212892";
 assert.equal(production.isWhatsAppDutyRequestMessage(hindiBookingDuty), true);
