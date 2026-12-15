@@ -281,11 +281,16 @@ app.use(helmet());
 app.use(
   cors({
     origin(origin, callback) {
-      // Android WebView local assets can send Origin: null. Allow only that native-app
-      // origin plus an explicitly configured web origin; API routes still require auth.
+      // Android WebView local assets can send Origin: null. The Admin WebView also
+      // loads its bundled screen using the exact production API origin as base URL.
+      // Allow only those native origins and an explicitly configured web origin.
+      const allowedNativeOrigins = new Set([
+        "https://gudiya-taxi-partner-api-1.onrender.com",
+      ]);
       if (
         !origin ||
         origin === "null" ||
+        allowedNativeOrigins.has(origin) ||
         (process.env.ANDROID_APP_ORIGIN &&
           origin === process.env.ANDROID_APP_ORIGIN)
       )
