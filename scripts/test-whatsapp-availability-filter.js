@@ -884,4 +884,65 @@ assert.equal(production.isWhatsAppAvailableVehicleMessage(requiredDespiteAvailab
 assert.equal(production.isWhatsAppDutyRequestMessage(requiredDespiteAvailable), true);
 assert.equal(production.getWhatsAppInboxMessageType(requiredDespiteAvailable), "duty");
 
+
+
+// Operational safety: availability-only WhatsApp posts are acknowledged and ignored
+// before touching Neon, while genuine duty requests continue through normal import.
+const adminWhatsAppIntake = section(
+  'app.post("/api/admin/whatsapp-duties"',
+  '\\napp.get("/api/admin/whatsapp-duties"',
+  "Admin WhatsApp intake"
+);
+assert(adminWhatsAppIntake.includes('if (messageType === "available_vehicle")'));
+assert(
+  adminWhatsAppIntake.indexOf('if (messageType === "available_vehicle")') <
+  adminWhatsAppIntake.indexOf("await ensureWhatsAppInboxSchema()"),
+  "availability-only messages must be ignored before any database access"
+);
+const directWhatsAppIntake = section(
+  'app.post("/api/duties/import/whatsapp"',
+  '\\napp.post("/api/duties", requireAuth',
+  "direct WhatsApp duty import"
+);
+assert(directWhatsAppIntake.includes('messageType === "other" || messageType === "available_vehicle"'));
+assert(directWhatsAppIntake.includes("await ensureWhatsAppDutySchema()"));
+assert(directWhatsAppIntake.includes("INSERT INTO duties("));
+
+// Pending Review retries are one-shot at startup and event-triggered after a failed
+// auto-publish; they must not hold Neon awake with a permanent 30-second poll.
+const pendingRetryScheduler = section(
+  "function startWhatsAppPendingRetryScheduler()",
+  "\\n// Duty lifecycle and membership housekeeping run on a low-frequency 6-hour maintenance cycle.",
+  "Pending Review retry scheduler"
+);
+assert(!pendingRetryScheduler.includes("setInterval"));
+assert(pendingRetryScheduler.includes("void retryPendingWhatsAppDutyRows()"));
+assert(source.includes("function scheduleWhatsAppPendingRetryOnce"));
+
+// Duty expiry still runs on demand when the app reads duties; background maintenance
+// is deliberately low frequency to let Neon suspend between real app activity.
+const maintenanceScheduler = section(
+  "function startDutyAutoBookingScheduler()",
+  "\\nasync function startServerWithDatabaseRetry()",
+  "maintenance scheduler"
+);
+assert(maintenanceScheduler.includes("6 * 60 * 60 * 1000"));
+assert(source.includes("async function ensureExpiredDutiesBooked()"));
+
+// Every retention delete/redaction archives the full source row transactionally first.
+const dutyRetentionCleanup = section(
+  "async function cleanupOldTerminalDutiesIfDue()",
+  "\\nlet dutyExpiryOnDemandPromise",
+  "duty retention cleanup"
+);
+const inboxRetentionCleanup = section(
+  "async function cleanupWhatsAppInboxHistoryIfDue()",
+  "\\nasync function getLatestMembershipGlobalResetAt()",
+  "WhatsApp retention cleanup"
+);
+assert(dutyRetentionCleanup.includes("INSERT INTO admin_data_archive"));
+assert(inboxRetentionCleanup.includes("INSERT INTO admin_data_archive"));
+assert(source.includes('admin_data_archive: "SELECT * FROM admin_data_archive ORDER BY archived_at DESC, id DESC"'));
+assert(fs.readFileSync("schema.sql", "utf8").includes("CREATE TABLE IF NOT EXISTS admin_data_archive"));
+
 console.log("WhatsApp import safety regression tests passed.");
