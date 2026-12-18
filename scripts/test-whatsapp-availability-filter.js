@@ -890,7 +890,7 @@ assert.equal(production.getWhatsAppInboxMessageType(requiredDespiteAvailable), "
 // before touching Neon, while genuine duty requests continue through normal import.
 const adminWhatsAppIntake = section(
   'app.post("/api/admin/whatsapp-duties"',
-  '\\napp.get("/api/admin/whatsapp-duties"',
+  '\napp.get("/api/admin/whatsapp-duties"',
   "Admin WhatsApp intake"
 );
 assert(adminWhatsAppIntake.includes('if (messageType === "available_vehicle")'));
@@ -901,7 +901,7 @@ assert(
 );
 const directWhatsAppIntake = section(
   'app.post("/api/duties/import/whatsapp"',
-  '\\napp.post("/api/duties", requireAuth',
+  '\napp.post("/api/duties", requireAuth',
   "direct WhatsApp duty import"
 );
 assert(directWhatsAppIntake.includes('messageType === "other" || messageType === "available_vehicle"'));
@@ -912,7 +912,7 @@ assert(directWhatsAppIntake.includes("INSERT INTO duties("));
 // auto-publish; they must not hold Neon awake with a permanent 30-second poll.
 const pendingRetryScheduler = section(
   "function startWhatsAppPendingRetryScheduler()",
-  "\\n// Duty lifecycle and membership housekeeping run on a low-frequency 6-hour maintenance cycle.",
+  "\n// Duty lifecycle and membership housekeeping run on a low-frequency 6-hour maintenance cycle.",
   "Pending Review retry scheduler"
 );
 assert(!pendingRetryScheduler.includes("setInterval"));
@@ -923,7 +923,7 @@ assert(source.includes("function scheduleWhatsAppPendingRetryOnce"));
 // is deliberately low frequency to let Neon suspend between real app activity.
 const maintenanceScheduler = section(
   "function startDutyAutoBookingScheduler()",
-  "\\nasync function startServerWithDatabaseRetry()",
+  "\nasync function startServerWithDatabaseRetry()",
   "maintenance scheduler"
 );
 assert(maintenanceScheduler.includes("6 * 60 * 60 * 1000"));
@@ -932,12 +932,12 @@ assert(source.includes("async function ensureExpiredDutiesBooked()"));
 // Every retention delete/redaction archives the full source row transactionally first.
 const dutyRetentionCleanup = section(
   "async function cleanupOldTerminalDutiesIfDue()",
-  "\\nlet dutyExpiryOnDemandPromise",
+  "\nlet dutyExpiryOnDemandPromise",
   "duty retention cleanup"
 );
 const inboxRetentionCleanup = section(
   "async function cleanupWhatsAppInboxHistoryIfDue()",
-  "\\nasync function getLatestMembershipGlobalResetAt()",
+  "\nasync function getLatestMembershipGlobalResetAt()",
   "WhatsApp retention cleanup"
 );
 assert(dutyRetentionCleanup.includes("INSERT INTO admin_data_archive"));
