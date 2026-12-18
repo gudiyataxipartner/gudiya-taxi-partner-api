@@ -941,6 +941,18 @@ const inboxRetentionCleanup = section(
   "WhatsApp retention cleanup"
 );
 assert(dutyRetentionCleanup.includes("INSERT INTO admin_data_archive"));
+for (const linkedTable of [
+  "duty_events",
+  "duty_reports",
+  "member_ratings",
+  "user_favorite_duties",
+  "admin_whatsapp_duty_inbox",
+  "duplicate_duty_alerts",
+  "member_reports",
+  "whatsapp_duty_imports"
+]) {
+  assert(dutyRetentionCleanup.includes("SELECT '" + linkedTable + "'"), "linked records must be archived: " + linkedTable);
+}
 assert(inboxRetentionCleanup.includes("INSERT INTO admin_data_archive"));
 assert(source.includes('admin_data_archive: "SELECT * FROM admin_data_archive ORDER BY archived_at DESC, id DESC"'));
 assert(fs.readFileSync("schema.sql", "utf8").includes("CREATE TABLE IF NOT EXISTS admin_data_archive"));
