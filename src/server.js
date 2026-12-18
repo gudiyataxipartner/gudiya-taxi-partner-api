@@ -2796,7 +2796,7 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
     }
     if(result.rowCount&&initialStatus==="pending"&&!autoPublish?.published){
       await recordWhatsAppAdminNotification(
-        isAvailabilityAdvertisement?"WhatsApp Available Vehicle संदेश Admin चयन के लिए Pending Review में":"WhatsApp ड्यूटी जाँच के लिए Pending Review में",
+        "WhatsApp ड्यूटी जाँच के लिए Pending Review में",
         groupName+" — "+message.slice(0,760),"whatsapp_pending"
       );
     } else if (result.rowCount && autoPublish?.published) {
@@ -5506,7 +5506,7 @@ function startWhatsAppPendingRetryScheduler() {
   });
 }
 
-// Duty lifecycle and membership housekeeping remain on their existing 60-second scheduler.
+// Duty lifecycle and membership housekeeping run on a low-frequency 6-hour maintenance cycle.
 function startDutyAutoBookingScheduler() {
   if (dutyAutoBookingTimer) return;
   const run = async () => {
