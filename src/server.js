@@ -827,6 +827,7 @@ app.get("/api/admin/backup/export", requireAdmin, async (_req, res, next) => {
       referral_reward_events: "SELECT * FROM referral_reward_events ORDER BY id",
       admin_membership_overrides: "SELECT * FROM admin_membership_overrides ORDER BY user_id",
       admin_notifications: "SELECT * FROM admin_notifications ORDER BY id",
+      admin_data_archive: "SELECT * FROM admin_data_archive ORDER BY archived_at DESC, id DESC",
     };
     for (const [table, query] of Object.entries(queries)) {
       const exists = await pool.query("SELECT to_regclass($1) AS name", ["public." + table]);
@@ -960,44 +961,139 @@ async function cleanupWhatsAppInboxHistoryIfDue() {
       return;
     }
 
-    const currentInboxIgnored = await client.query(
-      "DELETE FROM admin_whatsapp_duties WHERE status='ignored' AND created_at < now() - INTERVAL '30 days'"
-    );
-    const currentInboxArchived = await client.query(
-      `UPDATE admin_whatsapp_duties
-          SET message_text='[Original WhatsApp message archived after 90 days]',
-              sender_name=NULL,
-              sender_phone=NULL
+    // Archive complete source rows inside this transaction before deleting ignored history.
+    const currentInboxIgnored = await client.query(`
+      WITH rows_to_archive AS (
+        SELECT * FROM admin_whatsapp_duties
+        WHERE status='ignored' AND created_at < now() - INTERVAL '30 days'
+        FOR UPDATE
+      ),
+      archived_rows AS (
+        INSERT INTO admin_data_archive(source_table, source_record_id, archive_reason, record_data)
+        SELECT 'admin_whatsapp_duties', src.id::text, 'ignored-row-retention-30d', to_jsonb(src)
+        FROM rows_to_archive src
+        ON CONFLICT (source_table, source_record_id, archive_reason)
+        DO UPDATE SET record_data=EXCLUDED.record_data, archived_at=now()
+        RETURNING source_record_id
+      )
+      DELETE FROM admin_whatsapp_duties target
+      USING archived_rows archived
+      WHERE target.id::text=archived.source_record_id
+      RETURNING target.id
+    `);
+    // Published message bodies are archived before the live inbox copy is redacted.
+    const currentInboxArchived = await client.query(`
+      WITH rows_to_archive AS (
+        SELECT * FROM admin_whatsapp_duties
         WHERE status='published'
           AND created_at < now() - INTERVAL '90 days'
-          AND message_text <> '[Original WhatsApp message archived after 90 days]'`
-    );
+          AND message_text <> '[Original WhatsApp message archived after 90 days]'
+        FOR UPDATE
+      ),
+      archived_rows AS (
+        INSERT INTO admin_data_archive(source_table, source_record_id, archive_reason, record_data)
+        SELECT 'admin_whatsapp_duties', src.id::text, 'published-message-redaction-90d', to_jsonb(src)
+        FROM rows_to_archive src
+        ON CONFLICT (source_table, source_record_id, archive_reason)
+        DO UPDATE SET record_data=EXCLUDED.record_data, archived_at=now()
+        RETURNING source_record_id
+      )
+      UPDATE admin_whatsapp_duties target
+      SET message_text='[Original WhatsApp message archived after 90 days]',
+          sender_name=NULL,
+          sender_phone=NULL
+      FROM archived_rows archived
+      WHERE target.id::text=archived.source_record_id
+      RETURNING target.id
+    `);
 
-    // Older import tables are retained for compatibility. Apply the same rules without touching pending rows.
-    const legacyIgnored = await client.query(
-      "DELETE FROM whatsapp_duty_imports WHERE status='ignored' AND created_at < now() - INTERVAL '30 days'"
-    );
-    const legacyArchived = await client.query(
-      `UPDATE whatsapp_duty_imports
-          SET message_text='[Original WhatsApp message archived after 90 days]',
-              sender_name='',
-              sender_phone=''
+    // Older import tables are retained for compatibility. Archive before applying the same retention rules.
+    const legacyIgnored = await client.query(`
+      WITH rows_to_archive AS (
+        SELECT * FROM whatsapp_duty_imports
+        WHERE status='ignored' AND created_at < now() - INTERVAL '30 days'
+        FOR UPDATE
+      ),
+      archived_rows AS (
+        INSERT INTO admin_data_archive(source_table, source_record_id, archive_reason, record_data)
+        SELECT 'whatsapp_duty_imports', src.id::text, 'ignored-row-retention-30d', to_jsonb(src)
+        FROM rows_to_archive src
+        ON CONFLICT (source_table, source_record_id, archive_reason)
+        DO UPDATE SET record_data=EXCLUDED.record_data, archived_at=now()
+        RETURNING source_record_id
+      )
+      DELETE FROM whatsapp_duty_imports target
+      USING archived_rows archived
+      WHERE target.id::text=archived.source_record_id
+      RETURNING target.id
+    `);
+    const legacyArchived = await client.query(`
+      WITH rows_to_archive AS (
+        SELECT * FROM whatsapp_duty_imports
         WHERE status='published'
           AND created_at < now() - INTERVAL '90 days'
-          AND message_text <> '[Original WhatsApp message archived after 90 days]'`
-    );
-    const olderInboxIgnored = await client.query(
-      "DELETE FROM admin_whatsapp_duty_inbox WHERE status='ignored' AND created_at < now() - INTERVAL '30 days'"
-    );
-    const olderInboxArchived = await client.query(
-      `UPDATE admin_whatsapp_duty_inbox
-          SET message_text='[Original WhatsApp message archived after 90 days]',
-              sender_name=NULL,
-              sender_phone=NULL
+          AND message_text <> '[Original WhatsApp message archived after 90 days]'
+        FOR UPDATE
+      ),
+      archived_rows AS (
+        INSERT INTO admin_data_archive(source_table, source_record_id, archive_reason, record_data)
+        SELECT 'whatsapp_duty_imports', src.id::text, 'published-message-redaction-90d', to_jsonb(src)
+        FROM rows_to_archive src
+        ON CONFLICT (source_table, source_record_id, archive_reason)
+        DO UPDATE SET record_data=EXCLUDED.record_data, archived_at=now()
+        RETURNING source_record_id
+      )
+      UPDATE whatsapp_duty_imports target
+      SET message_text='[Original WhatsApp message archived after 90 days]',
+          sender_name='',
+          sender_phone=''
+      FROM archived_rows archived
+      WHERE target.id::text=archived.source_record_id
+      RETURNING target.id
+    `);
+    const olderInboxIgnored = await client.query(`
+      WITH rows_to_archive AS (
+        SELECT * FROM admin_whatsapp_duty_inbox
+        WHERE status='ignored' AND created_at < now() - INTERVAL '30 days'
+        FOR UPDATE
+      ),
+      archived_rows AS (
+        INSERT INTO admin_data_archive(source_table, source_record_id, archive_reason, record_data)
+        SELECT 'admin_whatsapp_duty_inbox', src.id::text, 'ignored-row-retention-30d', to_jsonb(src)
+        FROM rows_to_archive src
+        ON CONFLICT (source_table, source_record_id, archive_reason)
+        DO UPDATE SET record_data=EXCLUDED.record_data, archived_at=now()
+        RETURNING source_record_id
+      )
+      DELETE FROM admin_whatsapp_duty_inbox target
+      USING archived_rows archived
+      WHERE target.id::text=archived.source_record_id
+      RETURNING target.id
+    `);
+    const olderInboxArchived = await client.query(`
+      WITH rows_to_archive AS (
+        SELECT * FROM admin_whatsapp_duty_inbox
         WHERE status='published'
           AND created_at < now() - INTERVAL '90 days'
-          AND message_text <> '[Original WhatsApp message archived after 90 days]'`
-    );
+          AND message_text <> '[Original WhatsApp message archived after 90 days]'
+        FOR UPDATE
+      ),
+      archived_rows AS (
+        INSERT INTO admin_data_archive(source_table, source_record_id, archive_reason, record_data)
+        SELECT 'admin_whatsapp_duty_inbox', src.id::text, 'published-message-redaction-90d', to_jsonb(src)
+        FROM rows_to_archive src
+        ON CONFLICT (source_table, source_record_id, archive_reason)
+        DO UPDATE SET record_data=EXCLUDED.record_data, archived_at=now()
+        RETURNING source_record_id
+      )
+      UPDATE admin_whatsapp_duty_inbox target
+      SET message_text='[Original WhatsApp message archived after 90 days]',
+          sender_name=NULL,
+          sender_phone=NULL
+      FROM archived_rows archived
+      WHERE target.id::text=archived.source_record_id
+      RETURNING target.id
+    `);
 
     await client.query("COMMIT");
     transactionOpen = false;
@@ -1009,7 +1105,8 @@ async function cleanupWhatsAppInboxHistoryIfDue() {
         ignoredRowsDeleted: removed,
         publishedMessagesArchived: archived,
         pendingRowsPreserved: true,
-        publishedDutiesPreserved: true
+        publishedDutiesPreserved: true,
+        archiveTable: "admin_data_archive"
       }));
     } else {
       console.info("WhatsApp notification history cleanup checked; no records have reached the 30/90-day retention limits.");
@@ -2656,14 +2753,19 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
         message: "WhatsApp Duty Import फिलहाल रोका गया है।"
       });
     }
-    await ensureWhatsAppInboxSchema();
     const groupName = String(req.body.groupName || "").trim().slice(0,180);
     const senderName = String(req.body.senderName || "").trim().slice(0,180);
     const senderPhone = String(req.body.senderPhone || "").replace(/\D/g,"").slice(-10);
     const message = String(req.body.message || req.body.messageText || "").trim().slice(0,5000);
     if (!groupName || !message) return res.status(400).json({error:"WhatsApp group and message are required"});
     const messageType=getWhatsAppInboxMessageType(message);
-    const isAvailabilityAdvertisement=messageType==="available_vehicle";
+    if (messageType === "available_vehicle") {
+      return res.status(200).json({
+        ok: true, duplicate: true, ignored: true, imported: false, messageType,
+        message: "Available Vehicle WhatsApp messages are ignored."
+      });
+    }
+    await ensureWhatsAppInboxSchema();
     const contactPhone=extractIndianMobile(message)||extractIndianMobile(senderPhone);
     const hash=createWhatsAppSourceMessageHash(message,contactPhone||senderPhone);
     const isDutyRequest=messageType==="duty";
@@ -2683,12 +2785,13 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
       }
       if (!autoPublish?.published) {
         // Never discard a genuine duty request because parsing is incomplete or
-        // a temporary publish dependency failed. Keep it in Pending Review so the
-        // 30-second retry scheduler or Admin correction can recover it.
+        // a temporary publish dependency failed. Keep it in Pending Review so a
+        // single event-triggered retry or Admin correction can recover it.
         console.warn("WhatsApp duty retained in Pending Review:", JSON.stringify({
           inboxId: result.rows[0].id,
           reason: autoPublish?.reason || "publish_error"
         }));
+        scheduleWhatsAppPendingRetryOnce();
       }
     }
     if(result.rowCount&&initialStatus==="pending"&&!autoPublish?.published){
@@ -2891,19 +2994,21 @@ app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
     if (!isWhatsAppDutyImportEnabled()) {
       return res.status(423).json({error:"WhatsApp Group Duty Import फिलहाल रोका गया है।"});
     }
-    await ensureWhatsAppDutySchema();
-    await ensureWhatsAppInboxSchema();
     const groupName = String(req.body.groupName || "").trim().slice(0, 180);
     const senderName = String(req.body.senderName || "").trim().slice(0, 180);
     const senderPhone = String(req.body.senderPhone || "").replace(/\D/g, "").slice(-10);
     const message = String(req.body.message || "").trim().slice(0, 5000);
     if (!groupName || !message) return res.status(400).json({ error: "WhatsApp group and message are required" });
     const messageType=getWhatsAppInboxMessageType(message);
-    if(messageType==="other")return res.json({ok:true,ignored:true,messageType:"other"});
+    if (messageType === "other" || messageType === "available_vehicle") {
+      return res.json({ok:true,ignored:true,messageType});
+    }
+    await ensureWhatsAppDutySchema();
+    await ensureWhatsAppInboxSchema();
     const parsed=messageType==="duty"?parseWhatsAppDutyForAutoPublish(message,senderPhone):null;
     const contactPhone=parsed?.contactPhone||extractIndianMobile(message)||extractIndianMobile(senderPhone)||"";
     const hash=createWhatsAppSourceMessageHash(message,contactPhone||senderPhone);
-    if(messageType==="available_vehicle"||!parsed?.complete){
+    if(!parsed?.complete){
       const pending = await queryWhatsAppInboxInsertWithRetry(
         "INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status) VALUES($1,$2,$3,$4,$5,'pending') ON CONFLICT(message_hash) DO NOTHING RETURNING id,status",
         [groupName, senderName || null, /^[6-9]\d{9}$/.test(senderPhone) ? senderPhone : null, message, hash]
@@ -2923,7 +3028,7 @@ app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
         duplicate: !pending.rowCount,
         inboxId: pending.rows[0]?.id || null,
         messageType,
-        reason:messageType==="available_vehicle"?"Available Vehicle संदेश Pending Review में सुरक्षित है; Admin type चुनकर प्रकाशित कर सकता है।":"ड्यूटी की जानकारी अधूरी है; तारीख/समय India-local defaults से जाँचे जा रहे हैं।"
+        reason:"ड्यूटी की जानकारी अधूरी है; तारीख/समय India-local defaults से जाँचे जा रहे हैं।"
       });
     }
 
@@ -5084,6 +5189,7 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
       await client.query("DELETE FROM membership_global_reset_events WHERE event_key='all-users-unpaid-2026-11-30-2345-ist' AND executed_at IS NULL");
       await client.query("COMMIT"); transactionOpen = false; databaseReady = true; console.log("Database schema initialized successfully. databaseReady=true"); } catch (error) { if (transactionOpen) { try { await client.query("ROLLBACK"); } catch (_) {} } throw error; } finally { client.release(); } } 
 let dutyAutoBookingTimer = null;
+let whatsappPendingRetryStarted = false;
 let whatsappPendingRetryTimer = null;
 let whatsappPendingRetryPromise = null;
 let whatsappPendingRetryCursor = "0";
@@ -5248,8 +5354,8 @@ let terminalDutyCleanupPromise = null;
 async function cleanupOldTerminalDutiesIfDue() {
   if (!databaseReady) return 0;
   if (terminalDutyCleanupPromise) return terminalDutyCleanupPromise;
-  // Run every minute so duties are removed promptly after the 48-hour retention window.
-  if (Date.now() - lastTerminalDutyCleanupAt < 60 * 1000) return 0;
+  // Housekeeping runs on a 6-hour maintenance cycle, not a keep-awake minute timer.
+  if (Date.now() - lastTerminalDutyCleanupAt < 6 * 60 * 60 * 1000) return 0;
 
   terminalDutyCleanupPromise = (async () => {
     const client = await pool.connect();
@@ -5259,29 +5365,37 @@ async function cleanupOldTerminalDutiesIfDue() {
       await client.query("SELECT pg_advisory_xact_lock($1)", [741029320]);
       const result = await client.query(`
         WITH old_duties AS (
-          SELECT id
-          FROM duties
-          WHERE status IN ('booked','expired','cancelled','completed')
+          SELECT d.*
+          FROM duties d
+          WHERE d.status IN ('booked','expired','cancelled','completed')
             AND (
-              (duty_date IS NOT NULL AND duty_time IS NOT NULL
-               AND ((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') <= now() - INTERVAL '48 hours')
+              (d.duty_date IS NOT NULL AND d.duty_time IS NOT NULL
+               AND ((d.duty_date + d.duty_time) AT TIME ZONE 'Asia/Kolkata') <= now() - INTERVAL '48 hours')
               OR
-              ((duty_date IS NULL OR duty_time IS NULL)
-               AND COALESCE(auto_booked_at, created_at + INTERVAL '1 hour') <= now() - INTERVAL '48 hours')
+              ((d.duty_date IS NULL OR d.duty_time IS NULL)
+               AND COALESCE(d.auto_booked_at, d.created_at + INTERVAL '1 hour') <= now() - INTERVAL '48 hours')
             )
-          ORDER BY created_at, id
+          ORDER BY d.created_at, d.id
           LIMIT 1000
           FOR UPDATE SKIP LOCKED
+        ),
+        archived_duties AS (
+          INSERT INTO admin_data_archive(source_table, source_record_id, archive_reason, record_data)
+          SELECT 'duties', old.id::text, 'terminal-duty-retention-48h', to_jsonb(old)
+          FROM old_duties old
+          ON CONFLICT (source_table, source_record_id, archive_reason)
+          DO UPDATE SET record_data=EXCLUDED.record_data, archived_at=now()
+          RETURNING source_record_id
         )
         DELETE FROM duties d
-        USING old_duties old
-        WHERE d.id=old.id
+        USING archived_duties archived
+        WHERE d.id::text=archived.source_record_id
         RETURNING d.id
       `);
       await client.query("COMMIT");
       lastTerminalDutyCleanupAt = Date.now();
       if (result.rowCount > 0) {
-        console.log("Automatically deleted terminal duties more than 48 hours past scheduled expiry:", result.rowCount);
+        console.log("Archived then deleted terminal duties more than 48 hours past scheduled expiry:", result.rowCount);
       }
       return result.rowCount;
     } catch (error) {
@@ -5370,18 +5484,26 @@ async function retryPendingWhatsAppDutyRows() {
   return whatsappPendingRetryPromise;
 }
 
-function startWhatsAppPendingRetryScheduler() {
+function scheduleWhatsAppPendingRetryOnce(delayMs = 30 * 1000) {
   if (whatsappPendingRetryTimer) return;
-  const run = async () => {
+  whatsappPendingRetryTimer = setTimeout(async () => {
+    whatsappPendingRetryTimer = null;
     try {
       await retryPendingWhatsAppDutyRows();
     } catch (error) {
-      console.error("WhatsApp Pending Review retry scheduler failed:", error.message);
+      console.error("WhatsApp Pending Review one-shot retry failed:", error.message);
     }
-  };
-  void run();
-  whatsappPendingRetryTimer = setInterval(() => { void run(); }, 30 * 1000);
+  }, delayMs);
   if (typeof whatsappPendingRetryTimer.unref === "function") whatsappPendingRetryTimer.unref();
+}
+
+function startWhatsAppPendingRetryScheduler() {
+  if (whatsappPendingRetryStarted) return;
+  whatsappPendingRetryStarted = true;
+  // Recover pending messages once after startup; no permanent DB polling timer.
+  void retryPendingWhatsAppDutyRows().catch((error) => {
+    console.error("WhatsApp Pending Review startup recovery failed:", error.message);
+  });
 }
 
 // Duty lifecycle and membership housekeeping remain on their existing 60-second scheduler.
@@ -5422,7 +5544,7 @@ function startDutyAutoBookingScheduler() {
     }
   };
   void run();
-  dutyAutoBookingTimer = setInterval(() => { void run(); }, 60 * 1000);
+  dutyAutoBookingTimer = setInterval(() => { void run(); }, 6 * 60 * 60 * 1000);
   if (typeof dutyAutoBookingTimer.unref === "function") dutyAutoBookingTimer.unref();
 }
 async function startServerWithDatabaseRetry() {
