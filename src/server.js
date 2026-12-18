@@ -5379,10 +5379,90 @@ async function cleanupOldTerminalDutiesIfDue() {
           LIMIT 1000
           FOR UPDATE SKIP LOCKED
         ),
+        archived_duty_events AS (
+          INSERT INTO admin_data_archive(source_table, source_record_id, archive_reason, record_data)
+          SELECT 'duty_events', child.id::text, 'cascade-with-terminal-duty-retention-48h', to_jsonb(child)
+          FROM duty_events child JOIN old_duties parent ON parent.id=child.duty_id
+          ON CONFLICT (source_table, source_record_id, archive_reason)
+          DO UPDATE SET record_data=EXCLUDED.record_data, archived_at=now()
+          RETURNING source_record_id
+        ),
+        archived_duty_reports AS (
+          INSERT INTO admin_data_archive(source_table, source_record_id, archive_reason, record_data)
+          SELECT 'duty_reports', child.id::text, 'cascade-with-terminal-duty-retention-48h', to_jsonb(child)
+          FROM duty_reports child JOIN old_duties parent ON parent.id=child.duty_id
+          ON CONFLICT (source_table, source_record_id, archive_reason)
+          DO UPDATE SET record_data=EXCLUDED.record_data, archived_at=now()
+          RETURNING source_record_id
+        ),
+        archived_member_ratings AS (
+          INSERT INTO admin_data_archive(source_table, source_record_id, archive_reason, record_data)
+          SELECT 'member_ratings', child.id::text, 'cascade-with-terminal-duty-retention-48h', to_jsonb(child)
+          FROM member_ratings child JOIN old_duties parent ON parent.id=child.duty_id
+          ON CONFLICT (source_table, source_record_id, archive_reason)
+          DO UPDATE SET record_data=EXCLUDED.record_data, archived_at=now()
+          RETURNING source_record_id
+        ),
+        archived_user_favorites AS (
+          INSERT INTO admin_data_archive(source_table, source_record_id, archive_reason, record_data)
+          SELECT 'user_favorite_duties',
+                 child.user_id::text || ':' || child.duty_id::text,
+                 'cascade-with-terminal-duty-retention-48h',
+                 to_jsonb(child)
+          FROM user_favorite_duties child JOIN old_duties parent ON parent.id=child.duty_id
+          ON CONFLICT (source_table, source_record_id, archive_reason)
+          DO UPDATE SET record_data=EXCLUDED.record_data, archived_at=now()
+          RETURNING source_record_id
+        ),
+        archived_whatsapp_inbox_links AS (
+          INSERT INTO admin_data_archive(source_table, source_record_id, archive_reason, record_data)
+          SELECT 'admin_whatsapp_duty_inbox', child.id::text, 'duty-link-cleared-on-terminal-duty-retention-48h', to_jsonb(child)
+          FROM admin_whatsapp_duty_inbox child JOIN old_duties parent ON parent.id=child.duty_id
+          ON CONFLICT (source_table, source_record_id, archive_reason)
+          DO UPDATE SET record_data=EXCLUDED.record_data, archived_at=now()
+          RETURNING source_record_id
+        ),
+        archived_duplicate_alerts AS (
+          INSERT INTO admin_data_archive(source_table, source_record_id, archive_reason, record_data)
+          SELECT 'duplicate_duty_alerts', child.id::text, 'duty-link-cleared-on-terminal-duty-retention-48h', to_jsonb(child)
+          FROM duplicate_duty_alerts child JOIN old_duties parent ON parent.id=child.matched_duty_id
+          ON CONFLICT (source_table, source_record_id, archive_reason)
+          DO UPDATE SET record_data=EXCLUDED.record_data, archived_at=now()
+          RETURNING source_record_id
+        ),
+        archived_member_reports AS (
+          INSERT INTO admin_data_archive(source_table, source_record_id, archive_reason, record_data)
+          SELECT 'member_reports', child.id::text, 'duty-link-cleared-on-terminal-duty-retention-48h', to_jsonb(child)
+          FROM member_reports child JOIN old_duties parent ON parent.id=child.related_duty_id
+          ON CONFLICT (source_table, source_record_id, archive_reason)
+          DO UPDATE SET record_data=EXCLUDED.record_data, archived_at=now()
+          RETURNING source_record_id
+        ),
+        archived_whatsapp_imports AS (
+          INSERT INTO admin_data_archive(source_table, source_record_id, archive_reason, record_data)
+          SELECT 'whatsapp_duty_imports', child.id::text, 'duty-link-cleared-on-terminal-duty-retention-48h', to_jsonb(child)
+          FROM whatsapp_duty_imports child JOIN old_duties parent ON parent.id=child.published_duty_id
+          ON CONFLICT (source_table, source_record_id, archive_reason)
+          DO UPDATE SET record_data=EXCLUDED.record_data, archived_at=now()
+          RETURNING source_record_id
+        ),
         archived_duties AS (
           INSERT INTO admin_data_archive(source_table, source_record_id, archive_reason, record_data)
           SELECT 'duties', old.id::text, 'terminal-duty-retention-48h', to_jsonb(old)
           FROM old_duties old
+          CROSS JOIN (
+            SELECT
+              (SELECT count(*) FROM archived_duty_events) +
+              (SELECT count(*) FROM archived_duty_reports) +
+              (SELECT count(*) FROM archived_member_ratings) +
+              (SELECT count(*) FROM archived_user_favorites) +
+              (SELECT count(*) FROM archived_whatsapp_inbox_links) +
+              (SELECT count(*) FROM archived_duplicate_alerts) +
+              (SELECT count(*) FROM archived_member_reports) +
+              (SELECT count(*) FROM archived_whatsapp_imports)
+              AS archived_child_count
+          ) archived_children
+          WHERE archived_children.archived_child_count >= 0
           ON CONFLICT (source_table, source_record_id, archive_reason)
           DO UPDATE SET record_data=EXCLUDED.record_data, archived_at=now()
           RETURNING source_record_id
