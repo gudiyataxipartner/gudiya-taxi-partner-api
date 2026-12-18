@@ -239,3 +239,17 @@ CREATE INDEX IF NOT EXISTS available_vehicles_user_created_idx
   ON available_vehicles(user_id, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS available_vehicles_source_message_hash_unique
   ON available_vehicles(source_message_hash) WHERE source_message_hash IS NOT NULL;
+
+-- Central archive vault. Retention cleanups write the complete source row here
+-- in the same transaction before any live row is deleted or redacted.
+CREATE TABLE IF NOT EXISTS admin_data_archive (
+  id BIGSERIAL PRIMARY KEY,
+  source_table TEXT NOT NULL,
+  source_record_id TEXT NOT NULL,
+  archive_reason TEXT NOT NULL,
+  record_data JSONB NOT NULL,
+  archived_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (source_table, source_record_id, archive_reason)
+);
+CREATE INDEX IF NOT EXISTS admin_data_archive_archived_at_idx
+  ON admin_data_archive(archived_at DESC, id DESC);
