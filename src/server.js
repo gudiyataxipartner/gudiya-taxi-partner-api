@@ -2324,7 +2324,9 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
       const routeMatch=routeLine.match(/^([\p{L}\p{M}][\p{L}\p{M} .'-]{1,54}?)\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+([\p{L}\p{M}][\p{L}\p{M} .'-]{1,70}?)$/iu);
       if(!routeMatch)continue;
       const p=cleanPlace(routeMatch[1]);
-      const d=cleanPlace(routeMatch[2].replace(/\s+(?:के\s+लिए|के\s+लिये|for|अभी|तुरंत|one[\s-]*way|drop|dropping)[\s\S]*$/iu,""));
+      // A route line may append time/contact labels after the destination, e.g. "Airport to Jaipur time".
+      // Strip those metadata tails before accepting the destination as a city.
+      const d=cleanPlace(routeMatch[2].replace(/\s+(?:के\s+लिए|के\s+लिये|for|अभी|तुरंत|one[\s-]*way|drop|dropping|time|date|pickup\s*time|pick\s*up\s*time|contact|call|phone|ph\s*number|vehicle|car|cab|taxi|fare|payment|booking|book|urgent|asap|now|abhi)[\s\S]*$/iu,""));
       if(isPlausiblePlace(p)&&isPlausiblePlace(d))simpleRouteCandidates.push({pickup:p,drop:d});
     }
     const unique=[...new Map(simpleRouteCandidates.map(r=>[(r.pickup+"|"+r.drop).toLocaleLowerCase("en-IN"),r])).values()];
