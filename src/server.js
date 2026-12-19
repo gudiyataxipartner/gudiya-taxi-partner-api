@@ -1503,7 +1503,22 @@ function isWhatsAppDutyRequestMessage(value) {
     /(?:चाहिए|चाहिये|चाइये|चिये|chahiye|chahie)/i.test(message) ||
     isWhatsAppBookingAvailableRequest(value) ||
     /^(?:[^\p{L}\p{N}]*)(?:booking|bookings|बुकिंग|બુકિંગ)(?=$|[^\p{L}\p{N}])/iu.test(message);
-  if ((isWebsitePromotion || futureGoogleBookingPromise) && !explicitDutyNeed) return false;
+
+  // Referral/invite advertisements can look like a route because "Taxi Partner से जुड़ें"
+  // contains the same Hindi connector used in real route posts. Reject those promotional
+  // calls to action, but preserve a clear vehicle/booking requirement.
+  const appReferralPromotion =
+    /\b(?:referral\s*code|referral\s*id|invite\s*code)\b|रेफरल\s*(?:कोड|आईडी)/i.test(message) &&
+    /\b(?:join|joining|invite|invited|sign[\s-]*up|signup|download\s+app|app\s+download)\b|जुड़ने|जुड़ें|जुडने|आमंत्रित|डाउनलोड\s*ऐप/i.test(message);
+
+  // Another app's generated booking alert is not a transferable Gudiya duty when
+  // the recipient is told to open that app to claim it and no poster contact exists.
+  const externalAppOnlyBooking =
+    /\b(?:gora\s+taxi\s+partner|gora\s+taxi)\b/i.test(message) &&
+    /time\s*(?:&|and)\s*date.{0,35}\bapp\b|booking.{0,80}\bapp\b.{0,25}(?:kholo|open|jao|खोलें|खोलो|जाओ)|\bapp\b.{0,25}(?:mein|में)\s*(?:jao|जाओ|खोलें|खोलो)/i.test(message) &&
+    extractUniqueIndianMobiles(message).length === 0;
+
+  if ((isWebsitePromotion || futureGoogleBookingPromise || appReferralPromotion || externalAppOnlyBooking) && !explicitDutyNeed) return false;
   if (isPickCabStructuredBooking(message)) return true;
   // Promotional app/group advertisements are not duty requests.
   if (/\b(?:booking\s+post\s+karo|driver\s+direct\s+connect|direct\s+connect\s+karo)\b/i.test(message)) return false;
