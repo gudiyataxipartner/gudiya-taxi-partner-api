@@ -18,7 +18,7 @@ const helpers = [
 
 const production = new Function(
   helpers +
-  "\nreturn {hasWhatsAppPickupDropLabels,isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,isWhatsAppPendingReviewMessage,getWhatsAppInboxMessageType,getWhatsAppInboxInitialStatus,parseWhatsAppDutyForAutoPublish,formatWhatsAppDutyTimeAmPm,isPickCabStructuredBooking};"
+  "\nreturn {hasWhatsAppPickupDropLabels,isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,isWhatsAppPendingReviewMessage,isWhatsAppMultiMessageNotification,getWhatsAppInboxMessageType,getWhatsAppInboxInitialStatus,parseWhatsAppDutyForAutoPublish,formatWhatsAppDutyTimeAmPm,isPickCabStructuredBooking};"
 )();
 
 const now = new Date("2026-12-10T12:00:00Z"); // 17:30 IST
@@ -27,6 +27,17 @@ const now = new Date("2026-12-10T12:00:00Z"); // 17:30 IST
 const availabilityMessages=["Vehicle available Jaipur to Delhi Innova 9414212892","Gadi uplabdh hai Jaipur to Delhi 9414212892","Gadi khali ja rahi hai Jaipur to Delhi 9414212892","गाड़ी खाली जा रही है जयपुर से दिल्ली 9414212892","AVAILABLE AVAILABLE Mandawa to Jaipur Airport Taxi Ertiga One way drop Today Time 11:00 9414213750","Current free Ertiga in Delhi but exchange only","उज्जैन से ओंकारेश्वर न्यू अर्टिग खाली आ रही है कोई वन वे हो तो संपर्क करें । 7828478292"];
 for(const m of availabilityMessages){assert.equal(production.isWhatsAppAvailableVehicleMessage(m),true,m);assert.equal(production.isWhatsAppDutyRequestMessage(m),false,m);assert.equal(production.getWhatsAppInboxMessageType(m),"available_vehicle",m);assert.equal(production.getWhatsAppInboxInitialStatus(m),"pending",m);assert.equal(production.isWhatsAppPendingReviewMessage(m),true,m);}
 assert.equal(production.getWhatsAppInboxInitialStatus("Hello everyone"),"ignored");
+// A multi-chat Android notification is never treated as one duty, even when
+// its combined body contains booking text, routes, vehicles and phone numbers.
+const bundledBody = [
+  "~ Ramesh @ Jaipur Travel Group: Booking Jaipur se Delhi Innova 9414212892",
+  "~ Cito Support @ Taxi Group: कोई एडवांस कमीशन नहीं – बिना खर्च के शुरू करें कमाई",
+  "~ Ajju @ Ujjain Cabs: इंदौर एयरपोर्ट पर डिजायर टैक्सी तैयार 8770745514"
+].join("\n");
+assert.equal(production.isWhatsAppMultiMessageNotification("16 messages from 6 chats", bundledBody), true);
+assert.equal(production.isWhatsAppMultiMessageNotification("30 messages from 7 chats", "Any body"), true);
+assert.equal(production.isWhatsAppMultiMessageNotification("Jaipur Taxi Group", bundledBody), true);
+assert.equal(production.isWhatsAppMultiMessageNotification("Jaipur Taxi Group", "Booking Jaipur to Delhi Sedan 9414212892"), false);
 // Complete, explicit route-based requirements are eligible for auto-publish.
 const validMessages = [
   "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 11/12/2026\nTime: 8:00 AM\nContact: 9414212892",
@@ -893,6 +904,13 @@ const adminWhatsAppIntake = section(
   '\napp.get("/api/admin/whatsapp-duties"',
   "Admin WhatsApp intake"
 );
+assert(adminWhatsAppIntake.includes("isWhatsAppMultiMessageNotification(groupName, message)"));
+assert(
+  adminWhatsAppIntake.indexOf("isWhatsAppMultiMessageNotification(groupName, message)") <
+  adminWhatsAppIntake.indexOf("parseWhatsAppDutyForAutoPublish(message"),
+  "bundled notifications must be detected before parsing or publishing"
+);
+assert(adminWhatsAppIntake.includes('const initialStatus=multiMessageNotification ? "ignored" : getWhatsAppInboxInitialStatus(message);'));
 assert(adminWhatsAppIntake.includes('if (messageType === "available_vehicle")'));
 assert(
   adminWhatsAppIntake.indexOf('if (messageType === "available_vehicle")') <
