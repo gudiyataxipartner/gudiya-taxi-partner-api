@@ -1587,6 +1587,16 @@ function isWhatsAppDutyRequestMessage(value) {
   return requiredDuty || bookingDuty || bookingTripIntent || explicitRouteTripRequest || urgentRouteVehicleRequest || anyVehicleRequestedForRoute || vehicleWanted || dutyAvailable || urgentDuty || routeLead ||
     scheduledPassengerPickup || emptyVehicleDropRequest || routeVehicleContactLead || typoVehicleLead || (hasVehicle && structuredDuty);
 }
+function isWhatsAppMultiMessageNotification(groupName, messageText) {
+  const title = String(groupName || "").trim();
+  const body = String(messageText || "");
+  // Android/WhatsApp may combine unread messages from several chats into one
+  // notification. Never parse that bundle as one booking or publish it.
+  if (/\b\d{1,4}\s+messages?\s+from\s+\d{1,4}\s+chats?\b/i.test(title)) return true;
+  if (/^\d{1,4}\s+messages?$/i.test(title)) return true;
+  const senderBlocks = body.match(/(?:^|\r?\n)\s*~\s*[^@\r\n]{1,100}\s*@\s*[^:\r\n]{1,160}:/g) || [];
+  return senderBlocks.length > 1;
+}
 function getWhatsAppInboxMessageType(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   if (!message) return "other";
@@ -2673,6 +2683,11 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
     const found = await client.query("SELECT * FROM admin_whatsapp_duties WHERE id=$1 AND status='pending' FOR UPDATE", [inboxId]);
     if (!found.rowCount) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "not_pending" }; }
     const source = found.rows[0];
+    if (isWhatsAppMultiMessageNotification(source.group_name, source.message_text)) {
+      await client.query("UPDATE admin_whatsapp_duties SET status='ignored',reviewed_at=now() WHERE id=$1", [inboxId]);
+      await client.query("COMMIT"); open = false;
+      return { published: false, reason: "multi_message_notification" };
+    }
     if (isWhatsAppAvailableVehicleMessage(source.message_text)) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "availability_only" }; }
     if (!isWhatsAppDutyRequestMessage(source.message_text) || !parsed.dutyDate || !parsed.dutyTime || !parsed.contactPhone) {
       await client.query("ROLLBACK"); open = false; return { published: false, reason: "incomplete_or_not_a_request" };
@@ -2775,7 +2790,8 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
     const senderPhone = String(req.body.senderPhone || "").replace(/\D/g,"").slice(-10);
     const message = String(req.body.message || req.body.messageText || "").trim().slice(0,5000);
     if (!groupName || !message) return res.status(400).json({error:"WhatsApp group and message are required"});
-    const messageType=getWhatsAppInboxMessageType(message);
+    const multiMessageNotification = isWhatsAppMultiMessageNotification(groupName, message);
+    const messageType = multiMessageNotification ? "other" : getWhatsAppInboxMessageType(message);
     if (messageType === "available_vehicle") {
       return res.status(200).json({
         ok: true, duplicate: true, ignored: true, imported: false, messageType,
@@ -2788,7 +2804,7 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
     const isDutyRequest=messageType==="duty";
     const parsed=isDutyRequest?parseWhatsAppDutyForAutoPublish(message,senderPhone):null;
     const shouldAutoPublish=Boolean(parsed?.complete);
-    const initialStatus=getWhatsAppInboxInitialStatus(message);
+    const initialStatus=multiMessageNotification ? "ignored" : getWhatsAppInboxInitialStatus(message);
     const result = await queryWhatsAppInboxInsertWithRetry(`INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status)
       VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO UPDATE SET status='pending',reviewed_at=NULL WHERE admin_whatsapp_duties.status='ignored' AND admin_whatsapp_duties.reviewed_at IS NULL AND $6='pending' RETURNING id,status`,
       [groupName,senderName||null,/^[6-9]\d{9}$/.test(senderPhone)?senderPhone:null,message,hash,initialStatus]);
@@ -2835,9 +2851,10 @@ app.get("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
     const r = await pool.query(`SELECT id,group_name,sender_name,sender_phone,message_text,status,duty_id,created_at
       FROM admin_whatsapp_duties WHERE status=$1 ORDER BY created_at DESC LIMIT 2000`,[status]);
     res.json({duties:r.rows.map(item=>{
-      const messageType=getWhatsAppInboxMessageType(item.message_text);
+      const multiMessageNotification=isWhatsAppMultiMessageNotification(item.group_name,item.message_text);
+      const messageType=multiMessageNotification?"other":getWhatsAppInboxMessageType(item.message_text);
       const parsed=messageType==="duty"?parseWhatsAppDutyForAutoPublish(item.message_text,item.sender_phone||""):null;
-      return {...item,messageType,autoPublishEligible:parsed?.complete===true,suggestedDutyDate:parsed?.dutyDate||null,suggestedDutyTime24h:parsed?.dutyTime||null,suggestedDutyTimeAmPm:parsed?.dutyTimeAmPm||null};
+      return {...item,messageType,multiMessageNotification,autoPublishEligible:parsed?.complete===true,suggestedDutyDate:parsed?.dutyDate||null,suggestedDutyTime24h:parsed?.dutyTime||null,suggestedDutyTimeAmPm:parsed?.dutyTimeAmPm||null};
     })});
   } catch(e) { next(e); }
 });
@@ -2893,6 +2910,12 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
     if (!inbox.rowCount) {
       await client.query("ROLLBACK"); transactionOpen = false;
       return res.status(404).json({error:"Pending WhatsApp duty not found"});
+    }
+    if(isWhatsAppMultiMessageNotification(inbox.rows[0].group_name,inbox.rows[0].message_text)){
+      await client.query("UPDATE admin_whatsapp_duties SET status='ignored',reviewed_at=now() WHERE id=$1",[id]);
+      await client.query("COMMIT"); transactionOpen=false;
+      client.release(); client=null;
+      return res.status(409).json({error:"कई WhatsApp संदेश एक notification में मिले हैं। इन्हें एक ड्यूटी की तरह Publish नहीं किया जाएगा।",messageType:"multi_message_notification"});
     }
     if(isWhatsAppAvailableVehicleMessage(inbox.rows[0].message_text)){
       await client.query("ROLLBACK");transactionOpen=false;client.release();client=null;
@@ -3016,8 +3039,9 @@ app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
     const senderPhone = String(req.body.senderPhone || "").replace(/\D/g, "").slice(-10);
     const message = String(req.body.message || "").trim().slice(0, 5000);
     if (!groupName || !message) return res.status(400).json({ error: "WhatsApp group and message are required" });
-    const messageType=getWhatsAppInboxMessageType(message);
-    if (messageType === "other" || messageType === "available_vehicle") {
+    const multiMessageNotification=isWhatsAppMultiMessageNotification(groupName,message);
+    const messageType=multiMessageNotification?"other":getWhatsAppInboxMessageType(message);
+    if (multiMessageNotification || messageType === "other" || messageType === "available_vehicle") {
       return res.json({ok:true,ignored:true,messageType});
     }
     await ensureWhatsAppDutySchema();
@@ -5541,6 +5565,10 @@ async function retryPendingWhatsAppDutyRows() {
     let publishedCount = 0;
     for (const row of pending.rows) {
       whatsappPendingRetryCursor = String(row.id);
+      if (isWhatsAppMultiMessageNotification(row.group_name,row.message_text)) {
+        await pool.query("UPDATE admin_whatsapp_duties SET status='ignored',reviewed_at=now() WHERE id=$1 AND status='pending'", [row.id]);
+        continue;
+      }
       if(getWhatsAppInboxMessageType(row.message_text)!=="duty")continue;
       const parsed=parseWhatsAppDutyForAutoPublish(row.message_text,row.sender_phone||"");
       if (!parsed.complete) continue;
