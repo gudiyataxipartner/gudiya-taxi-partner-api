@@ -101,7 +101,7 @@ async function ensureWhatsAppDutySchema() {
         await client.query("ALTER TABLE duties ADD COLUMN IF NOT EXISTS source_poster_phone TEXT");
         await client.query("ALTER TABLE duties ADD COLUMN IF NOT EXISTS source_message_hash TEXT");
         await client.query("CREATE UNIQUE INDEX IF NOT EXISTS duties_source_message_hash_unique ON duties(source_message_hash) WHERE source_message_hash IS NOT NULL");
-        await client.query("CREATE INDEX IF NOT EXISTS duties_whatsapp_missing_date_autobook_idx ON duties(created_at,id) WHERE source_type IN ('whatsapp','whatsapp_channel') AND duty_date IS NULL AND status IN ('open','accepted')");
+        await client.query("CREATE INDEX IF NOT EXISTS duties_whatsapp_missing_date_autobook_idx ON duties(created_at,id) WHERE source_type='whatsapp' AND duty_date IS NULL AND status IN ('open','accepted')");
         await client.query("COMMIT");
       } catch (error) {
         try { await client.query("ROLLBACK"); } catch (_) {}
@@ -3011,9 +3011,7 @@ app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
     if (!isWhatsAppDutyImportEnabled()) {
       return res.status(423).json({error:"WhatsApp Group Duty Import फिलहाल रोका गया है।"});
     }
-    const groupName = String(req.body.groupName || req.body.sourceName || "").trim().slice(0, 180);
-    const requestedSourceType = String(req.body.sourceType || "whatsapp").trim().toLowerCase();
-    const sourceType = requestedSourceType === "whatsapp_channel" ? "whatsapp_channel" : "whatsapp";
+    const groupName = String(req.body.groupName || "").trim().slice(0, 180);
     const senderName = String(req.body.senderName || "").trim().slice(0, 180);
     const senderPhone = String(req.body.senderPhone || "").replace(/\D/g, "").slice(-10);
     const message = String(req.body.message || "").trim().slice(0, 5000);
@@ -3053,12 +3051,12 @@ app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
 
     const sourceIdentityKey = createWhatsAppDutyIdentityKey(parsed, contactPhone);
     const inserted = await pool.query(
-      "INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash,source_identity_key) VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी',$14,NULL,$10,$11,$12,$13) ON CONFLICT DO NOTHING RETURNING id,created_at,status",
+      "INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash,source_identity_key) VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी','whatsapp',NULL,$10,$11,$12,$13) ON CONFLICT DO NOTHING RETURNING id,created_at,status",
       [
         req.auth.user_id, parsed.pickupCity, parsed.dropCity, parsed.vehicleType, parsed.tripType,
         parsed.dutyDate, parsed.dutyTime + ":00",
         parsed.payoutRupees === "" ? null : Math.round(Number(parsed.payoutRupees) * 100),
-        message, getWhatsAppPosterName(senderName, groupName), contactPhone, hash, sourceIdentityKey, sourceType
+        message, getWhatsAppPosterName(senderName, groupName), contactPhone, hash, sourceIdentityKey
       ]
     );
     if (!inserted.rowCount) {
@@ -3338,7 +3336,7 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
       d.duty_date,d.duty_time,d.payout_paise,d.notes_private,d.distance_km,d.distance_label,d.created_at,
       to_char(d.created_at AT TIME ZONE 'Asia/Kolkata', 'DD/MM/YYYY HH12:MI AM') AS created_at_ist,
       d.status,d.source_type,
-      (d.user_id=$3) AS is_owner, (d.accepted_by_user_id=$3) AS accepted_by_me, CASE WHEN d.source_type IN ('whatsapp','whatsapp_channel') THEN d.source_poster_name ELSE u.name END AS poster_name, CASE WHEN d.source_type IN ('whatsapp','whatsapp_channel') THEN d.source_poster_phone ELSE u.phone END AS poster_phone, d.source_poster_name AS source_poster_name, d.is_featured, u.driver_verification, u.vendor_verification
+      (d.user_id=$3) AS is_owner, (d.accepted_by_user_id=$3) AS accepted_by_me, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_name ELSE u.name END AS poster_name, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_phone ELSE u.phone END AS poster_phone, d.source_poster_name AS source_poster_name, d.is_featured, u.driver_verification, u.vendor_verification
       FROM duties d JOIN users u ON u.id=d.user_id WHERE d.status='open'
        AND (
          (d.duty_date IS NOT NULL AND d.duty_time IS NOT NULL
@@ -3346,7 +3344,7 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
          OR (
            (d.duty_date IS NULL OR d.duty_time IS NULL)
            AND d.created_at > now() - CASE
-                 WHEN d.source_type IN ('whatsapp','whatsapp_channel') AND d.duty_date IS NULL THEN INTERVAL '1 hour'
+                 WHEN d.source_type='whatsapp' AND d.duty_date IS NULL THEN INTERVAL '1 hour'
                  ELSE INTERVAL '1 hour'
                END
          )
@@ -3363,7 +3361,7 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
       // Unpaid accounts get only the public booking summary. No contact,
       // address, payout, poster identity, notes or other private fields.
       const isOwner = d.is_owner === true || String(d.user_id) === String(req.auth.user_id);
-      const isImporter = (d.source_type === "whatsapp" || d.source_type === "whatsapp_channel") && String(d.user_id) === String(req.auth.user_id);
+      const isImporter = d.source_type === "whatsapp" && String(d.user_id) === String(req.auth.user_id);
       const contactLocked = !isOwner && !isImporter && !active;
       if (contactLocked) {
         return {
@@ -3387,12 +3385,12 @@ app.get("/api/duties", requireAuth, async (req, res, next) => {
         contactLocked: false,
         canAccept,
         sourceType: d.source_type,
-        posterName: (d.source_type === "whatsapp" || d.source_type === "whatsapp_channel") ? (cleanWhatsAppPosterName(d.poster_name) || d.poster_name || "WhatsApp ड्यूटी") : d.poster_name,
-        posterPhone: d.poster_phone || ((d.source_type === "whatsapp" || d.source_type === "whatsapp_channel") ? extractIndianMobile(d.notes_private) : null),
+        posterName: d.source_type === "whatsapp" ? (cleanWhatsAppPosterName(d.poster_name) || d.poster_name || "WhatsApp ड्यूटी") : d.poster_name,
+        posterPhone: d.poster_phone || (d.source_type === "whatsapp" ? extractIndianMobile(d.notes_private) : null),
         pickupAddress: d.pickup_address_private,
         dropAddress: d.drop_address_private,
         payoutRupees: d.payout_paise == null ? null : d.payout_paise / 100,
-        notes: (d.source_type === "whatsapp" || d.source_type === "whatsapp_channel") ? null : d.notes_private,
+        notes: d.source_type === "whatsapp" ? null : d.notes_private,
         sourcePosterName: d.source_poster_name,
       };
     });
@@ -3555,7 +3553,7 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
              AND ((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') <= (now() - INTERVAL '30 minutes'))
             OR ((duty_date IS NULL OR duty_time IS NULL)
                 AND created_at <= now() - CASE
-                  WHEN source_type IN ('whatsapp','whatsapp_channel') AND duty_date IS NULL THEN INTERVAL '1 hour'
+                  WHEN source_type='whatsapp' AND duty_date IS NULL THEN INTERVAL '1 hour'
                   ELSE INTERVAL '1 hour'
                 END)
           ) AS is_expired
@@ -3680,9 +3678,9 @@ app.get("/api/duties/accepted", requireAuth, async (req, res, next) => {
     const r = await pool.query(
       `SELECT d.id,d.user_id,d.role_posted_as,d.pickup_city,d.pickup_address_private,d.drop_city,d.drop_address_private,
       d.vehicle_type,d.trip_type,d.duty_date,d.duty_time,d.payout_paise,d.notes_private,d.distance_km,d.distance_label,d.created_at,d.status,d.source_type,
-      (d.user_id=$1) AS is_owner, (d.accepted_by_user_id=$1) AS accepted_by_me, CASE WHEN d.source_type IN ('whatsapp','whatsapp_channel') THEN d.source_poster_name ELSE u.name END AS poster_name, CASE WHEN d.source_type IN ('whatsapp','whatsapp_channel') THEN d.source_poster_phone ELSE u.phone END AS poster_phone, d.source_poster_name AS source_poster_name
+      (d.user_id=$1) AS is_owner, (d.accepted_by_user_id=$1) AS accepted_by_me, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_name ELSE u.name END AS poster_name, CASE WHEN d.source_type='whatsapp' THEN d.source_poster_phone ELSE u.phone END AS poster_phone, d.source_poster_name AS source_poster_name
       FROM duties d JOIN users u ON u.id=d.user_id WHERE d.accepted_by_user_id=$1 AND ((d.duty_date IS NOT NULL AND d.duty_time IS NOT NULL AND ((d.duty_date + d.duty_time) AT TIME ZONE 'Asia/Kolkata') > now() - INTERVAL '48 hours') OR ((d.duty_date IS NULL OR d.duty_time IS NULL) AND COALESCE(d.auto_booked_at, d.created_at + CASE
-        WHEN d.source_type IN ('whatsapp','whatsapp_channel') AND d.duty_date IS NULL THEN INTERVAL '1 hour'
+        WHEN d.source_type='whatsapp' AND d.duty_date IS NULL THEN INTERVAL '1 hour'
         ELSE INTERVAL '1 hour'
       END) > now() - INTERVAL '48 hours')) ORDER BY d.is_featured DESC, d.created_at DESC LIMIT 500`,
       [req.auth.user_id]
@@ -3709,14 +3707,14 @@ app.get("/api/duties/accepted", requireAuth, async (req, res, next) => {
           isOwner: d.is_owner === true,
           contactLocked: false,
           canAccept: false,
-          posterName: (d.source_type === "whatsapp" || d.source_type === "whatsapp_channel") ? (cleanWhatsAppPosterName(d.source_poster_name) || "WhatsApp ड्यूटी") : d.poster_name,
-          posterPhone: (d.source_type === "whatsapp" || d.source_type === "whatsapp_channel") ? (d.poster_phone || extractIndianMobile(d.notes_private)) : d.poster_phone,
-          sourcePosterName: (d.source_type === "whatsapp" || d.source_type === "whatsapp_channel") ? cleanWhatsAppPosterName(d.source_poster_name) : d.source_poster_name,
+          posterName: d.source_type === "whatsapp" ? (cleanWhatsAppPosterName(d.source_poster_name) || "WhatsApp ड्यूटी") : d.poster_name,
+          posterPhone: d.source_type === "whatsapp" ? (d.poster_phone || extractIndianMobile(d.notes_private)) : d.poster_phone,
+          sourcePosterName: d.source_type === "whatsapp" ? cleanWhatsAppPosterName(d.source_poster_name) : d.source_poster_name,
           sourceType: d.source_type,
           pickupAddress: d.pickup_address_private,
           dropAddress: d.drop_address_private,
           payoutRupees: d.payout_paise == null ? null : d.payout_paise / 100,
-          notes: (d.source_type === "whatsapp" || d.source_type === "whatsapp_channel") ? null : d.notes_private,
+          notes: d.source_type === "whatsapp" ? null : d.notes_private,
           detailsAvailable: true,
         };
       }),
@@ -3735,7 +3733,7 @@ app.get("/api/duties/mine", requireAuth, async (req, res, next) => {
       `SELECT id,role_posted_as,pickup_city,pickup_address_private,drop_city,drop_address_private,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_km,distance_label,created_at,status,source_type,source_poster_name,source_poster_phone,
       (user_id=$1) AS is_owner
       FROM duties WHERE user_id=$1 AND ((duty_date IS NOT NULL AND duty_time IS NOT NULL AND ((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') > now() - INTERVAL '48 hours') OR ((duty_date IS NULL OR duty_time IS NULL) AND COALESCE(auto_booked_at, created_at + CASE
-        WHEN source_type IN ('whatsapp','whatsapp_channel') AND duty_date IS NULL THEN INTERVAL '1 hour'
+        WHEN source_type='whatsapp' AND duty_date IS NULL THEN INTERVAL '1 hour'
         ELSE INTERVAL '1 hour'
       END) > now() - INTERVAL '48 hours')) ORDER BY created_at DESC LIMIT 500`,
       [req.auth.user_id]
@@ -3744,14 +3742,14 @@ app.get("/api/duties/mine", requireAuth, async (req, res, next) => {
       duties: r.rows.map((d) => ({
         ...privateDuty(d),
         rolePostedAs: d.role_posted_as,
-        posterName: (d.source_type === "whatsapp" || d.source_type === "whatsapp_channel") ? (cleanWhatsAppPosterName(d.source_poster_name) || "WhatsApp ड्यूटी") : req.auth.name,
-        posterPhone: (d.source_type === "whatsapp" || d.source_type === "whatsapp_channel") ? (d.source_poster_phone || extractIndianMobile(d.notes_private)) : req.auth.phone,
-        sourcePosterName: (d.source_type === "whatsapp" || d.source_type === "whatsapp_channel") ? cleanWhatsAppPosterName(d.source_poster_name) : null,
+        posterName: d.source_type === "whatsapp" ? (cleanWhatsAppPosterName(d.source_poster_name) || "WhatsApp ड्यूटी") : req.auth.name,
+        posterPhone: d.source_type === "whatsapp" ? (d.source_poster_phone || extractIndianMobile(d.notes_private)) : req.auth.phone,
+        sourcePosterName: d.source_type === "whatsapp" ? cleanWhatsAppPosterName(d.source_poster_name) : null,
         sourceType: d.source_type,
         pickupAddress: d.pickup_address_private,
         dropAddress: d.drop_address_private,
         payoutRupees: d.payout_paise == null ? null : d.payout_paise / 100,
-        notes: (d.source_type === "whatsapp" || d.source_type === "whatsapp_channel") ? null : d.notes_private,
+        notes: d.source_type === "whatsapp" ? null : d.notes_private,
         detailsAvailable: true,
       })),
     });
@@ -4968,10 +4966,10 @@ app.get(
         d.payout_paise, CASE WHEN d.status='expired' THEN 'booked' ELSE d.status END AS status, d.created_at, d.source_type,
         d.source_group, d.source_poster_name, d.source_poster_phone,
         d.auto_booked_at,
-        CASE WHEN d.source_type IN ('whatsapp','whatsapp_channel')
+        CASE WHEN d.source_type='whatsapp'
           THEN COALESCE(NULLIF(BTRIM(d.source_poster_name), ''), u.name)
           ELSE u.name END AS poster_name,
-        CASE WHEN d.source_type IN ('whatsapp','whatsapp_channel')
+        CASE WHEN d.source_type='whatsapp'
           THEN COALESCE(NULLIF(BTRIM(d.source_poster_phone), ''), u.phone)
           ELSE u.phone END AS poster_phone,
         a.name AS accepted_by_name, a.phone AS accepted_by_phone
