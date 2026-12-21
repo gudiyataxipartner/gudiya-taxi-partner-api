@@ -920,12 +920,14 @@ app.get("/api/driver-verification", requireAuth, async (req, res, next) => {
 app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
   try {
     await ensureWhatsAppDutySchema();
-    const groupName = String(req.body.groupName || "").trim().slice(0, 180);
+    const groupName = String(req.body.groupName || req.body.sourceName || "").trim().slice(0, 180);
+    const requestedSourceType = String(req.body.sourceType || "whatsapp").trim().toLowerCase();
+    const sourceType = requestedSourceType === "whatsapp_channel" ? "whatsapp_channel" : "whatsapp";
     const senderName = String(req.body.senderName || "").trim().slice(0, 180);
     const senderPhoneRaw = String(req.body.senderPhone || "").replace(/\D/g, "");
     const senderPhone = /^[6-9]\d{9}$/.test(senderPhoneRaw) ? senderPhoneRaw : null;
     const message = String(req.body.message || "").trim().slice(0, 5000);
-    if (!groupName || !message) return res.status(400).json({ error: "WhatsApp group and message are required" });
+    if (!groupName || !message) return res.status(400).json({ error: "WhatsApp group or channel and message are required" });
     // Ignore messages that do not look like a duty. Parsing is intentionally conservative.
     const routeLine = message.split(/\r?\n/).map(line => line.trim()).find(line => /\bto\b|से|→|➜/i.test(line));
     let routeMatch = null;
@@ -963,9 +965,9 @@ app.post("/api/duties/import/whatsapp", requireAuth, async (req, res, next) => {
     if(timeMatch){let h=Number(timeMatch[1]),m=Number(timeMatch[2]);const ap=(timeMatch[3]||"").toUpperCase();if(m<60&&h<=12){if(ap==="PM"&&h<12)h+=12;if(ap==="AM"&&h===12)h=0;dutyTime=`${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:00`;}}
     const hash = crypto.createHash("sha256").update(`${groupName.toLowerCase()}|${senderName.toLowerCase()}|${message.toLowerCase().replace(/\s+/g," ").trim()}`).digest("hex");
     const inserted = await pool.query(`INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash)
-      VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी','whatsapp',$10,$11,$12,$13)
+      VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी',$14,$10,$11,$12,$13)
       ON CONFLICT (source_message_hash) WHERE source_message_hash IS NOT NULL DO NOTHING RETURNING id,created_at,status`,
-      [req.auth.user_id,pickup,drop,vehicle,tripType,dutyDate,dutyTime,payout,message,groupName,senderName||null,senderPhone,hash]);
+      [req.auth.user_id,pickup,drop,vehicle,tripType,dutyDate,dutyTime,payout,message,groupName,senderName||null,senderPhone,hash,sourceType]);
     if (!inserted.rowCount) return res.json({ ok:true, duplicate:true, imported:false });
     broadcastDutyUpdate();
     const recipients = await pool.query("SELECT id FROM users WHERE id<>$1 AND (role_mode='driver' OR role_mode='both')", [req.auth.user_id]);
