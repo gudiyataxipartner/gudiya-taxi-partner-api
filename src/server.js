@@ -286,6 +286,11 @@ app.use(
       // Allow only those native origins and an explicitly configured web origin.
       const allowedNativeOrigins = new Set([
         "https://gudiya-taxi-partner-api-1.onrender.com",
+        // Android WebViewAssetLoader uses this HTTPS origin for bundled app assets.
+        // Keep local native origins explicit; never allow arbitrary website origins.
+        "https://appassets.androidplatform.net",
+        "https://localhost",
+        "http://localhost",
       ]);
       if (
         !origin ||
