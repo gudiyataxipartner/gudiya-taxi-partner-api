@@ -3821,7 +3821,20 @@ app.get("/api/referrals", requireAuth, async (req, res, next) => {
 });
 
 // Direct UPI payments: a submitted UTR stays pending until an admin verifies the money in the bank.
-const UPI_PLANS = { 1: 51, 3: 151, 6: 301 };
+// The new rates switch automatically at 00:00 IST on 1 January 2027.
+// 2027-01-01 00:00 Asia/Kolkata is 2026-12-31 18:30 UTC.
+const MEMBERSHIP_NEW_RATES_EFFECTIVE_AT = Date.parse("2026-12-31T18:30:00.000Z");
+function getMembershipPlans(nowMs = Date.now()) {
+  const newRatesAreActive = nowMs >= MEMBERSHIP_NEW_RATES_EFFECTIVE_AT;
+  return [
+    { months: 1, amountRupees: newRatesAreActive ? 101 : 51 },
+    { months: 3, amountRupees: newRatesAreActive ? 251 : 151 },
+    { months: 6, amountRupees: newRatesAreActive ? 501 : 301 },
+  ];
+}
+function getMembershipPlanAmount(months, nowMs = Date.now()) {
+  return getMembershipPlans(nowMs).find((plan) => plan.months === months)?.amountRupees || null;
+}
 app.post(
   "/api/membership/payments",
   requireAuth,
@@ -3829,7 +3842,7 @@ app.post(
   async (req, res, next) => {
     try {
       const months = req.body.months == null ? 1 : Number(req.body.months);
-      const amount = UPI_PLANS[months];
+      const amount = getMembershipPlanAmount(months);
       const utr = String(req.body.utr || "")
         .trim()
         .replace(/\s+/g, "");
@@ -3939,11 +3952,9 @@ app.get("/api/membership", requireAuth, async (req, res, next) => {
     }
     return res.json({
       plan: "Gudiya Taxi Partner सदस्यता",
-      plans: [
-        { months: 1, amountRupees: 51 },
-        { months: 3, amountRupees: 151 },
-        { months: 6, amountRupees: 301 },
-      ],
+      plans: getMembershipPlans(),
+      pricingEffectiveAt: "2027-01-01T00:00:00+05:30",
+      pricingTimeZone: "Asia/Kolkata",
       autopayOnly: false,
       paymentAvailable: true,
       paymentMethod: "direct_upi_manual_verification",
@@ -5212,7 +5223,7 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
       await client.query("ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_status_check");
       await client.query("ALTER TABLE duties ADD CONSTRAINT duties_status_check CHECK (status IN ('open','accepted','booked','expired','completed','cancelled'))");
       await client.query("CREATE INDEX IF NOT EXISTS duties_auto_booked_cleanup_idx ON duties(auto_booked_at, id) WHERE auto_booked_at IS NOT NULL");
-      await client.query("CREATE INDEX IF NOT EXISTS duties_missing_schedule_expiry_idx ON duties(created_at,id) WHERE status IN ('open','accepted') AND (duty_date IS NULL OR duty_time IS NULL)"); await client.query( "ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_trip_type_check" ); await client.query( "ALTER TABLE duties ADD CONSTRAINT duties_trip_type_check CHECK (trip_type IN ('one_way','round_trip','local_booking'))" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_paid_membership_at TIMESTAMPTZ" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_qualified_at TIMESTAMPTZ" ); await client.query(` UPDATE users SET referral_code='GTP' || upper(substr(md5(id::text || random()::text),1,10)) WHERE referral_code IS NULL `); await client.query( "CREATE UNIQUE INDEX IF NOT EXISTS users_referral_code_unique ON users(referral_code)" ); await client.query(` CREATE TABLE IF NOT EXISTS referral_reward_events ( id BIGSERIAL PRIMARY KEY, referrer_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, milestone INTEGER NOT NULL CHECK (milestone IN (15,50)), months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,2)), subscription_id BIGINT REFERENCES subscriptions(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(referrer_user_id,milestone) ) `); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS vendor_verification TEXT NOT NULL DEFAULT 'not_submitted'" ); await client.query( "ALTER TABLE driver_documents ADD COLUMN IF NOT EXISTS encrypted_payload TEXT" ); await client.query( "ALTER TABLE driver_documents DROP CONSTRAINT IF EXISTS driver_documents_document_type_check" ); await client.query( "ALTER TABLE driver_documents ADD CONSTRAINT driver_documents_document_type_check CHECK (document_type IN ('aadhaar','vendor_aadhaar','driving_licence','vehicle_rc','vendor_gst','vendor_pan'))" ); await client.query(` CREATE TABLE IF NOT EXISTS membership_payment_requests ( id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, plan_months INTEGER NOT NULL CHECK (plan_months IN (1,3,6)), amount_rupees INTEGER NOT NULL CHECK (amount_rupees IN (51,151,301)), utr VARCHAR(40) NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')), admin_note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), reviewed_at TIMESTAMPTZ, reviewed_by TEXT ) `); await client.query(` CREATE TABLE IF NOT EXISTS admin_membership_overrides ( user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK (status IN ('paid','unpaid')), note TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT now() ) `); await client.query("CREATE TABLE IF NOT EXISTS admin_notifications (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'info', is_read BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now())");
+      await client.query("CREATE INDEX IF NOT EXISTS duties_missing_schedule_expiry_idx ON duties(created_at,id) WHERE status IN ('open','accepted') AND (duty_date IS NULL OR duty_time IS NULL)"); await client.query( "ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_trip_type_check" ); await client.query( "ALTER TABLE duties ADD CONSTRAINT duties_trip_type_check CHECK (trip_type IN ('one_way','round_trip','local_booking'))" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_paid_membership_at TIMESTAMPTZ" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_qualified_at TIMESTAMPTZ" ); await client.query(` UPDATE users SET referral_code='GTP' || upper(substr(md5(id::text || random()::text),1,10)) WHERE referral_code IS NULL `); await client.query( "CREATE UNIQUE INDEX IF NOT EXISTS users_referral_code_unique ON users(referral_code)" ); await client.query(` CREATE TABLE IF NOT EXISTS referral_reward_events ( id BIGSERIAL PRIMARY KEY, referrer_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, milestone INTEGER NOT NULL CHECK (milestone IN (15,50)), months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,2)), subscription_id BIGINT REFERENCES subscriptions(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(referrer_user_id,milestone) ) `); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS vendor_verification TEXT NOT NULL DEFAULT 'not_submitted'" ); await client.query( "ALTER TABLE driver_documents ADD COLUMN IF NOT EXISTS encrypted_payload TEXT" ); await client.query( "ALTER TABLE driver_documents DROP CONSTRAINT IF EXISTS driver_documents_document_type_check" ); await client.query( "ALTER TABLE driver_documents ADD CONSTRAINT driver_documents_document_type_check CHECK (document_type IN ('aadhaar','vendor_aadhaar','driving_licence','vehicle_rc','vendor_gst','vendor_pan'))" ); await client.query(` CREATE TABLE IF NOT EXISTS membership_payment_requests ( id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, plan_months INTEGER NOT NULL CHECK (plan_months IN (1,3,6)), amount_rupees INTEGER NOT NULL CHECK (amount_rupees IN (51,101,151,251,301,501)), utr VARCHAR(40) NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')), admin_note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), reviewed_at TIMESTAMPTZ, reviewed_by TEXT ) `); await client.query("ALTER TABLE membership_payment_requests DROP CONSTRAINT IF EXISTS membership_payment_requests_amount_rupees_check"); await client.query("ALTER TABLE membership_payment_requests ADD CONSTRAINT membership_payment_requests_amount_rupees_check CHECK (amount_rupees IN (51,101,151,251,301,501))"); await client.query(` CREATE TABLE IF NOT EXISTS admin_membership_overrides ( user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK (status IN ('paid','unpaid')), note TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT now() ) `); await client.query("CREATE TABLE IF NOT EXISTS admin_notifications (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'info', is_read BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now())");
       await client.query(`CREATE TABLE IF NOT EXISTS membership_global_reset_events (
         event_key TEXT PRIMARY KEY,
         scheduled_at TIMESTAMPTZ NOT NULL,
