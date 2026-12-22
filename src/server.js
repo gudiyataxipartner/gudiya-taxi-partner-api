@@ -280,28 +280,14 @@ app.disable("x-powered-by");
 app.use(helmet());
 app.use(
   cors({
-    origin(origin, callback) {
-      // Android WebView local assets can send Origin: null. The Admin WebView also
-      // loads its bundled screen using the exact production API origin as base URL.
-      // Allow only those native origins and an explicitly configured web origin.
-      const allowedNativeOrigins = new Set([
-        "https://gudiya-taxi-partner-api-1.onrender.com",
-        // Android WebViewAssetLoader uses this HTTPS origin for bundled app assets.
-        // Keep local native origins explicit; never allow arbitrary website origins.
-        "https://appassets.androidplatform.net",
-        "https://localhost",
-        "http://localhost",
-      ]);
-      if (
-        !origin ||
-        origin === "null" ||
-        allowedNativeOrigins.has(origin) ||
-        (process.env.ANDROID_APP_ORIGIN &&
-          origin === process.env.ANDROID_APP_ORIGIN)
-      )
-        return callback(null, true);
-      return callback(null, false);
-    },
+    // This is a JWT-authenticated API used by the Android app, WebView and web
+    // clients. CORS is not an authentication boundary; every protected route
+    // still requires the user's bearer token. Reflect the requesting origin so
+    // Android WebView variants (including appassets/file origins) can reach it.
+    origin: true,
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+    optionsSuccessStatus: 204,
   })
 );
 app.use(express.json({ limit: "25mb" }));
