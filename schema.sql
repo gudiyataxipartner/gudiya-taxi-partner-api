@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   provider_subscription_id TEXT UNIQUE,
   provider_payment_id TEXT,
   plan_months INTEGER CHECK (plan_months IN (1,3,6)),
-  amount_rupees INTEGER CHECK (amount_rupees IN (51,101,151,251,301,501)),
+  amount_rupees INTEGER CHECK (amount_rupees IN (51,101,151,301,551)),
   status TEXT NOT NULL DEFAULT 'created'
     CHECK (status IN ('created','authenticated','active','pending','halted','cancelled','expired','failed')),
   current_period_end TIMESTAMPTZ,
@@ -140,7 +140,7 @@ CREATE TABLE IF NOT EXISTS membership_upi_payments (
   provider TEXT NOT NULL DEFAULT 'bharatpe_upi',
   upi_id TEXT NOT NULL DEFAULT 'BHARATPE2Q0G0U8Z8L34528@unitype',
   plan_months INTEGER NOT NULL CHECK (plan_months IN (1,3,6)),
-  amount_rupees INTEGER NOT NULL CHECK (amount_rupees IN (51,101,151,251,301,501)),
+  amount_rupees INTEGER NOT NULL CHECK (amount_rupees IN (51,101,151,301,551)),
   utr TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
