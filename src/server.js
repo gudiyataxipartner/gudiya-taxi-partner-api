@@ -333,7 +333,7 @@ app.use(async (req, res, next) => {
   // These endpoints either perform their own health query or do not need Postgres.
   // Admin login validates configured credentials and signs a JWT; the audit write is best-effort,
   // so a sleeping Neon database must never block an administrator from signing in.
-  if (["/live", "/health", "/api/app-version", "/api/admin/app-version", "/api/admin/auth/login", "/api/admin/auth/refresh"].includes(req.path)) {
+  if (["/live", "/health", "/api/app-version", "/api/admin/app-version", "/admin-ui", "/api/admin/auth/login", "/api/admin/auth/refresh"].includes(req.path)) {
     return next();
   }
 
@@ -514,6 +514,64 @@ async function getPublishedAdminAppVersionInfo() {
   adminReleaseCacheUntil = Date.now() + 5 * 60 * 1000;
   return minimumRelease;
 }
+
+// Remote Admin WebView UI. The installed APK contains a local fallback shell;
+ // this endpoint serves the latest trusted HTML release so routine Admin UI changes
+ // can be published without rebuilding the Android package.
+const GUDIYA_ADMIN_UI_FALLBACK_URL =
+  "https://github.com/gudiyataxipartner/gudiya-taxi-partner-admin/releases/download/admin-ui-latest/Gudiya-Taxi-Partner-Admin-UI.html";
+let adminUiCache = "";
+let adminUiCacheUntil = 0;
+let adminUiFetchInFlight = null;
+
+app.get("/admin-ui", async (_req, res) => {
+  try {
+    if (adminUiCache && Date.now() < adminUiCacheUntil) {
+      res.removeHeader("Content-Security-Policy");
+      return res.type("html").set("Cache-Control", "no-store").send(adminUiCache);
+    }
+    if (!adminUiFetchInFlight) {
+      adminUiFetchInFlight = (async () => {
+        const configuredUrl = String(process.env.GUDIYA_ADMIN_APP_UI_URL || "").trim();
+        const remoteUrl = configuredUrl || GUDIYA_ADMIN_UI_FALLBACK_URL;
+        let parsedUrl;
+        try { parsedUrl = new URL(remoteUrl); } catch (_) { throw new Error("Admin UI URL is invalid"); }
+        if (parsedUrl.protocol !== "https:" || parsedUrl.hostname !== "github.com") {
+          throw new Error("Admin UI URL must be a trusted HTTPS GitHub release URL");
+        }
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 20000);
+        let response;
+        try {
+          response = await fetch(remoteUrl, {
+            method: "GET",
+            headers: { Accept: "text/html", "User-Agent": "Gudiya-Taxi-Partner-API" },
+            redirect: "follow",
+            signal: controller.signal,
+          });
+        } finally {
+          clearTimeout(timeout);
+        }
+        if (!response.ok) throw new Error("Admin UI release fetch returned HTTP " + response.status);
+        const html = await response.text();
+        if (html.length < 1000 || !/<html[\\s>]/i.test(html) ||
+            !/Admin Control Center|Gudiya Taxi Partner/i.test(html)) {
+          throw new Error("Downloaded Admin UI did not pass HTML content validation");
+        }
+        adminUiCache = html;
+        adminUiCacheUntil = Date.now() + 30 * 1000;
+        return html;
+      })().finally(() => { adminUiFetchInFlight = null; });
+    }
+    const html = await adminUiFetchInFlight;
+    res.removeHeader("Content-Security-Policy");
+    return res.type("html").set("Cache-Control", "no-store").send(html);
+  } catch (error) {
+    console.error("Admin remote UI fetch failed; installed APK fallback remains available:", error.message);
+    return res.status(503).type("text/plain").set("Cache-Control", "no-store")
+      .send("Admin UI is temporarily unavailable. The installed app can use its bundled local UI.");
+  }
+});
 
 app.get("/api/admin/app-version", async (_req, res) => {
   try {
