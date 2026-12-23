@@ -554,7 +554,7 @@ app.get("/admin-ui", async (_req, res) => {
         }
         if (!response.ok) throw new Error("Admin UI release fetch returned HTTP " + response.status);
         const html = await response.text();
-        if (html.length < 1000 || !/<html[\\s>]/i.test(html) ||
+        if (html.length < 1000 || !/<html[\s>]/i.test(html) ||
             !/Admin Control Center|Gudiya Taxi Partner/i.test(html)) {
           throw new Error("Downloaded Admin UI did not pass HTML content validation");
         }
