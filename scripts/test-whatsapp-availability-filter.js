@@ -634,7 +634,7 @@ const retryStart=source.indexOf("async function retryPendingWhatsAppDutyRows()")
 assert(retryStart>0&&retryEnd>retryStart);
 const retry=source.slice(retryStart,retryEnd);
 assert(retry.includes('if(getWhatsAppInboxMessageType(row.message_text)!=="duty")continue;'));
-assert(!retry.includes("SET status='ignored'"));
+assert(retry.includes("SET status='ignored',reviewed_at=now()"), "bundled multi-chat notifications must be marked ignored");
 assert(source.includes('app.post("/api/admin/whatsapp-duties/:id/publish-available"'));
 assert(!source.includes("autoPublishWhatsAppAvailableVehicle"));
 assert(!source.includes("parseWhatsAppAvailableVehicle"));
