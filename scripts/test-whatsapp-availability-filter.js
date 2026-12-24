@@ -975,4 +975,19 @@ assert(inboxRetentionCleanup.includes("INSERT INTO admin_data_archive"));
 assert(source.includes('admin_data_archive: "SELECT * FROM admin_data_archive ORDER BY archived_at DESC, id DESC"'));
 assert(fs.readFileSync("schema.sql", "utf8").includes("CREATE TABLE IF NOT EXISTS admin_data_archive"));
 
+// Commercial fleet-leasing/rental advertisements must never be imported as duties.
+const vehicleRentalPromotions = [
+  "🚘 अपनी गाड़ी आज ही किराये पर लगवाएं!\nNELPORA PVT. LTD. के साथ जुड़कर अपनी गाड़ी को महीने के किराये पर लगवाएं।\n1 साल का एग्रीमेंट\nहर महीने निश्चित किराया\nआसान रजिस्ट्रेशन प्रक्रिया\nSedan | Ertiga | SUV | Innova\nWhatsApp: 919235380389",
+  "Own vehicle monthly rental offer. One year agreement, fixed monthly rent, register your car today. Call 9235380389"
+];
+for (const message of vehicleRentalPromotions) {
+  assert.equal(production.isWhatsAppDutyRequestMessage(message), false, message);
+  assert.equal(production.getWhatsAppInboxMessageType(message), "other", message);
+  assert.equal(production.getWhatsAppInboxInitialStatus(message), "ignored", message);
+  assert.equal(production.isWhatsAppPendingReviewMessage(message), false, message);
+}
+const genuineRentalBooking = "Required Innova for Jaipur to Delhi\nPickup: Jaipur\nDrop: Delhi\nDate: 25/12/2026\nTime: 8:00 AM\nContact: 9414212892";
+assert.equal(production.isWhatsAppDutyRequestMessage(genuineRentalBooking), true);
+assert.equal(production.getWhatsAppInboxMessageType(genuineRentalBooking), "duty");
+
 console.log("WhatsApp import safety regression tests passed.");
