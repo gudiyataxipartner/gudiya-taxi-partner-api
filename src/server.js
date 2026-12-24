@@ -1527,6 +1527,28 @@ function isUrgentWhatsAppDutyRequest(value) {
   return urgency && vehicleNeed && !isWhatsAppAvailableVehicleMessage(message);
 }
 
+function isWhatsAppCommercialVehiclePromotion(value) {
+  const message = normalizeWhatsAppMessageForDedup(value)
+    .replace(/(?:https?:\\/\\/|www\\.)\\S+/giu, " ")
+    .replace(/\\s+/g, " ")
+    .trim();
+  if (!message) return false;
+
+  // Vehicle-owner acquisition / rental advertisements are not passenger or driver duty leads.
+  // Keep this deliberately tied to commercial rental/contract language so ordinary trip
+  // requests mentioning rent or a vehicle are not rejected.
+  const vehicleOffer =
+    /(?:अपनी|अपना|मेरी|हमारी)\\s*(?:गाड़ी|गाड़ी|गाडी|कार|vehicle|car)|\\b(?:your|my|our)\\s+(?:car|vehicle|taxi|cab)\\b/i.test(message);
+  const rentalOrAttachment =
+    /(?:किराये\\s*पर\\s*(?:लगवाएं|लगवाने|देने|चलाने|दे)|महीने\\s*के\\s*किराये|monthly\\s+rent|fixed\\s+monthly\\s+rent|put\\s+(?:your|my|our)\\s+(?:car|vehicle)\\s+on\\s+rent|attach\\s+(?:your|my|our)\\s+(?:car|vehicle)|vehicle\\s+attachment)/i.test(message);
+  const contractOrIncomePitch =
+    /(?:1\\s*year\\s*(?:agreement|contract)|एक\\s*साल\\s*(?:का\\s*)?एग्रीमेंट|हर\\s*महीने\\s*निश्चित\\s*किराया|निश्चित\\s*मासिक\\s*किराया|अपनी\\s*गाड़ी\\s*से\\s*कमाई|earn\\s+(?:from|with)\\s+(?:your|my|our)\\s+(?:car|vehicle)|easy\\s+registration|आसान\\s*रजिस्ट्रेशन)/i.test(message);
+  const recruitmentOrSalesCall =
+    /(?:आज\\s*ही\\s*संपर्क\\s*करें|contact\\s+us\\s+today|register\\s+now|रजिस्ट्रेशन\\s*कराएं)/i.test(message);
+
+  return vehicleOffer && (rentalOrAttachment || (contractOrIncomePitch && recruitmentOrSalesCall));
+}
+
 function isWhatsAppDutyRequestMessage(value) {
   const rawMessage = String(value || "").normalize("NFKC");
   // Commercial fleet-leasing/rental recruitment ads are not passenger duty leads.
@@ -1548,6 +1570,8 @@ function isWhatsAppDutyRequestMessage(value) {
     .replace(/\s+/g, " ")
     .trim();
   if (!message || isWhatsAppAvailableVehicleMessage(value)) return false;
+  // Never auto-publish commercial offers asking owners to rent/attach their own vehicles.
+  if (isWhatsAppCommercialVehiclePromotion(value)) return false;
   // Recognize clear commercial website-making promotions, not ordinary taxi duties.
   // This guard is narrow: website + business + create/build + explicit advertised price.
   const isWebsitePromotion =
