@@ -1550,16 +1550,6 @@ function isWhatsAppCommercialVehiclePromotion(value) {
 }
 
 function isWhatsAppDutyRequestMessage(value) {
-  const rawMessage = String(value || "").normalize("NFKC");
-  // Commercial fleet-leasing/rental recruitment ads are not passenger duty leads.
-  // Require multiple strong supply/marketing signals so ordinary vehicle bookings
-  // and genuine "vehicle required" messages continue through normal classification.
-  const vehicleRentalPromotion =
-    /(?:अपनी|खुद की|own)\\s*(?:गाड़ी|गाड़ी|गाडी|कार|vehicle|car)/iu.test(rawMessage) &&
-    /(?:महीने\\s*(?:के|का|की)?\\s*(?:किराये|किराया|भाड़े)|मासिक\\s*(?:किराया|भाड़ा)|monthly\\s+(?:rent|rental)|month(?:ly)?\\s+(?:lease|rent))/iu.test(rawMessage) &&
-    /(?:एग्रीमेंट|agreement|निश्चित\\s+किराया|fixed\\s+(?:monthly\\s+)?rent|रजिस्ट्रेशन|registration|लगवाएं|लगवाये|hire\\s+your\\s+car)/iu.test(rawMessage);
-  if (vehicleRentalPromotion) return false;
-
   const message = normalizeWhatsAppMessageForDedup(value)
     // URLs are metadata, not evidence that the message asks for a taxi.
     // Otherwise a promotional app link containing "taxi" can make a PSA look like a vehicle request.
