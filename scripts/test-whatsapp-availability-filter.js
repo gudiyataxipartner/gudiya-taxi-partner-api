@@ -628,7 +628,7 @@ assert.equal(production.isWhatsAppDutyRequestMessage(scheduledPickupRequest), tr
 const intakeStart=source.indexOf('app.post("/api/admin/whatsapp-duties"'),intakeEnd=source.indexOf('app.get("/api/admin/whatsapp-duties"',intakeStart);
 assert(intakeStart>=0&&intakeEnd>intakeStart);
 const intake=source.slice(intakeStart,intakeEnd);
-assert(intake.includes("const initialStatus=getWhatsAppInboxInitialStatus(message);"));
+assert(intake.includes("const initialStatus=multiMessageNotification ? \"ignored\" : getWhatsAppInboxInitialStatus(message);"));
 assert(intake.includes("const shouldAutoPublish=Boolean(parsed?.complete);"));
 const retryStart=source.indexOf("async function retryPendingWhatsAppDutyRows()"),retryEnd=source.indexOf("function startWhatsAppPendingRetryScheduler()",retryStart);
 assert(retryStart>0&&retryEnd>retryStart);
