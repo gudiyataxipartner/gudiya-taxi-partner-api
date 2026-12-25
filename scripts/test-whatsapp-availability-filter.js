@@ -1138,4 +1138,16 @@ assert.equal(/if\s*\(!dutyDate\)/.test(manualPublishRoute), false);
 assert.match(manualPublishRoute, /const dutyDate = validDutyDate \? rawDutyDate : ""/);
 assert.match(manualPublishRoute, /const dutyTime =/);
 
+
+const sameCityRoundTripWithoutSchedule = production.parseWhatsAppDutyForAutoPublish(
+  ["Required Innova Crysta", "Jaisalmer se Jaisalmer round trip", "Contact 9521450149"].join("\n"),
+  "", new Date("2026-12-25T10:00:00Z")
+);
+assert.equal(sameCityRoundTripWithoutSchedule.pickupCity, "Jaisalmer");
+assert.equal(sameCityRoundTripWithoutSchedule.dropCity, "Jaisalmer");
+assert.equal(sameCityRoundTripWithoutSchedule.tripType, "round_trip");
+assert.equal(sameCityRoundTripWithoutSchedule.dutyDate, "");
+assert.equal(sameCityRoundTripWithoutSchedule.dutyTime, "");
+assert.equal(sameCityRoundTripWithoutSchedule.complete, true, JSON.stringify(sameCityRoundTripWithoutSchedule));
+
 console.log("WhatsApp import safety regression tests passed.");

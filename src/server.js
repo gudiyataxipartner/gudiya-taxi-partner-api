@@ -2845,7 +2845,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     parsed.isDutyRequest &&
     parsed.pickupCity &&
     parsed.dropCity &&
-    (parsed.pickupCity.toLocaleLowerCase("en-IN") !== parsed.dropCity.toLocaleLowerCase("en-IN") || parsed.tripType === "local_booking") &&
+    (parsed.pickupCity.toLocaleLowerCase("en-IN") !== parsed.dropCity.toLocaleLowerCase("en-IN") || parsed.tripType === "local_booking" || parsed.tripType === "round_trip") &&
     parsed.tripType &&
     parsed.vehicleType !== "Not Specified" &&
     validContact
