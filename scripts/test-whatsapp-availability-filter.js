@@ -1150,4 +1150,29 @@ assert.equal(sameCityRoundTripWithoutSchedule.dutyDate, "");
 assert.equal(sameCityRoundTripWithoutSchedule.dutyTime, "");
 assert.equal(sameCityRoundTripWithoutSchedule.complete, true, JSON.stringify(sameCityRoundTripWithoutSchedule));
 
+
+const spacedPickupRoundTrip = [
+  "round trip",
+  "pick up   Delhi Noida",
+  "Jhunjhunu Rani Sati Mata",
+  "Salasar Balaji",
+  "Khatu Shyam Ji",
+  "drop  Delhi Noida",
+  "Sedan",
+  "Contact number 6376125377"
+].join("\n");
+assert.equal(production.hasWhatsAppPickupDropLabels(spacedPickupRoundTrip), true);
+assert.equal(production.getWhatsAppInboxMessageType(spacedPickupRoundTrip), "duty");
+const spacedPickupParsed = production.parseWhatsAppDutyForAutoPublish(
+  spacedPickupRoundTrip, "", new Date("2026-12-25T12:00:00Z")
+);
+assert.equal(spacedPickupParsed.pickupCity, "Delhi Noida");
+assert.equal(spacedPickupParsed.dropCity, "Delhi Noida");
+assert.equal(spacedPickupParsed.vehicleType, "Sedan");
+assert.equal(spacedPickupParsed.tripType, "round_trip");
+assert.equal(spacedPickupParsed.contactPhone, "6376125377");
+assert.equal(spacedPickupParsed.dutyDate, "");
+assert.equal(spacedPickupParsed.dutyTime, "");
+assert.equal(spacedPickupParsed.complete, true, JSON.stringify(spacedPickupParsed));
+
 console.log("WhatsApp import safety regression tests passed.");
