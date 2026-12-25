@@ -2703,7 +2703,17 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
       let hour = rawHour;
       const morningHint = /(सुबह|morning|subh|subah|am)/i.test(flat);
       const eveningHint = /(शाम|रात|दोपहर|afternoon|evening|night|shaam|sham|raat|pm)/i.test(flat);
-      if (rawHour <= 12 && !morningHint && !eveningHint) {
+      const indiaTodayForClock = getIndiaDutyTimeDefaults(now, 0).todayDate;
+      const tomorrowHintForClock = /\b(?:tomorrow|tmrw|kal|cal)\b|कल|आने वाले कल/i.test(flat);
+      const numericDateForClock = flat.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2}|\d{2})\b/);
+      let numericDateIsToday = false;
+      if (numericDateForClock) {
+        const y = numericDateForClock[3].length === 2 ? 2000 + Number(numericDateForClock[3]) : Number(numericDateForClock[3]);
+        const candidateDate = String(y) + "-" + String(Number(numericDateForClock[2])).padStart(2, "0") + "-" + String(Number(numericDateForClock[1])).padStart(2, "0");
+        numericDateIsToday = candidateDate === indiaTodayForClock;
+      }
+      const inferAmPmFromCurrentClock = !tomorrowHintForClock && (!numericDateForClock || numericDateIsToday);
+      if (rawHour <= 12 && !morningHint && !eveningHint && inferAmPmFromCurrentClock) {
         const clockParts = new Intl.DateTimeFormat("en-GB", {timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(now);
         const clockValues = Object.fromEntries(clockParts.filter(part=>part.type!=="literal").map(part=>[part.type,part.value]));
         const currentMinutes = Number(clockValues.hour)*60+Number(clockValues.minute);
