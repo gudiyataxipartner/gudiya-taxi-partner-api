@@ -641,7 +641,7 @@ assert(intakeStart>=0&&intakeEnd>intakeStart);
 const intake=source.slice(intakeStart,intakeEnd);
 assert(intake.includes("splitWhatsAppNotificationMessages(groupName, senderName, senderPhone, message)"));
 assert(intake.includes("for (const item of notificationMessages)"));
-assert(intake.includes("const initialStatus = item.unparsedBundle ? \"ignored\" : getWhatsAppInboxInitialStatus(individualMessage);"));
+assert(intake.includes("const initialStatus = item.unparsedBundle ? \"pending\" : getWhatsAppInboxInitialStatus(individualMessage);"));
 assert(intake.includes("const parsed = messageType === \"duty\" && !item.unparsedBundle"));
 assert(intake.includes("slice(0, 50000)"));
 const retryStart=source.indexOf("async function retryPendingWhatsAppDutyRows()");
