@@ -634,17 +634,21 @@ const scheduledPickupRequest = "किसी भाई की गाड़ी �
 assert.equal(production.isWhatsAppAvailableVehicleMessage(scheduledPickupRequest), false);
 assert.equal(production.isWhatsAppDutyRequestMessage(scheduledPickupRequest), true);
 
-// Intake preserves supply posts; retry scheduler only processes duty messages.
-const intakeStart=source.indexOf('app.post("/api/admin/whatsapp-duties"'),intakeEnd=source.indexOf('app.get("/api/admin/whatsapp-duties"',intakeStart);
+// Grouped notifications are split per chat; ads/supply-only messages are handled independently.
+const intakeStart=source.indexOf('app.post("/api/admin/whatsapp-duties"');
+const intakeEnd=source.indexOf('app.get("/api/admin/whatsapp-duties"',intakeStart);
 assert(intakeStart>=0&&intakeEnd>intakeStart);
 const intake=source.slice(intakeStart,intakeEnd);
-assert(intake.includes("const initialStatus=multiMessageNotification ? \"ignored\" : getWhatsAppInboxInitialStatus(message);"));
-assert(intake.includes("const shouldAutoPublish=Boolean(parsed?.complete);"));
-const retryStart=source.indexOf("async function retryPendingWhatsAppDutyRows()"),retryEnd=source.indexOf("function startWhatsAppPendingRetryScheduler()",retryStart);
+assert(intake.includes("splitWhatsAppNotificationMessages(groupName, senderName, senderPhone, message)"));
+assert(intake.includes("for (const item of notificationMessages)"));
+assert(intake.includes("const initialStatus = item.unparsedBundle ? \"ignored\" : getWhatsAppInboxInitialStatus(individualMessage);"));
+assert(intake.includes("const parsed = messageType === \"duty\" && !item.unparsedBundle"));
+assert(intake.includes("slice(0, 50000)"));
+const retryStart=source.indexOf("async function retryPendingWhatsAppDutyRows()");
+const retryEnd=source.indexOf("function startWhatsAppPendingRetryScheduler()",retryStart);
 assert(retryStart>0&&retryEnd>retryStart);
 const retry=source.slice(retryStart,retryEnd);
 assert(retry.includes('if(getWhatsAppInboxMessageType(row.message_text)!=="duty")continue;'));
-assert(retry.includes("SET status='ignored',reviewed_at=now()"), "bundled multi-chat notifications must be marked ignored");
 assert(source.includes('app.post("/api/admin/whatsapp-duties/:id/publish-available"'));
 assert(!source.includes("autoPublishWhatsAppAvailableVehicle"));
 assert(!source.includes("parseWhatsAppAvailableVehicle"));
