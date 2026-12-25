@@ -146,7 +146,7 @@ assert.equal(compactTimeLabelParsed.dutyTime, "09:00");
 assert.equal(compactTimeLabelParsed.contactPhone, "7073750434");
 
 
-// "tu" is commonly used for "to". Missing date/time use India-local defaults.
+// "tu" is commonly used for "to". Unstated date/time remain blank.
 const bookingTuRoute = "Booking booking \n\nUjjain tu Indore round trip \n\nErtiga \n\nAmount 2000 \n\nTime turant \n\nMo. 7024405432";
 const bookingTuNow = new Date("2026-12-11T10:58:25Z");
 assert.equal(production.isWhatsAppDutyRequestMessage(bookingTuRoute), true);
@@ -195,7 +195,7 @@ assert.equal(hindiDropTypoParsed.complete, true, JSON.stringify(hindiDropTypoPar
 assert.equal(hindiDropTypoParsed.pickupCity.toLowerCase(), "jaipur");
 assert.equal(hindiDropTypoParsed.dropCity.toLowerCase(), "ajmer");
 assert.equal(hindiDropTypoParsed.dutyTime, "18:30");
-assert.equal(hindiDropTypoParsed.dutyDate, "2026-12-11");
+assert.equal(hindiDropTypoParsed.dutyDate, "");
 assert.equal(hindiDropTypoParsed.contactPhone, "9928698163");
 
 // "Pickup ___ ... Drop ___ *Place*" formats with leading emojis and bold
@@ -860,7 +860,7 @@ assert.equal(eveningSixThirtyParsed.dutyTime, "18:30");
 assert.equal(eveningSixThirtyParsed.dutyTimeAmPm, "06:30 PM");
 assert.equal(eveningSixThirtyParsed.complete, true, JSON.stringify(eveningSixThirtyParsed));
 
-// Missing date/time defaults and Tomorrow/Morning hints are India-local.
+// Missing date/time stay blank; Tomorrow/Morning hints are parsed only when stated.
 const tomorrowMorning = production.parseWhatsAppDutyForAutoPublish(
   "Required Sedan\nPickup: Jaipur\nDrop: Delhi\nTomorrow Morning 8:00 AM\nContact: 9414212892", "", now
 );
@@ -870,14 +870,14 @@ assert.equal(tomorrowMorning.complete, true, JSON.stringify(tomorrowMorning));
 const morningOnly = production.parseWhatsAppDutyForAutoPublish(
   "Required Sedan\nPickup: Jaipur\nDrop: Delhi\nMorning\nContact: 9414212892", "", now
 );
-assert.equal(morningOnly.dutyDate, "2026-12-11");
+assert.equal(morningOnly.dutyDate, "");
 assert.equal(morningOnly.dutyTime, "09:00");
 assert.equal(morningOnly.complete, true, JSON.stringify(morningOnly));
 const tomorrowNoTime = production.parseWhatsAppDutyForAutoPublish(
   "Required Sedan\nPickup: Jaipur\nDrop: Delhi\nTomorrow\nContact: 9414212892", "", now
 );
 assert.equal(tomorrowNoTime.dutyDate, "2026-12-11");
-assert.equal(tomorrowNoTime.dutyTime, "18:00");
+assert.equal(tomorrowNoTime.dutyTime, "");
 
 // Hindi vehicle names must preserve the exact requested model.
 const hindiInnovaCrysta = "इनोवा क्रिस्टा की अर्जेंट आवश्यकता\nकल सुबह 1:00 बजे मंडावा से दिल्ली खान मार्केट के लिए इनोवा क्रिस्टा चाहिए।\n7296993346";
