@@ -1549,6 +1549,19 @@ function isWhatsAppCommercialVehiclePromotion(value) {
   return vehicleOffer && (rentalOrAttachment || (contractOrIncomePitch && recruitmentOrSalesCall));
 }
 
+function isWhatsAppAdvertisementMessage(value) {
+  const message = normalizeWhatsAppMessageForDedup(value)
+    .replace(/(?:https?:\/\/|www\.)\S+/giu, " ").replace(/\s+/g, " ").trim();
+  if (!message) return false;
+  const automotiveServiceCampaign =
+    /(?:car|vehicle|taxi|गाड़ी|गाड़ी|गाडी|वाहन).{0,45}(?:health\s*check|check\s*up|service|servicing|workshop)|(?:health\s*check|check\s*up|service\s*camp|कार\s*हेल्थ|हेल्थ\s*चेक|वाहन\s*चेकअप|इंजन\s*ऑयल|कूलेंट|वर्कशॉप|सर्विस\s*कैंप|सर्विस\s*ऑफर)/iu.test(message) &&
+    /(?:\bfree\b|complimentary|discount|special\s+(?:service\s+)?offer|service\s+offer|camp|₹\s*[\d,]+|निःशुल्क|मुफ्त|मुफ़्त|मात्र|छूट|विशेष\s+सुविधा|ऑफर|कैंप)/iu.test(message);
+  const explicitAdCopy =
+    /(?:\badvertisement\b|\bpromotional\s+message\b|\bsponsored\s+post\b|\bpromotion\b|\bpromotional\b|विज्ञापन|प्रचार\s+संदेश|प्रमोशनल\s+ऑफर)/iu.test(message) &&
+    /(?:contact|call|register|visit|book\s+now|join\s+now|आज\s+ही\s+संपर्क|रजिस्ट्रेशन|संपर्क\s+करें|जुड़ें)/iu.test(message);
+  return automotiveServiceCampaign || explicitAdCopy;
+}
+
 function isWhatsAppDutyRequestMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value)
     // URLs are metadata, not evidence that the message asks for a taxi.
@@ -1560,6 +1573,7 @@ function isWhatsAppDutyRequestMessage(value) {
     .replace(/\s+/g, " ")
     .trim();
   if (!message || isWhatsAppAvailableVehicleMessage(value)) return false;
+  if (isWhatsAppAdvertisementMessage(value)) return false;
   // Never auto-publish commercial offers asking owners to rent/attach their own vehicles.
   if (isWhatsAppCommercialVehiclePromotion(value)) return false;
   // Recognize clear commercial website-making promotions, not ordinary taxi duties.
@@ -1670,6 +1684,39 @@ function isWhatsAppMultiMessageNotification(groupName, messageText) {
   const senderBlocks = body.match(/(?:^|\r?\n)\s*~\s*[^@\r\n]{1,100}\s*@\s*[^:\r\n]{1,160}:/g) || [];
   return senderBlocks.length > 1;
 }
+function splitWhatsAppNotificationMessages(groupName, senderName, senderPhone, message) {
+  const original = String(message || "").replace(/\r\n?/g, "\n");
+  const base = {
+    groupName: String(groupName || "").trim().slice(0, 180),
+    senderName: String(senderName || "").trim().slice(0, 180),
+    senderPhone: String(senderPhone || "").replace(/\D/g, "").slice(-10),
+    message: original.trim().slice(0, 5000),
+    unparsedBundle: false
+  };
+  if (!isWhatsAppMultiMessageNotification(groupName, original)) return [base];
+  const headerPattern = /(?:^|\n)\s*~\s*([^@\r\n]{1,100}?)\s*@\s*([^:\r\n]{1,160}?):[ \t]*/g;
+  const headers = [...original.matchAll(headerPattern)];
+  if (headers.length < 2) return [{ ...base, senderPhone: "", unparsedBundle: true }];
+  const messages = [];
+  for (let i = 0; i < headers.length; i++) {
+    const header = headers[i];
+    const start = header.index + header[0].length;
+    const end = i + 1 < headers.length ? headers[i + 1].index : original.length;
+    const text = original.slice(start, end)
+      .replace(/\n?\[Multiple WhatsApp messages in one notification; manual review required\]\s*$/i, "")
+      .trim().slice(0, 5000);
+    if (!text) continue;
+    messages.push({
+      groupName: String(header[2] || "").trim().slice(0, 180) || base.groupName,
+      senderName: String(header[1] || "").trim().slice(0, 180) || base.senderName,
+      senderPhone: "",
+      message: text,
+      unparsedBundle: false
+    });
+  }
+  return messages.length > 1 ? messages : [{ ...base, senderPhone: "", unparsedBundle: true }];
+}
+
 function getWhatsAppInboxMessageType(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   if (!message) return "other";
@@ -2689,6 +2736,18 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     }
   }
 
+  if (!parsed.dutyTime) {
+    const scheduleText = flat.replace(/\bgood\s+morning\b/ig, "");
+    const period = scheduleText.match(/\b(morning|subah|afternoon|dopahar|evening|shaam|night|raat)\b|सुबह|दोपहर|शाम|रात/iu);
+    if (period) {
+      const token = String(period[1] || period[0]).toLocaleLowerCase("en-IN");
+      const hour = /morning|subah|सुबह/u.test(token) ? 9 :
+        /afternoon|dopahar|दोपहर/u.test(token) ? 14 :
+        /evening|shaam|शाम/u.test(token) ? 18 : 21;
+      parsed.dutyTime = String(hour).padStart(2, "0") + ":00";
+    }
+  }
+
   const fare = flat.match(/(?:driver\s*payment|payment|payout|fare|amount|भाड़ा|किराया|पेमेंट)\s*[:=₹-]?\s*₹?\s*([\d,]+)/i);
   if (fare) parsed.payoutRupees = fare[1].replace(/,/g, "");
 
@@ -2850,70 +2909,113 @@ async function recordWhatsAppAdminNotification(title, body, kind, extraData = {}
 // Admin WhatsApp notification inbox endpoints used by the Admin Android app.
 app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
   try {
-    // Acknowledge-but-discard paused notifications so the existing Admin APK clears
-    // its local notification queue without retry loops or HTTP errors. No DB row is created.
     if (!isWhatsAppDutyImportEnabled()) {
-      return res.status(200).json({
-        ok: true, duplicate: true, paused: true, imported: false,
-        message: "WhatsApp Duty Import फिलहाल रोका गया है।"
-      });
+      return res.status(200).json({ ok: true, duplicate: true, paused: true, imported: false,
+        message: "WhatsApp Duty Import फिलहाल रोका गया है।" });
     }
-    const groupName = String(req.body.groupName || "").trim().slice(0,180);
-    const senderName = String(req.body.senderName || "").trim().slice(0,180);
-    const senderPhone = String(req.body.senderPhone || "").replace(/\D/g,"").slice(-10);
-    const message = String(req.body.message || req.body.messageText || "").trim().slice(0,5000);
-    if (!groupName || !message) return res.status(400).json({error:"WhatsApp group and message are required"});
-    const multiMessageNotification = isWhatsAppMultiMessageNotification(groupName, message);
-    const messageType = multiMessageNotification ? "other" : getWhatsAppInboxMessageType(message);
-    if (messageType === "available_vehicle") {
+    const groupName = String(req.body.groupName || "").trim().slice(0, 180);
+    const senderName = String(req.body.senderName || "").trim().slice(0, 180);
+    const senderPhone = String(req.body.senderPhone || "").replace(/\D/g, "").slice(-10);
+    // Preserve grouped notification text; cap each extracted message separately.
+    const message = String(req.body.message || req.body.messageText || "").trim().slice(0, 50000);
+    if (!groupName || !message) return res.status(400).json({ error: "WhatsApp group and message are required" });
+    const notificationMessages = splitWhatsAppNotificationMessages(groupName, senderName, senderPhone, message);
+    if (notificationMessages.length === 1 && !notificationMessages[0]?.unparsedBundle &&
+        getWhatsAppInboxMessageType(notificationMessages[0].message) === "available_vehicle") {
       return res.status(200).json({
-        ok: true, duplicate: true, ignored: true, imported: false, messageType,
+        ok: true, duplicate: true, ignored: true, imported: false, messageType: "available_vehicle",
         message: "Available Vehicle WhatsApp messages are ignored."
       });
     }
     await ensureWhatsAppInboxSchema();
-    const contactPhone=extractIndianMobile(message)||extractIndianMobile(senderPhone);
-    const hash=createWhatsAppSourceMessageHash(message,contactPhone||senderPhone);
-    const isDutyRequest=messageType==="duty";
-    const parsed=isDutyRequest?parseWhatsAppDutyForAutoPublish(message,senderPhone):null;
-    const shouldAutoPublish=Boolean(parsed?.complete);
-    const initialStatus=multiMessageNotification ? "ignored" : getWhatsAppInboxInitialStatus(message);
-    const result = await queryWhatsAppInboxInsertWithRetry(`INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status)
-      VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO UPDATE SET status='pending',reviewed_at=NULL WHERE admin_whatsapp_duties.status='ignored' AND admin_whatsapp_duties.reviewed_at IS NULL AND $6='pending' RETURNING id,status`,
-      [groupName,senderName||null,/^[6-9]\d{9}$/.test(senderPhone)?senderPhone:null,message,hash,initialStatus]);
-    let autoPublish = null;
-    if (result.rowCount && shouldAutoPublish) {
-      try {
-        autoPublish = await autoPublishWhatsAppInboxDuty(result.rows[0].id, parsed, req.admin?.username || "admin");
-      } catch (autoError) {
-        console.warn("WhatsApp automatic publish failed:", JSON.stringify({ inboxId: result.rows[0].id, message: autoError.message || "Unknown error" }));
-        autoPublish = { published: false, reason: "publish_error" };
+    const summary = {
+      ok: true, bundledNotification: notificationMessages.length > 1 || notificationMessages[0]?.unparsedBundle === true,
+      receivedMessages: notificationMessages.length, processedMessages: 0,
+      autoPublishedCount: 0, pendingReviewCount: 0, ignoredCount: 0, duplicateCount: 0, results: []
+    };
+    for (const item of notificationMessages) {
+      const individualMessage = String(item.message || "").trim().slice(0, 5000);
+      if (!individualMessage) continue;
+      summary.processedMessages += 1;
+      const messageType = item.unparsedBundle ? "other" : getWhatsAppInboxMessageType(individualMessage);
+      if (messageType === "available_vehicle") {
+        summary.ignoredCount += 1;
+        summary.results.push({ senderName: item.senderName, groupName: item.groupName, messageType, ignored: true });
+        continue;
       }
-      if (!autoPublish?.published) {
-        // Never discard a genuine duty request because parsing is incomplete or
-        // a temporary publish dependency failed. Keep it in Pending Review so a
-        // single event-triggered retry or Admin correction can recover it.
-        console.warn("WhatsApp duty retained in Pending Review:", JSON.stringify({
-          inboxId: result.rows[0].id,
-          reason: autoPublish?.reason || "publish_error"
-        }));
-        scheduleWhatsAppPendingRetryOnce();
+      const contactPhone = extractIndianMobile(individualMessage) ||
+        (item.unparsedBundle ? "" : extractIndianMobile(item.senderPhone));
+      const hash = createWhatsAppSourceMessageHash(individualMessage, contactPhone || item.senderPhone);
+      const parsed = messageType === "duty" && !item.unparsedBundle
+        ? parseWhatsAppDutyForAutoPublish(individualMessage, item.senderPhone) : null;
+      const initialStatus = item.unparsedBundle ? "ignored" : getWhatsAppInboxInitialStatus(individualMessage);
+      const inserted = await queryWhatsAppInboxInsertWithRetry(
+        "INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status) " +
+        "VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO UPDATE SET status='pending',reviewed_at=NULL " +
+        "WHERE admin_whatsapp_duties.status='ignored' AND admin_whatsapp_duties.reviewed_at IS NULL AND $6='pending' RETURNING id,status",
+        [item.groupName || groupName, item.senderName || null,
+          /^[6-9]\d{9}$/.test(item.senderPhone) ? item.senderPhone : null,
+          individualMessage, hash, initialStatus]
+      );
+      if (!inserted.rowCount) {
+        summary.duplicateCount += 1;
+        summary.results.push({ senderName: item.senderName, groupName: item.groupName, messageType, duplicate: true });
+        continue;
       }
+      let autoPublish = null;
+      if (parsed?.complete) {
+        try {
+          autoPublish = await autoPublishWhatsAppInboxDuty(inserted.rows[0].id, parsed, req.admin?.username || "admin");
+        } catch (autoError) {
+          console.warn("WhatsApp automatic publish failed:", JSON.stringify({
+            inboxId: inserted.rows[0].id, message: autoError.message || "Unknown error"
+          }));
+          autoPublish = { published: false, reason: "publish_error" };
+        }
+        if (!autoPublish?.published) {
+          console.warn("WhatsApp duty retained in Pending Review:", JSON.stringify({
+            inboxId: inserted.rows[0].id, reason: autoPublish?.reason || "publish_error"
+          }));
+          scheduleWhatsAppPendingRetryOnce();
+        }
+      }
+      if (initialStatus === "pending" && !autoPublish?.published) {
+        summary.pendingReviewCount += 1;
+        await recordWhatsAppAdminNotification(
+          "WhatsApp ड्यूटी जाँच के लिए Pending Review में",
+          (item.groupName || groupName) + " — " + individualMessage.slice(0, 760),
+          "whatsapp_pending", { inboxId: inserted.rows[0].id }
+        );
+      } else if (autoPublish?.published) {
+        summary.autoPublishedCount += 1;
+        await recordWhatsAppAdminNotification(
+          "WhatsApp ड्यूटी Auto-Publish हुई",
+          (item.groupName || groupName) + " — " + parsed.pickupCity + " से " +
+            parsed.dropCity + " (Duty #" + autoPublish.dutyId + ")",
+          "whatsapp_published", { inboxId: inserted.rows[0].id, dutyId: autoPublish.dutyId }
+        );
+      } else {
+        summary.ignoredCount += 1;
+      }
+      summary.results.push({
+        inboxId: inserted.rows[0].id, senderName: item.senderName, groupName: item.groupName,
+        messageType, pendingReview: initialStatus === "pending" && !autoPublish?.published,
+        autoPublished: autoPublish?.published === true, dutyId: autoPublish?.dutyId || null
+      });
     }
-    if(result.rowCount&&initialStatus==="pending"&&!autoPublish?.published){
-      await recordWhatsAppAdminNotification(
-        "WhatsApp ड्यूटी जाँच के लिए Pending Review में",
-        groupName+" — "+message.slice(0,760),"whatsapp_pending"
-      );
-    } else if (result.rowCount && autoPublish?.published) {
-      await recordWhatsAppAdminNotification(
-        "WhatsApp ड्यूटी Auto-Publish हुई",
-        groupName + " — " + parsed.pickupCity + " से " + parsed.dropCity + " (Duty #" + autoPublish.dutyId + ")",
-        "whatsapp_published"
-      );
+    if (notificationMessages.length === 1 && !notificationMessages[0]?.unparsedBundle) {
+      const result = summary.results[0] || {};
+      return res.status(201).json({
+        ok: true, duplicate: result.duplicate === true,
+        ignored: result.ignored === true || summary.ignoredCount > 0,
+        pendingReview: result.pendingReview === true, messageType: result.messageType || "other",
+        item: result.inboxId ? { id: result.inboxId,
+          status: result.autoPublished ? "published" : result.pendingReview ? "pending" : "ignored" } : null,
+        autoPublished: result.autoPublished === true, dutyId: result.dutyId || null
+      });
     }
-    return res.status(201).json({ok:true,duplicate:!result.rowCount,ignored:initialStatus==="ignored",pendingReview:initialStatus==="pending",messageType,item:result.rows[0]||null,autoPublished:autoPublish?.published===true,dutyId:autoPublish?.dutyId||null});
-  } catch(e) { next(e); }
+    return res.status(201).json(summary);
+  } catch (e) { next(e); }
 });
 // Add server-normalized hints to the existing Admin APK response without changing
 // its packaged UI or writing synthetic text back into the original inbox record.

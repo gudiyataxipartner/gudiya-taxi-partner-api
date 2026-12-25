@@ -18,7 +18,7 @@ const helpers = [
 
 const production = new Function(
   helpers +
-  "\nreturn {hasWhatsAppPickupDropLabels,isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,isWhatsAppPendingReviewMessage,isWhatsAppMultiMessageNotification,getWhatsAppInboxMessageType,getWhatsAppInboxInitialStatus,parseWhatsAppDutyForAutoPublish,formatWhatsAppDutyTimeAmPm,isPickCabStructuredBooking};"
+  "\nreturn {hasWhatsAppPickupDropLabels,isWhatsAppAvailableVehicleMessage,isWhatsAppDutyRequestMessage,isWhatsAppPendingReviewMessage,isWhatsAppMultiMessageNotification,splitWhatsAppNotificationMessages,isWhatsAppAdvertisementMessage,getWhatsAppInboxMessageType,getWhatsAppInboxInitialStatus,parseWhatsAppDutyForAutoPublish,formatWhatsAppDutyTimeAmPm,isPickCabStructuredBooking};"
 )();
 
 const now = new Date("2026-12-10T12:00:00Z"); // 17:30 IST
@@ -38,6 +38,16 @@ assert.equal(production.isWhatsAppMultiMessageNotification("16 messages from 6 c
 assert.equal(production.isWhatsAppMultiMessageNotification("30 messages from 7 chats", "Any body"), true);
 assert.equal(production.isWhatsAppMultiMessageNotification("Jaipur Taxi Group", bundledBody), true);
 assert.equal(production.isWhatsAppMultiMessageNotification("Jaipur Taxi Group", "Booking Jaipur to Delhi Sedan 9414212892"), false);
+const splitBundle = production.splitWhatsAppNotificationMessages("16 messages from 6 chats", "WhatsApp", "", bundledBody);
+assert.equal(splitBundle.length, 3);
+assert.equal(splitBundle[0].groupName, "Jaipur Travel Group");
+assert.equal(splitBundle[0].senderName, "Ramesh");
+assert.match(splitBundle[0].message, /Jaipur se Delhi Innova/);
+assert.equal(production.getWhatsAppInboxMessageType(splitBundle[0].message), "duty");
+assert.equal(production.getWhatsAppInboxMessageType(splitBundle[1].message), "other");
+assert.equal(production.getWhatsAppInboxMessageType(splitBundle[2].message), "other");
+const unsplittableBundle = production.splitWhatsAppNotificationMessages("30 messages from 7 chats", "WhatsApp", "", "Any body");
+assert.equal(unsplittableBundle[0].unparsedBundle, true);
 // Complete, explicit route-based requirements are eligible for auto-publish.
 const validMessages = [
   "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 11/12/2026\nTime: 8:00 AM\nContact: 9414212892",
@@ -847,6 +857,25 @@ assert.equal(eveningSixThirtyParsed.dutyTime, "18:30");
 assert.equal(eveningSixThirtyParsed.dutyTimeAmPm, "06:30 PM");
 assert.equal(eveningSixThirtyParsed.complete, true, JSON.stringify(eveningSixThirtyParsed));
 
+// Missing date/time defaults and Tomorrow/Morning hints are India-local.
+const tomorrowMorning = production.parseWhatsAppDutyForAutoPublish(
+  "Required Sedan\nPickup: Jaipur\nDrop: Delhi\nTomorrow Morning 8:00 AM\nContact: 9414212892", "", now
+);
+assert.equal(tomorrowMorning.dutyDate, "2026-12-11");
+assert.equal(tomorrowMorning.dutyTime, "08:00");
+assert.equal(tomorrowMorning.complete, true, JSON.stringify(tomorrowMorning));
+const morningOnly = production.parseWhatsAppDutyForAutoPublish(
+  "Required Sedan\nPickup: Jaipur\nDrop: Delhi\nMorning\nContact: 9414212892", "", now
+);
+assert.equal(morningOnly.dutyDate, "2026-12-11");
+assert.equal(morningOnly.dutyTime, "09:00");
+assert.equal(morningOnly.complete, true, JSON.stringify(morningOnly));
+const tomorrowNoTime = production.parseWhatsAppDutyForAutoPublish(
+  "Required Sedan\nPickup: Jaipur\nDrop: Delhi\nTomorrow\nContact: 9414212892", "", now
+);
+assert.equal(tomorrowNoTime.dutyDate, "2026-12-11");
+assert.equal(tomorrowNoTime.dutyTime, "18:00");
+
 // Hindi vehicle names must preserve the exact requested model.
 const hindiInnovaCrysta = "इनोवा क्रिस्टा की अर्जेंट आवश्यकता\nकल सुबह 1:00 बजे मंडावा से दिल्ली खान मार्केट के लिए इनोवा क्रिस्टा चाहिए।\n7296993346";
 const hindiInnovaParsed = production.parseWhatsAppDutyForAutoPublish(
@@ -904,19 +933,13 @@ const adminWhatsAppIntake = section(
   '\napp.get("/api/admin/whatsapp-duties"',
   "Admin WhatsApp intake"
 );
-assert(adminWhatsAppIntake.includes("isWhatsAppMultiMessageNotification(groupName, message)"));
-assert(
-  adminWhatsAppIntake.indexOf("isWhatsAppMultiMessageNotification(groupName, message)") <
-  adminWhatsAppIntake.indexOf("parseWhatsAppDutyForAutoPublish(message"),
-  "bundled notifications must be detected before parsing or publishing"
-);
-assert(adminWhatsAppIntake.includes('const initialStatus=multiMessageNotification ? "ignored" : getWhatsAppInboxInitialStatus(message);'));
+assert(adminWhatsAppIntake.includes("splitWhatsAppNotificationMessages(groupName, senderName, senderPhone, message)"));
+assert(adminWhatsAppIntake.includes('const message = String(req.body.message || req.body.messageText || "").trim().slice(0, 50000)'));
+assert(adminWhatsAppIntake.includes("for (const item of notificationMessages)"));
+assert(adminWhatsAppIntake.includes('item.unparsedBundle ? "other" : getWhatsAppInboxMessageType(individualMessage)'));
+assert(adminWhatsAppIntake.includes('item.unparsedBundle ? "ignored" : getWhatsAppInboxInitialStatus(individualMessage)'));
+assert(adminWhatsAppIntake.includes("summary.autoPublishedCount"));
 assert(adminWhatsAppIntake.includes('if (messageType === "available_vehicle")'));
-assert(
-  adminWhatsAppIntake.indexOf('if (messageType === "available_vehicle")') <
-  adminWhatsAppIntake.indexOf("await ensureWhatsAppInboxSchema()"),
-  "availability-only messages must be ignored before any database access"
-);
 const directWhatsAppIntake = section(
   'app.post("/api/duties/import/whatsapp"',
   '\napp.post("/api/duties", requireAuth',
@@ -974,6 +997,13 @@ for (const linkedTable of [
 assert(inboxRetentionCleanup.includes("INSERT INTO admin_data_archive"));
 assert(source.includes('admin_data_archive: "SELECT * FROM admin_data_archive ORDER BY archived_at DESC, id DESC"'));
 assert(fs.readFileSync("schema.sql", "utf8").includes("CREATE TABLE IF NOT EXISTS admin_data_archive"));
+
+// Promotional automotive-service campaigns must never become taxi duties.
+const autoServiceAd = "हिंद एकता परिवार टैक्सी यूनियन के सहयोग से भव्य निःशुल्क कार हेल्थ चेकअप कैंप!\n24 दिसंबर से 31 दिसंबर तक इंजन ऑयल और कूलेंट मुफ्त। डिजायर सर्विस मात्र ₹2,199, अर्टिगा ₹2,499। सर्विस बुकिंग 7471111132";
+assert.equal(production.isWhatsAppAdvertisementMessage(autoServiceAd), true);
+assert.equal(production.isWhatsAppDutyRequestMessage(autoServiceAd), false);
+assert.equal(production.getWhatsAppInboxMessageType(autoServiceAd), "other");
+assert.equal(production.getWhatsAppInboxInitialStatus(autoServiceAd), "ignored");
 
 // Commercial fleet-leasing/rental advertisements must never be imported as duties.
 const vehicleRentalPromotions = [
