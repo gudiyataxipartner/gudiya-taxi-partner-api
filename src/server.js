@@ -2948,7 +2948,7 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
       const hash = createWhatsAppSourceMessageHash(individualMessage, contactPhone || item.senderPhone);
       const parsed = messageType === "duty" && !item.unparsedBundle
         ? parseWhatsAppDutyForAutoPublish(individualMessage, item.senderPhone) : null;
-      const initialStatus = item.unparsedBundle ? "ignored" : getWhatsAppInboxInitialStatus(individualMessage);
+      const initialStatus = item.unparsedBundle ? "pending" : getWhatsAppInboxInitialStatus(individualMessage);
       const inserted = await queryWhatsAppInboxInsertWithRetry(
         "INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status) " +
         "VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO UPDATE SET status='pending',reviewed_at=NULL " +
