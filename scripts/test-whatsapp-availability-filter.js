@@ -353,7 +353,7 @@ const gujaratiParsed = production.parseWhatsAppDutyForAutoPublish(
 assert.equal(gujaratiParsed.pickupCity, "ગાધીનગર");
 assert.equal(gujaratiParsed.dropCity, "ધોરાજી");
 assert.equal(gujaratiParsed.vehicleType, "Sedan");
-assert.equal(gujaratiParsed.dutyDate, "2026-12-13");
+assert.equal(gujaratiParsed.dutyDate, "2026-12-12"); // supplied time is preserved; date is not advanced
 assert.equal(gujaratiParsed.dutyTime, "10:00");
 assert.equal(gujaratiParsed.contactPhone, "7600091313");
 assert.equal(gujaratiParsed.complete, true, JSON.stringify(gujaratiParsed));
