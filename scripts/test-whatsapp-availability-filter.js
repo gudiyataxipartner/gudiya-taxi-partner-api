@@ -129,7 +129,7 @@ for (const invalidTime of ["24:00", "25:10", "09:75"]) {
   );
   assert.equal(parsed.complete, true, JSON.stringify(parsed));
   assert.equal(parsed.invalidDutyTime, false, invalidTime);
-  assert.equal(parsed.dutyTime, "18:00", invalidTime + " gets India now +30 minutes");
+  assert.equal(parsed.dutyTime, "", invalidTime + " remains unset");
 }
 
 
@@ -157,8 +157,8 @@ assert.equal(bookingTuParsed.dropCity.toLowerCase(), "indore");
 assert.equal(bookingTuParsed.vehicleType, "Ertiga");
 assert.equal(bookingTuParsed.tripType, "round_trip");
 assert.equal(bookingTuParsed.contactPhone, "7024405432");
-assert.equal(bookingTuParsed.dutyDate, "2026-12-11");
-assert.equal(bookingTuParsed.dutyTime, "16:58");
+assert.equal(bookingTuParsed.dutyDate, "");
+assert.equal(bookingTuParsed.dutyTime, "");
 
 // A booking with an empty-driver note remains a genuine duty request.
 const bookingWithEmptyDriverNote = "Booking Booking\nBOOKING ONE WAY\nsitamarhi To Muzaffarpur station\nCab Type : sedan\nFARE :\nTIME : 06:00Am\nDATE :12-12-2026\ncall : 8368718578\nNOTE - आवश्यकता अनुसार AC भी चलाना हैं ।\nजिस भाई का गाड़ी उस रूट में खाली जा रहा है उसी ड्राइवर भाई के लिए ये ड्यूटी है";
@@ -425,7 +425,7 @@ assert.equal(noVehicleParsed.vehicleType, "Any Vehicle");
 const noDateWithExplicitTime = "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nTime: 8:00 PM\nContact: 9414212892";
 const noDateParsed = production.parseWhatsAppDutyForAutoPublish(noDateWithExplicitTime, "", now);
 assert.equal(noDateParsed.complete, true);
-assert.equal(noDateParsed.dutyDate, "2026-12-10");
+assert.equal(noDateParsed.dutyDate, "");
 assert.equal(noDateParsed.dutyTime, "20:00");
 
 const pastTimeWithoutDate = "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nTime: 7:00 AM\nContact: 9414212892";
@@ -433,21 +433,21 @@ const pastTimeWithoutDateParsed = production.parseWhatsAppDutyForAutoPublish(
   pastTimeWithoutDate, "", new Date("2026-12-11T10:36:30Z")
 );
 assert.equal(pastTimeWithoutDateParsed.complete, true);
-assert.equal(pastTimeWithoutDateParsed.dutyDate, "2026-12-11");
+assert.equal(pastTimeWithoutDateParsed.dutyDate, "");
 assert.equal(pastTimeWithoutDateParsed.dutyTime, "07:00");
 
 const noTimeWithExplicitDate = "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 11/12/2026\nContact: 9414212892";
 const noTimeParsed = production.parseWhatsAppDutyForAutoPublish(noTimeWithExplicitDate, "", now);
 assert.equal(noTimeParsed.complete, true);
 assert.equal(noTimeParsed.dutyDate, "2026-12-11");
-assert.equal(noTimeParsed.dutyTime, "18:00");
+assert.equal(noTimeParsed.dutyTime, "");
 
 const urgentMissingSchedule = "URGENT GADI CHAHIYE\nPickup: Jaipur\nDrop: Delhi\nVehicle: Ertiga\nContact: 9414212892";
 const urgentParsed = production.parseWhatsAppDutyForAutoPublish(urgentMissingSchedule, "", now);
 assert.equal(urgentParsed.isUrgentRequest, true);
 assert.equal(urgentParsed.complete, true);
-assert.equal(urgentParsed.dutyDate, "2026-12-10");
-assert.equal(urgentParsed.dutyTime, "18:00");
+assert.equal(urgentParsed.dutyDate, "");
+assert.equal(urgentParsed.dutyTime, "");
 
 // Explicit relative dates are supported; omitted date fields are not defaulted.
 function assertRelativeDutyDate(word, expected, referenceTime = now) {
@@ -907,8 +907,8 @@ for (const message of bookingAvailableCases) {
   assert.equal(production.getWhatsAppInboxMessageType(message), "duty", message);
   const parsed = production.parseWhatsAppDutyForAutoPublish(message, "", now);
   assert.equal(parsed.complete, true, JSON.stringify({message,parsed}));
-  assert.equal(parsed.dutyDate, "2026-12-10", message + " missing date defaults to today's India date");
-  assert.equal(parsed.dutyTime, "18:00", message + " missing time defaults to India-local now +30 minutes");
+  assert.equal(parsed.dutyDate, "");
+  assert.equal(parsed.dutyTime, "");
 }
 
 // "Required" alone is still a duty lead: retain it for review instead of ignoring it.
@@ -917,8 +917,8 @@ assert.equal(production.getWhatsAppInboxMessageType("REQUIRED"), "duty");
 assert.equal(production.getWhatsAppInboxInitialStatus("REQUIRED"), "pending");
 const bareRequired = production.parseWhatsAppDutyForAutoPublish("REQUIRED", "", now);
 assert.equal(bareRequired.isDutyRequest, true);
-assert.equal(bareRequired.dutyDate, "2026-12-10");
-assert.equal(bareRequired.dutyTime, "18:00");
+assert.equal(bareRequired.dutyDate, "");
+assert.equal(bareRequired.dutyTime, "");
 assert.equal(bareRequired.complete, false);
 
 // A Required demand must not be reclassified as an available/free vehicle offer.
@@ -1051,7 +1051,7 @@ const urgentPikup = production.parseWhatsAppDutyForAutoPublish(
 );
 assert.equal(urgentPikup.pickupCity, "Abu road Mount Abu");
 assert.equal(urgentPikup.dropCity, "Chittorgarh");
-assert.equal(urgentPikup.dutyTime, "16:05");
+assert.equal(urgentPikup.dutyTime, "");
 assert.equal(urgentPikup.complete, true, JSON.stringify(urgentPikup));
 
 const splitRouteCurrent = production.parseWhatsAppDutyForAutoPublish(
@@ -1060,7 +1060,7 @@ const splitRouteCurrent = production.parseWhatsAppDutyForAutoPublish(
 );
 assert.equal(splitRouteCurrent.pickupCity, "Mahipalpur");
 assert.equal(splitRouteCurrent.dropCity, "Jammu");
-assert.equal(splitRouteCurrent.dutyTime, "16:05");
+assert.equal(splitRouteCurrent.dutyTime, "");
 assert.equal(splitRouteCurrent.complete, true, JSON.stringify(splitRouteCurrent));
 
 const dottedSubah = production.parseWhatsAppDutyForAutoPublish(
@@ -1068,7 +1068,7 @@ const dottedSubah = production.parseWhatsAppDutyForAutoPublish(
   "", new Date("2026-12-25T10:05:00Z")
 );
 assert.equal(dottedSubah.tripType, "local_booking");
-assert.equal(dottedSubah.dutyDate, "2026-12-26");
+assert.equal(dottedSubah.dutyDate, "");
 assert.equal(dottedSubah.dutyTime, "08:45");
 assert.equal(dottedSubah.complete, true, JSON.stringify(dottedSubah));
 
@@ -1103,5 +1103,14 @@ const explicitPastMorning = production.parseWhatsAppDutyForAutoPublish(
 assert.equal(explicitPastMorning.dutyDate, "2026-12-25");
 assert.equal(explicitPastMorning.dutyTime, "08:00");
 assert.equal(explicitPastMorning.complete, true, JSON.stringify(explicitPastMorning));
+
+
+const completeDutyWithoutSchedule = production.parseWhatsAppDutyForAutoPublish(
+  "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nContact: 9414212892",
+  "", new Date("2026-12-25T10:00:00Z")
+);
+assert.equal(completeDutyWithoutSchedule.complete, true, JSON.stringify(completeDutyWithoutSchedule));
+assert.equal(completeDutyWithoutSchedule.dutyDate, "");
+assert.equal(completeDutyWithoutSchedule.dutyTime, "");
 
 console.log("WhatsApp import safety regression tests passed.");
