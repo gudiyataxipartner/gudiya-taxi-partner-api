@@ -941,7 +941,7 @@ assert(adminWhatsAppIntake.includes("splitWhatsAppNotificationMessages(groupName
 assert(adminWhatsAppIntake.includes('const message = String(req.body.message || req.body.messageText || "").trim().slice(0, 50000)'));
 assert(adminWhatsAppIntake.includes("for (const item of notificationMessages)"));
 assert(adminWhatsAppIntake.includes('item.unparsedBundle ? "other" : getWhatsAppInboxMessageType(individualMessage)'));
-assert(adminWhatsAppIntake.includes('item.unparsedBundle ? "ignored" : getWhatsAppInboxInitialStatus(individualMessage)'));
+assert(adminWhatsAppIntake.includes('item.unparsedBundle ? "pending" : getWhatsAppInboxInitialStatus(individualMessage)'));
 assert(adminWhatsAppIntake.includes("summary.autoPublishedCount"));
 assert(adminWhatsAppIntake.includes('if (messageType === "available_vehicle")'));
 const directWhatsAppIntake = section(
