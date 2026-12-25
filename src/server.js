@@ -3108,19 +3108,16 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
     const drop = String(b.dropCity || b.drop || "").trim().slice(0,120);
     const vehicle = String(b.vehicleType || b.vehicle || "").trim().slice(0,80) || "Not Specified";
     const trip = String(b.tripType || "").trim() || "one_way";
-    const dutyTime = String(b.dutyTime || "").trim();
-    const dutyDate = String(b.dutyDate || "").trim();
+    const rawDutyTime = String(b.dutyTime || "").trim();
+    const rawDutyDate = String(b.dutyDate || "").trim();
     if (!pickup || !drop || !["one_way","round_trip","local_booking"].includes(trip))
       return res.status(400).json({error:"Pickup, drop और trip type जरूरी हैं"});
-    if (!dutyTime) return res.status(422).json({error:"ड्यूटी का समय नहीं मिला। समय भरकर ही Publish करें; entry Pending Review में रहेगी।"});
-    if (!dutyDate) return res.status(422).json({error:"ड्यूटी की तारीख नहीं मिली। तारीख भरकर ही Publish करें; entry Pending Review में रहेगी।"});
-    if (!/^20\d{2}-\d{2}-\d{2}$/.test(dutyDate))
-      return res.status(400).json({error:"Duty date must use YYYY-MM-DD format"});
-    const dateCheck = new Date(dutyDate + "T00:00:00.000Z");
-    if (Number.isNaN(dateCheck.getTime()) || dateCheck.toISOString().slice(0,10) !== dutyDate)
-      return res.status(400).json({error:"Duty date is not a valid calendar date"});
-    if (!/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(dutyTime))
-      return res.status(400).json({error:"Duty time must use 24-hour format"});
+    // Date/time are optional metadata. Missing or unreadable schedule fields never block a duty.
+    const dutyTime = /^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(rawDutyTime) ? rawDutyTime : "";
+    const dateCheck = rawDutyDate ? new Date(rawDutyDate + "T00:00:00.000Z") : null;
+    const validDutyDate = Boolean(rawDutyDate && /^20\d{2}-\d{2}-\d{2}$/.test(rawDutyDate) &&
+      dateCheck && !Number.isNaN(dateCheck.getTime()) && dateCheck.toISOString().slice(0,10) === rawDutyDate);
+    const dutyDate = validDutyDate ? rawDutyDate : "";
     const payoutText = b.payoutRupees == null ? "" : String(b.payoutRupees).trim();
     const payout = payoutText === "" ? null : Math.round(Number(payoutText) * 100);
     if (payout !== null && (!Number.isFinite(payout) || payout < 0 || payout > 100000000))
@@ -3147,9 +3144,8 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
       return res.status(409).json({error:"Available Vehicle संदेश को Duty के रूप में Publish नहीं किया; Pending Review में सुरक्षित रखा है।",messageType:"available_vehicle",requiresAvailableVehicleSelection:true});
     }
     // This is the explicit Admin "Review complete – Publish" path.
-    // The Admin has supplied and the API has already validated pickup, drop,
-    // vehicle, trip type, date, time and contact above. Do not reject a manually
-    // reviewed duty merely because its WhatsApp text omits REQUIRED/NEED wording.
+    // Pickup, drop, vehicle, trip type and contact are validated above.
+    // Date/time remain optional metadata and never block a manually reviewed duty.
     // Availability/empty-vehicle advertisements remain blocked by the guard above.
     // Either the message's listed contact number OR the WhatsApp sender's
     // mobile number is acceptable as the duty contact number.

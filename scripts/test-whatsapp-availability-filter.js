@@ -1125,4 +1125,17 @@ assert.equal(onePassengerParsed.dutyDate, "");
 assert.equal(onePassengerParsed.dutyTime, "");
 assert.equal(onePassengerParsed.complete, true, JSON.stringify(onePassengerParsed));
 
+
+const manualPublishRoute = section(
+  'app.post("/api/admin/whatsapp-duties/:id/publish"',
+  'app.post("/api/admin/whatsapp-duties/:id/publish-available"',
+  "manual WhatsApp publish endpoint"
+);
+assert.equal(manualPublishRoute.includes("ड्यूटी का समय नहीं मिला"), false);
+assert.equal(manualPublishRoute.includes("ड्यूटी की तारीख नहीं मिली"), false);
+assert.equal(/if\s*\(!dutyTime\)/.test(manualPublishRoute), false);
+assert.equal(/if\s*\(!dutyDate\)/.test(manualPublishRoute), false);
+assert.match(manualPublishRoute, /const dutyDate = validDutyDate \? rawDutyDate : ""/);
+assert.match(manualPublishRoute, /const dutyTime =/);
+
 console.log("WhatsApp import safety regression tests passed.");
