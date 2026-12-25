@@ -1024,4 +1024,85 @@ const genuineRentalBooking = "Required Innova for Jaipur to Delhi\nPickup: Jaipu
 assert.equal(production.isWhatsAppDutyRequestMessage(genuineRentalBooking), true);
 assert.equal(production.getWhatsAppInboxMessageType(genuineRentalBooking), "duty");
 
+
+// Actual WhatsApp screenshot formats: pickup spelling variants, wrapped routes,
+// same-city local/multi-day trips, dotted clocks, past time and ambiguous AM/PM.
+const pikupTomorrow = production.parseWhatsAppDutyForAutoPublish(
+  "Messeges -- Required. Required 🙏\nPikup -------- Mathura\nDrop -------- Jaipur\nTaxi -------- Sedan\nTrip -------- one way taxi\nTime -------- 8 Am Tomorrow morning\nTrinetra travel agency Jaipur\nLokesh Saini\n9521450149",
+  "", new Date("2026-12-25T10:00:00Z")
+);
+assert.equal(pikupTomorrow.pickupCity, "Mathura");
+assert.equal(pikupTomorrow.dropCity, "Jaipur");
+assert.equal(pikupTomorrow.dutyDate, "2026-12-26");
+assert.equal(pikupTomorrow.dutyTime, "08:00");
+assert.equal(pikupTomorrow.complete, true, JSON.stringify(pikupTomorrow));
+
+const pikapToday = production.parseWhatsAppDutyForAutoPublish(
+  "Required Required\nPikap- gudha ponk (jhunjhunu)\nDrop — delhi nangloi\nTaxi — Sedan\nTrip — one way\nAmount — 00/- All inclusive\nDate 25-12-2026\nTime - 6:00pm\nJitendra Singh\n8502013671",
+  "", new Date("2026-12-25T10:00:00Z")
+);
+assert.equal(pikapToday.pickupCity, "gudha ponk (jhunjhunu)");
+assert.equal(pikapToday.dropCity, "delhi nangloi");
+assert.equal(pikapToday.dutyTime, "18:00");
+assert.equal(pikapToday.complete, true, JSON.stringify(pikapToday));
+
+const urgentPikup = production.parseWhatsAppDutyForAutoPublish(
+  "Required Required\nPikup -------- Abu road Mount Abu\nDrop -------- Chittorgarh\nTaxi -------- Ertiga\nTime -------- urgent\n9521450149",
+  "", new Date("2026-12-25T10:05:00Z")
+);
+assert.equal(urgentPikup.pickupCity, "Abu road Mount Abu");
+assert.equal(urgentPikup.dropCity, "Chittorgarh");
+assert.equal(urgentPikup.dutyTime, "16:05");
+assert.equal(urgentPikup.complete, true, JSON.stringify(urgentPikup));
+
+const splitRouteCurrent = production.parseWhatsAppDutyForAutoPublish(
+  "pickup pickup\nErtiga car Delhi\nMahipalpur to\nJammu\nTime current\n9878063382",
+  "", new Date("2026-12-25T10:05:00Z")
+);
+assert.equal(splitRouteCurrent.pickupCity, "Mahipalpur");
+assert.equal(splitRouteCurrent.dropCity, "Jammu");
+assert.equal(splitRouteCurrent.dutyTime, "16:05");
+assert.equal(splitRouteCurrent.complete, true, JSON.stringify(splitRouteCurrent));
+
+const dottedSubah = production.parseWhatsAppDutyForAutoPublish(
+  "Required Required Required\nJaipur to jaipur\nSame day\nCAB TYPE Innova Crysta\nTIME Subh 8.45\nMO.: 7976331828",
+  "", new Date("2026-12-25T10:05:00Z")
+);
+assert.equal(dottedSubah.tripType, "local_booking");
+assert.equal(dottedSubah.dutyDate, "2026-12-26");
+assert.equal(dottedSubah.dutyTime, "08:45");
+assert.equal(dottedSubah.complete, true, JSON.stringify(dottedSubah));
+
+const sameCityMultiDay = production.parseWhatsAppDutyForAutoPublish(
+  "REQUIRED REQUIRED\nJODHPUR TO JODHPUR Vehicle: Innova Crysta\nDuration: 4 Days\nReporting: Tomorrow Morning\nCall: 9649121213",
+  "", new Date("2026-12-25T10:05:00Z")
+);
+assert.equal(sameCityMultiDay.tripType, "local_booking");
+assert.equal(sameCityMultiDay.dutyDate, "2026-12-26");
+assert.equal(sameCityMultiDay.dutyTime, "09:00");
+assert.equal(sameCityMultiDay.complete, true, JSON.stringify(sameCityMultiDay));
+
+const aajRaatTwoAm = production.parseWhatsAppDutyForAutoPublish(
+  "Req req req\nDelhi to Agra drop\nErtiga with carrier\n2 am aaj raat\nCall 8077343532",
+  "", new Date("2026-12-25T10:02:00Z")
+);
+assert.equal(aajRaatTwoAm.dutyDate, "2026-12-26");
+assert.equal(aajRaatTwoAm.dutyTime, "02:00");
+assert.equal(aajRaatTwoAm.complete, true, JSON.stringify(aajRaatTwoAm));
+
+const ambiguousEightAtFivePm = production.parseWhatsAppDutyForAutoPublish(
+  "Required Sedan\nPickup Jaipur\nDrop Delhi\nDate 25-12-2026\nTime 8:00\nContact 9414212892",
+  "", new Date("2026-12-25T11:30:00Z")
+);
+assert.equal(ambiguousEightAtFivePm.dutyTime, "20:00");
+assert.equal(ambiguousEightAtFivePm.complete, true, JSON.stringify(ambiguousEightAtFivePm));
+
+const explicitPastMorning = production.parseWhatsAppDutyForAutoPublish(
+  "Required Sedan\nPickup Jaipur\nDrop Delhi\nDate 25-12-2026\nTime 8:00 AM\nContact 9414212892",
+  "", new Date("2026-12-25T10:00:00Z")
+);
+assert.equal(explicitPastMorning.dutyDate, "2026-12-26");
+assert.equal(explicitPastMorning.dutyTime, "08:00");
+assert.equal(explicitPastMorning.complete, true, JSON.stringify(explicitPastMorning));
+
 console.log("WhatsApp import safety regression tests passed.");
