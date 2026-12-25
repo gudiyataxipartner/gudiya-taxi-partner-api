@@ -1112,4 +1112,17 @@ assert.equal(completeDutyWithoutSchedule.complete, true, JSON.stringify(complete
 assert.equal(completeDutyWithoutSchedule.dutyDate, "");
 assert.equal(completeDutyWithoutSchedule.dutyTime, "");
 
+
+// Passenger-side route requests may append the passenger count after the destination.
+// Example: "Indore se Omkareshwar 1 sawari hai, koi khali gadi ja rahi ho?"
+const onePassengerRoute = "Booking booking Indore se Omkareshwar 1 sawari hai koi khali gadi ja rahi ho to sampark Karen\\n8889088602";
+const onePassengerParsed = production.parseWhatsAppDutyForAutoPublish(onePassengerRoute, "", now);
+assert.equal(production.isWhatsAppDutyRequestMessage(onePassengerRoute), true);
+assert.equal(production.isWhatsAppAvailableVehicleMessage(onePassengerRoute), false);
+assert.equal(onePassengerParsed.pickupCity, "Indore");
+assert.equal(onePassengerParsed.dropCity, "Omkareshwar");
+assert.equal(onePassengerParsed.dutyDate, "");
+assert.equal(onePassengerParsed.dutyTime, "");
+assert.equal(onePassengerParsed.complete, true, JSON.stringify(onePassengerParsed));
+
 console.log("WhatsApp import safety regression tests passed.");
