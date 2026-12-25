@@ -353,7 +353,7 @@ assert.equal(gujaratiParsed.pickupCity, "ગાધીનગર");
 assert.equal(gujaratiParsed.dropCity, "ધોરાજી");
 assert.equal(gujaratiParsed.vehicleType, "Sedan");
 assert.equal(gujaratiParsed.dutyDate, ""); // time exists; no date was supplied
-assert.equal(gujaratiParsed.dutyTime, "10:00");
+assert.equal(gujaratiParsed.dutyTime, "22:00"); // next 10 PM occurrence after the current 11 AM
 assert.equal(gujaratiParsed.contactPhone, "7600091313");
 assert.equal(gujaratiParsed.complete, true, JSON.stringify(gujaratiParsed));
 
