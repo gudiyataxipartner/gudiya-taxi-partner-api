@@ -307,8 +307,7 @@ assert.equal(pickCabParsed.dutyTimeAmPm, "07:00 AM");
 assert.equal(pickCabParsed.contactPhone, "9262953331");
 
 // Recent examples that were incorrectly marked Ignored must be recognized as
-// duty requests. Missing date/time use India-local defaults; missing contact
-// stays Pending Review rather than being silently ignored.
+// duty requests. Missing date/time remain blank; missing contact stays Pending Review.
 const jodhpurBikaner = "जोधपुर से बीकानेर के लिए अभी एक छोटी गाड़ी चाहिए वन साइड बुकिंग का संपर्क करें..\n\n9413334478";
 const jodhpurBikanerParsed = production.parseWhatsAppDutyForAutoPublish(
   jodhpurBikaner, "", new Date("2026-12-12T05:43:00Z")
@@ -318,8 +317,8 @@ assert.equal(production.isWhatsAppAvailableVehicleMessage(jodhpurBikaner), false
 assert.equal(jodhpurBikanerParsed.pickupCity, "जोधपुर");
 assert.equal(jodhpurBikanerParsed.dropCity, "बीकानेर");
 assert.equal(jodhpurBikanerParsed.contactPhone, "9413334478");
-assert.equal(jodhpurBikanerParsed.dutyDate, "2026-12-12");
-assert.equal(jodhpurBikanerParsed.dutyTime, "11:43");
+assert.equal(jodhpurBikanerParsed.dutyDate, "");
+assert.equal(jodhpurBikanerParsed.dutyTime, "");
 assert.equal(jodhpurBikanerParsed.complete, true, JSON.stringify(jodhpurBikanerParsed));
 
 const thewaDelhi = "Thewa, Dehradun Uttarakhand\n\nTo\n\nDrop - Mata mandir safdarjung enclave Delhi\n\n12 pm Din m\n\nErtiga with carrier\n\nCall me 8950803600";
@@ -329,7 +328,7 @@ const thewaDelhiParsed = production.parseWhatsAppDutyForAutoPublish(
 assert.equal(thewaDelhiParsed.pickupCity, "Thewa, Dehradun Uttarakhand");
 assert.equal(thewaDelhiParsed.dropCity, "Mata mandir safdarjung enclave Delhi");
 assert.equal(thewaDelhiParsed.vehicleType, "Ertiga");
-assert.equal(thewaDelhiParsed.dutyDate, "2026-12-12");
+assert.equal(thewaDelhiParsed.dutyDate, "");
 assert.equal(thewaDelhiParsed.dutyTime, "12:00");
 assert.equal(thewaDelhiParsed.contactPhone, "8950803600");
 assert.equal(thewaDelhiParsed.complete, true, JSON.stringify(thewaDelhiParsed));
@@ -341,8 +340,8 @@ const omkareshwarParsed = production.parseWhatsAppDutyForAutoPublish(
 assert.equal(omkareshwarParsed.pickupCity, "Omkareshwar");
 assert.equal(omkareshwarParsed.dropCity, "Indore airport road");
 assert.equal(omkareshwarParsed.vehicleType, "Dzire");
-assert.equal(omkareshwarParsed.dutyDate, "2026-12-12");
-assert.equal(omkareshwarParsed.dutyTime, "11:43");
+assert.equal(omkareshwarParsed.dutyDate, "");
+assert.equal(omkareshwarParsed.dutyTime, "");
 assert.equal(omkareshwarParsed.contactPhone, "8839872187");
 assert.equal(omkareshwarParsed.complete, true, JSON.stringify(omkareshwarParsed));
 
@@ -353,7 +352,7 @@ const gujaratiParsed = production.parseWhatsAppDutyForAutoPublish(
 assert.equal(gujaratiParsed.pickupCity, "ગાધીનગર");
 assert.equal(gujaratiParsed.dropCity, "ધોરાજી");
 assert.equal(gujaratiParsed.vehicleType, "Sedan");
-assert.equal(gujaratiParsed.dutyDate, "2026-12-12"); // supplied time is preserved; date is not advanced
+assert.equal(gujaratiParsed.dutyDate, ""); // time exists; no date was supplied
 assert.equal(gujaratiParsed.dutyTime, "10:00");
 assert.equal(gujaratiParsed.contactPhone, "7600091313");
 assert.equal(gujaratiParsed.complete, true, JSON.stringify(gujaratiParsed));
@@ -382,7 +381,7 @@ assert.equal(production.isWhatsAppDutyRequestMessage(jaipurKota), true);
 assert.equal(jaipurKotaParsed.pickupCity, "Jaipur");
 assert.equal(jaipurKotaParsed.dropCity, "kota");
 assert.equal(jaipurKotaParsed.vehicleType, "Ertiga");
-assert.equal(jaipurKotaParsed.dutyDate, "2026-12-12");
+assert.equal(jaipurKotaParsed.dutyDate, "");
 assert.equal(jaipurKotaParsed.dutyTime, "15:00");
 assert.equal(jaipurKotaParsed.dutyTimeAmPm, "03:00 PM");
 assert.equal(jaipurKotaParsed.contactPhone, "9694525650");
@@ -577,8 +576,8 @@ const twoVehicleParsed = production.parseWhatsAppDutyForAutoPublish(
 assert.equal(twoVehicleParsed.pickupCity, "JAMMU");
 assert.equal(twoVehicleParsed.dropCity, "PATIALA");
 assert.equal(twoVehicleParsed.vehicleType, "Any Vehicle");
-assert.equal(twoVehicleParsed.dutyDate, "2026-12-11");
-assert.equal(twoVehicleParsed.dutyTime, "18:40");
+assert.equal(twoVehicleParsed.dutyDate, "");
+assert.equal(twoVehicleParsed.dutyTime, "");
 assert.equal(twoVehicleParsed.contactPhone, "6280543021");
 assert.equal(twoVehicleParsed.complete, true, JSON.stringify(twoVehicleParsed));
 
@@ -589,7 +588,7 @@ const hyphenatedRouteParsed = production.parseWhatsAppDutyForAutoPublish(
 assert.equal(hyphenatedRouteParsed.pickupCity, "JAMMU");
 assert.equal(hyphenatedRouteParsed.dropCity, "UNA");
 assert.equal(hyphenatedRouteParsed.vehicleType, "Ertiga");
-assert.equal(hyphenatedRouteParsed.dutyDate, "2026-12-12");
+assert.equal(hyphenatedRouteParsed.dutyDate, "");
 assert.equal(hyphenatedRouteParsed.dutyTime, "16:00");
 assert.equal(hyphenatedRouteParsed.complete, true, JSON.stringify(hyphenatedRouteParsed));
 
@@ -600,8 +599,8 @@ const dottedToParsed = production.parseWhatsAppDutyForAutoPublish(
 assert.equal(dottedToParsed.pickupCity, "Jaipur");
 assert.equal(dottedToParsed.dropCity, "Udaipur");
 assert.equal(dottedToParsed.vehicleType, "Sedan");
-assert.equal(dottedToParsed.dutyDate, "2026-12-11");
-assert.equal(dottedToParsed.dutyTime, "18:40");
+assert.equal(dottedToParsed.dutyDate, "");
+assert.equal(dottedToParsed.dutyTime, "");
 assert.equal(dottedToParsed.complete, true, JSON.stringify(dottedToParsed));
 
 const multiRouteVehicleOffer = "SEDAN DZIRE AVAILABLE FOR BOOKING\nAvailable Routes:\n1. Sonpur to Siwan\n2. Sonpur to Gopalganj\nअगर इन रूटों पर किसी को गाड़ी की जरूरत हो तो संपर्क करें। 7091207699";
@@ -676,8 +675,8 @@ assert.equal(puneIgatpuriParsed.pickupCity, "पुणे");
 assert.equal(puneIgatpuriParsed.dropCity, "इगतपुरी");
 assert.equal(puneIgatpuriParsed.vehicleType, "Ertiga");
 assert.equal(puneIgatpuriParsed.tripType, "one_way");
-assert.equal(puneIgatpuriParsed.dutyDate, "2026-12-12");
-assert.equal(puneIgatpuriParsed.dutyTime, "13:22");
+assert.equal(puneIgatpuriParsed.dutyDate, "");
+assert.equal(puneIgatpuriParsed.dutyTime, "");
 assert.equal(puneIgatpuriParsed.contactPhone, "9767557755");
 assert.equal(puneIgatpuriParsed.complete, true, JSON.stringify(puneIgatpuriParsed));
 
@@ -691,8 +690,8 @@ const delhiKishangarhParsed = production.parseWhatsAppDutyForAutoPublish(
 assert.equal(delhiKishangarhParsed.pickupCity, "दिल्ली एयरपोर्ट");
 assert.equal(delhiKishangarhParsed.dropCity, "किशनगढ़");
 assert.equal(delhiKishangarhParsed.vehicleType, "Any Vehicle");
-assert.equal(delhiKishangarhParsed.dutyDate, "2026-12-12");
-assert.equal(delhiKishangarhParsed.dutyTime, "13:22");
+assert.equal(delhiKishangarhParsed.dutyDate, "");
+assert.equal(delhiKishangarhParsed.dutyTime, "");
 assert.equal(delhiKishangarhParsed.contactPhone, "9636303049");
 assert.equal(delhiKishangarhParsed.complete, true, JSON.stringify(delhiKishangarhParsed));
 
