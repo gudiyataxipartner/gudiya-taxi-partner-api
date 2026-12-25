@@ -2278,10 +2278,8 @@ function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {
   };
 }
 
-// The same India-local defaults apply to every genuine request:
-// Date missing = today's India date; Time missing = current India-local time +30 minutes.
-// These are valid defaults, not Pending Review reasons. An invalid stated date/time,
-// unreadable Pickup/Drop, or missing valid contact still prevents automatic publishing.
+// India-local clock helper is used only to interpret relative words or an ambiguous stated clock.
+// It does not invent Date/Time values when the source message does not contain them.
 function formatWhatsAppDutyTimeAmPm(value) {
   const match = String(value || "").trim().match(/^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/);
   if (!match) return "";
@@ -2810,32 +2808,21 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   parsed.isDutyRequest = isWhatsAppDutyRequestMessage(original);
   parsed.isUrgentRequest = parsed.isDutyRequest && isUrgentWhatsAppDutyRequest(original);
   if (parsed.isDutyRequest) {
-    // Date/time are optional details, never auto-publish eligibility gates.
-    // Keep usable values; if absent or unreadable, fill India-local defaults.
-    const defaults = getIndiaDutyTimeDefaults(now, 30);
     const dateCandidate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
     const dateIsUsable = Boolean(parsed.dutyDate &&
       /^20\d{2}-\d{2}-\d{2}$/.test(parsed.dutyDate) &&
       dateCandidate && !Number.isNaN(dateCandidate.getTime()) &&
       dateCandidate.toISOString().slice(0, 10) === parsed.dutyDate);
-    if (!dateIsUsable) parsed.dutyDate = defaults.todayDate;
+    if (!dateIsUsable) parsed.dutyDate = "";
+
     const timeIsUsable = Boolean(parsed.dutyTime &&
       /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(parsed.dutyTime));
-    if (!timeIsUsable) parsed.dutyTime = defaults.futureTime;
+    if (!timeIsUsable) parsed.dutyTime = "";
 
-    // "Aaj raat 2 AM" is the next overnight occurrence when 2 AM has passed.
-    if (parsed.dutyDate === defaults.todayDate && parsed.dutyTime &&
-        /(?:\b(?:aaj|today)\s+raat\b|\btonight\b)/iu.test(flat)) {
-      const statedAt = Date.parse(parsed.dutyDate + "T" + parsed.dutyTime + ":00+05:30");
-      if (Number.isFinite(statedAt) && statedAt < now.getTime()) {
-        const [year, month, day] = parsed.dutyDate.split("-").map(Number);
-        parsed.dutyDate = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
-      }
-    }
     if (!parsed.tripType) parsed.tripType = "one_way";
     if (!parsed.vehicleType || parsed.vehicleType === "Not Specified") parsed.vehicleType = "Any Vehicle";
   }
-  // An unreadable time is treated as missing, not as a reason to reject the duty.
+  // Missing/unreadable Date or Time stays empty; neither field blocks auto-publish.
   parsed.invalidDutyTime = false;
   parsed.dutyTimeAmPm = formatWhatsAppDutyTimeAmPm(parsed.dutyTime);
 
@@ -2879,7 +2866,7 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
       return { published: false, reason: "multi_message_notification" };
     }
     if (isWhatsAppAvailableVehicleMessage(source.message_text)) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "availability_only" }; }
-    if (!isWhatsAppDutyRequestMessage(source.message_text) || !parsed.dutyDate || !parsed.dutyTime || !parsed.contactPhone) {
+    if (!isWhatsAppDutyRequestMessage(source.message_text) || !parsed.contactPhone) {
       await client.query("ROLLBACK"); open = false; return { published: false, reason: "incomplete_or_not_a_request" };
     }
     const vendor = await client.query("SELECT id FROM users WHERE right(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'),10)=$1 AND role_mode IN ('vendor','both') LIMIT 2", [vendorPhone]);
