@@ -2838,17 +2838,9 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   parsed.invalidDutyTime = false;
   parsed.dutyTimeAmPm = formatWhatsAppDutyTimeAmPm(parsed.dutyTime);
 
-  const parsedDate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
-  const validDate = !!parsed.dutyDate && /^20\d{2}-\d{2}-\d{2}$/.test(parsed.dutyDate) &&
-    parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === parsed.dutyDate;
-  const validTime = !!parsed.dutyTime && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(parsed.dutyTime);
+  // Date and time are optional metadata only. Neither missing, invalid, nor past
+  // schedule values may block an otherwise complete passenger duty from publishing.
   const validContact = /^[6-9]\d{9}$/.test(String(parsed.contactPhone || ""));
-  // Keep only duties whose stated date/time has not already passed in India.
-  // Missing date/time are still filled by the existing India-local defaults above.
-  const dutyDateTimeMs = validDate && validTime
-    ? Date.parse(parsed.dutyDate + "T" + parsed.dutyTime + ":00+05:30")
-    : NaN;
-  const notPastDutyTime = Number.isFinite(dutyDateTimeMs) && dutyDateTimeMs >= now.getTime();
   parsed.complete = Boolean(
     parsed.isDutyRequest &&
     parsed.pickupCity &&
