@@ -2349,8 +2349,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     }
     return "";
   };
-  const pickupLabel = findLabeledPlace(/^(?:pickup(?:[\s_-]*(?:city|location))?|pick[\s_-]*up|from)(?:\s*[:=_-]\s*|\s+)(.*)$/i);
-  const dropLabel = findLabeledPlace(/^(?:drop(?:ping)?(?:[\s_-]*(?:city|location))?|destination|to)(?:\s*[:=_-]\s*|\s+)(.*)$/i);
+  const pickupLabel = findLabeledPlace(/^(?:pickup(?:[\s_-]*(?:city|location))?|pick[\s_-]*up|pikup|pikap|pickap|pikaap|from)(?:\s*[:=_\-–—➖]+\s*|\s+)(.*)$/i);
+  const dropLabel = findLabeledPlace(/^(?:drop(?:ping)?(?:[\s_-]*(?:city|location))?|destination|to)(?:\s*[:=_\-–—➖]+\s*|\s+)(.*)$/i);
   if (isPlausiblePlace(pickupLabel) && isPlausiblePlace(dropLabel)) {
     parsed.pickupCity = pickupLabel;
     parsed.dropCity = dropLabel;
@@ -2449,7 +2449,17 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
 
   if (!parsed.pickupCity || !parsed.dropCity) {
     const simpleRouteCandidates=[];
-    for(const rawLine of lines){
+    const routeCandidateLines=[];
+    for(let routeIndex=0;routeIndex<lines.length;routeIndex++){
+      const routeLine=lines[routeIndex];
+      routeCandidateLines.push(routeLine);
+      if(/(?:\b(?:to|tu|se)\s*$|से\s*$)/iu.test(routeLine) &&
+          lines[routeIndex+1] &&
+          !/^(?:pickup|pick[\s_-]*up|pikup|pikap|drop|destination|date|time|vehicle|car|contact|phone|payment|fare)\b/i.test(lines[routeIndex+1])) {
+        routeCandidateLines.push(routeLine + " " + lines[routeIndex+1]);
+      }
+    }
+    for(const rawLine of routeCandidateLines){
       const routeLine=rawLine.replace(/\s+(?:drop|dropping|ड्रॉप|ड्राप|डरोप)\s*$/iu,"").trim();
       const routeMatch=routeLine.match(/^([\p{L}\p{M}][\p{L}\p{M} .'-]{1,54}?)\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+([\p{L}\p{M}][\p{L}\p{M} .'-]{1,70}?)$/iu);
       if(!routeMatch)continue;
@@ -2619,9 +2629,9 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   ].filter(([rx]) => rx.test(flat));
   if (tripOptions.length === 1) parsed.tripType = tripOptions[0][1];
   else if (tripOptions.length > 1) parsed.tripType = "";
-  else if (/\b\d+\s*day\s*trip\b|\b\d+\s*दिन(?:ों)?\s*(?:की)?\s*(?:trip|यात्रा)?/i.test(flat) &&
-      parsed.pickupCity && parsed.dropCity &&
-      parsed.pickupCity.toLocaleLowerCase("en-IN") === parsed.dropCity.toLocaleLowerCase("en-IN")) {
+  if (parsed.pickupCity && parsed.dropCity &&
+      parsed.pickupCity.toLocaleLowerCase("en-IN") === parsed.dropCity.toLocaleLowerCase("en-IN") &&
+      /\b(?:same\s*day|duration\s*:?\s*\d+\s*days?|\d+\s*day\s*trip|local(?:\s+booking|\s+duty)?)\b/i.test(flat)) {
     parsed.tripType = "local_booking";
   }
 
@@ -2689,9 +2699,23 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   } else {
     tm = flat.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
     if (tm) {
-      let hour = Number(tm[1]);
-      if (/(शाम|रात|दोपहर|afternoon|evening|night|pm)/i.test(flat) && hour < 12) hour += 12;
-      if (/(सुबह|morning|am)/i.test(flat) && hour === 12) hour = 0;
+      const rawHour = Number(tm[1]), minute = Number(tm[2]);
+      let hour = rawHour;
+      const morningHint = /(सुबह|morning|subh|subah|am)/i.test(flat);
+      const eveningHint = /(शाम|रात|दोपहर|afternoon|evening|night|shaam|sham|raat|pm)/i.test(flat);
+      if (rawHour <= 12 && !morningHint && !eveningHint) {
+        const clockParts = new Intl.DateTimeFormat("en-GB", {timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(now);
+        const clockValues = Object.fromEntries(clockParts.filter(part=>part.type!=="literal").map(part=>[part.type,part.value]));
+        const currentMinutes = Number(clockValues.hour)*60+Number(clockValues.minute);
+        const hour12 = rawHour % 12;
+        const candidates = [hour12*60+minute,(hour12+12)*60+minute];
+        const futureCandidates = candidates.map(value=>value<=currentMinutes?value+1440:value);
+        const chosen = futureCandidates.indexOf(Math.min(...futureCandidates));
+        hour = Math.floor(candidates[chosen]/60);
+      } else {
+        if (eveningHint && hour < 12) hour += 12;
+        if (morningHint && hour === 12) hour = 0;
+      }
       parsed.dutyTime = String(hour).padStart(2, "0") + ":" + tm[2];
     }
     else {
@@ -2736,6 +2760,28 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     }
   }
 
+  if (!parsed.dutyTime && /(?:\btime\b|\bsubh\b|\bsubah\b|\bmorning\b|\bshaam\b|\bsham\b|\bevening\b|\bdopahar\b|\bafternoon\b|\braat\b|\bnight\b|सुबह|शाम|रात)/i.test(flat)) {
+    const dottedClock = flat.match(/\b(1[0-2]|0?[1-9])\s*\.\s*([0-5]\d)(?![.\d])\s*(a\.?m\.?|p\.?m\.?)?\b/i);
+    if (dottedClock) {
+      const rawHour = Number(dottedClock[1]), minute = Number(dottedClock[2]);
+      const meridiem = String(dottedClock[3] || "").toLowerCase();
+      let hour = rawHour % 12;
+      if (meridiem.startsWith("p")) hour += 12;
+      else if (meridiem.startsWith("a")) hour = rawHour % 12;
+      else if (/(?:\bsubh\b|\bsubah\b|\bmorning\b|सुबह)/i.test(flat)) hour = rawHour % 12;
+      else if (/(?:\bshaam\b|\bsham\b|\bevening\b|\bnight\b|\braat\b|शाम|रात)/i.test(flat)) hour += 12;
+      else {
+        const clockParts = new Intl.DateTimeFormat("en-GB", {timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(now);
+        const clockValues = Object.fromEntries(clockParts.filter(part=>part.type!=="literal").map(part=>[part.type,part.value]));
+        const currentMinutes = Number(clockValues.hour)*60+Number(clockValues.minute);
+        const candidates = [hour*60+minute,(hour+12)*60+minute];
+        const futureCandidates = candidates.map(value=>value<=currentMinutes?value+1440:value);
+        const chosen = futureCandidates.indexOf(Math.min(...futureCandidates));
+        hour = Math.floor(candidates[chosen]/60);
+      }
+      parsed.dutyTime = String(hour).padStart(2,"0")+":"+String(minute).padStart(2,"0");
+    }
+  }
   if (!parsed.dutyTime) {
     const scheduleText = flat.replace(/\bgood\s+morning\b/ig, "");
     const period = scheduleText.match(/\b(morning|subah|afternoon|dopahar|evening|shaam|night|raat)\b|सुबह|दोपहर|शाम|रात/iu);
@@ -2775,6 +2821,18 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     if (!parsed.dutyTime && !invalidLabeledTime && !invalidUnlabeled24HourTime) parsed.dutyTime = defaults.futureTime;
     if (!parsed.tripType) parsed.tripType = "one_way";
     if (!parsed.vehicleType || parsed.vehicleType === "Not Specified") parsed.vehicleType = "Any Vehicle";
+  }
+  // Check today's pickup time against India-local AM/PM. If it has passed,
+  // retain the request and move it to tomorrow instead of dropping it.
+  if (parsed.isDutyRequest && parsed.dutyDate && parsed.dutyTime) {
+    const indiaToday = getIndiaDutyTimeDefaults(now, 0).todayDate;
+    if (parsed.dutyDate === indiaToday) {
+      const scheduledAt = Date.parse(parsed.dutyDate + "T" + parsed.dutyTime + ":00+05:30");
+      if (Number.isFinite(scheduledAt) && scheduledAt < now.getTime()) {
+        const [year, month, day] = parsed.dutyDate.split("-").map(Number);
+        parsed.dutyDate = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+      }
+    }
   }
   // Do not replace a malformed explicit clock such as 24:00 with the +30-minute
   // default. It is an invalid schedule and must remain in Pending Review.
@@ -2980,6 +3038,7 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
         }
       }
       if (initialStatus === "pending" && !autoPublish?.published) {
+        scheduleWhatsAppPendingRetryOnce();
         summary.pendingReviewCount += 1;
         await recordWhatsAppAdminNotification(
           "WhatsApp ड्यूटी जाँच के लिए Pending Review में",
