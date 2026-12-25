@@ -120,17 +120,16 @@ assert.equal(dotted24Hour.complete, true, JSON.stringify(dotted24Hour));
 assert.equal(dotted24Hour.dutyTime, "21:20");
 assert.equal(dotted24Hour.dutyTimeAmPm, "09:20 PM");
 
-// Invalid clock values (24:00, 25:10, 09:75) must not be guessed or silently
-// replaced by the current-time +30-minute fallback.
+// Invalid/unreadable clock values are treated as missing; they never block a duty.
 for (const invalidTime of ["24:00", "25:10", "09:75"]) {
   const message = "TAXI REQUIRED\nPickup: Jaipur\nDrop: Delhi\nVehicle: Sedan\nOne Way\nDate: 11/12/2026\nTime: " +
     invalidTime + "\nContact: 9414212892";
   const parsed = production.parseWhatsAppDutyForAutoPublish(
     message, "", new Date("2026-12-10T12:00:00Z")
   );
-  assert.equal(parsed.complete, false, invalidTime);
-  assert.equal(parsed.invalidDutyTime, true, invalidTime);
-  assert.equal(parsed.dutyTime, "", invalidTime + " must not receive a guessed time");
+  assert.equal(parsed.complete, true, JSON.stringify(parsed));
+  assert.equal(parsed.invalidDutyTime, false, invalidTime);
+  assert.equal(parsed.dutyTime, "18:00", invalidTime + " gets India now +30 minutes");
 }
 
 
@@ -215,7 +214,7 @@ assert.equal(multiSeparatorParsed.tripType, "one_way");
 assert.equal(multiSeparatorParsed.dutyDate, "2026-12-11");
 assert.equal(multiSeparatorParsed.dutyTime, "17:45");
 assert.equal(multiSeparatorParsed.contactPhone, "8852001112");
-assert.equal(multiSeparatorParsed.complete, false); // expired, not a valid auto-publish
+assert.equal(multiSeparatorParsed.complete, true); // date/time do not block a complete duty
 
 // Screen-captured real duties: via-stop route, round trip loop and same-city
 // multi-day route. These should auto-publish once all required fields are present.
@@ -434,7 +433,7 @@ const pastTimeWithoutDateParsed = production.parseWhatsAppDutyForAutoPublish(
   pastTimeWithoutDate, "", new Date("2026-12-11T10:36:30Z")
 );
 assert.equal(pastTimeWithoutDateParsed.complete, true);
-assert.equal(pastTimeWithoutDateParsed.dutyDate, "2026-12-12");
+assert.equal(pastTimeWithoutDateParsed.dutyDate, "2026-12-11");
 assert.equal(pastTimeWithoutDateParsed.dutyTime, "07:00");
 
 const noTimeWithExplicitDate = "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 11/12/2026\nContact: 9414212892";
@@ -471,7 +470,7 @@ const explicitDateWins = "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nD
 assert.equal(production.parseWhatsAppDutyForAutoPublish(explicitDateWins, "", now).dutyDate, "2026-12-14");
 
 const stale = "REQUIRED INNOVA CRYSTA\nPickup: Jaipur\nDrop: Delhi\nDate: 10/12/2026\nTime: 8:00 AM\nContact: 9414212892";
-assert.equal(production.parseWhatsAppDutyForAutoPublish(stale, "", now).complete, false);
+assert.equal(production.parseWhatsAppDutyForAutoPublish(stale, "", now).complete, true);
 
 
 const multiStopBooking = "Booking\nJaipur Salasar Churu Jaipur drop round trip\nDesire ya Aura top model\nFull day\nUrgent\nShri Gaytri Mata tour and travels Churu\n7340629004";
@@ -892,7 +891,7 @@ const kp=production.parseWhatsAppDutyForAutoPublish(kishan,"",new Date("2026-12-
 assert.equal(kp.pickupCity,"किशनगढ़");assert.equal(kp.dropCity,"दिल्ली");assert.equal(kp.vehicleType,"Small Car");assert.equal(kp.dutyDate,"2026-12-14");assert.equal(kp.dutyTime,"14:00");assert.equal(kp.dutyTimeAmPm,"02:00 PM");assert.equal(kp.contactPhone,"9001234471");assert.equal(kp.complete,true,JSON.stringify(kp));
 const separate="Requirement sedan\n\nJodhpur\n\nTo\n\nHanumangarh drop\n\nTime 11:00am\n\nDate 13/11/26\n\n7568546058\nTinku singh";
 const sp=production.parseWhatsAppDutyForAutoPublish(separate,"",new Date("2026-12-12T14:50:00Z"));
-assert.equal(sp.pickupCity,"Jodhpur");assert.equal(sp.dropCity,"Hanumangarh");assert.equal(sp.complete,false);
+assert.equal(sp.pickupCity,"Jodhpur");assert.equal(sp.dropCity,"Hanumangarh");assert.equal(sp.complete,true);
 // "Booking Available" and "Available Booking" are booking requests, not supply ads.
 const bookingAvailableCases = [
   "BOOKING AVAILABLE\nPickup: Jaipur\nDrop: Delhi\nVehicle: Sedan\nContact: 9414212892",
@@ -1101,7 +1100,7 @@ const explicitPastMorning = production.parseWhatsAppDutyForAutoPublish(
   "Required Sedan\nPickup Jaipur\nDrop Delhi\nDate 25-12-2026\nTime 8:00 AM\nContact 9414212892",
   "", new Date("2026-12-25T10:00:00Z")
 );
-assert.equal(explicitPastMorning.dutyDate, "2026-12-26");
+assert.equal(explicitPastMorning.dutyDate, "2026-12-25");
 assert.equal(explicitPastMorning.dutyTime, "08:00");
 assert.equal(explicitPastMorning.complete, true, JSON.stringify(explicitPastMorning));
 

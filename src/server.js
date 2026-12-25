@@ -2810,43 +2810,33 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   parsed.isDutyRequest = isWhatsAppDutyRequestMessage(original);
   parsed.isUrgentRequest = parsed.isDutyRequest && isUrgentWhatsAppDutyRequest(original);
   if (parsed.isDutyRequest) {
-    // Apply the user's existing India-local schedule rule:
-    // missing date = today's date; missing time = current India time + 30 minutes.
+    // Date/time are optional details, never auto-publish eligibility gates.
+    // Keep usable values; if absent or unreadable, fill India-local defaults.
     const defaults = getIndiaDutyTimeDefaults(now, 30);
-    if (!parsed.dutyDate) {
-      parsed.dutyDate = defaults.todayDate;
-      // If a clock time is supplied but has already passed today, use its next
-      // occurrence tomorrow rather than silently publishing an expired duty.
-      if (parsed.dutyTime) {
-        const statedTimeToday = Date.parse(parsed.dutyDate + "T" + parsed.dutyTime + ":00+05:30");
-        if (Number.isFinite(statedTimeToday) && statedTimeToday < now.getTime()) {
-          parsed.dutyDate = defaults.futureDate;
-          if (parsed.dutyDate === defaults.todayDate) {
-            const [year, month, day] = parsed.dutyDate.split("-").map(Number);
-            parsed.dutyDate = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
-          }
-        }
-      }
-    }
-    if (!parsed.dutyTime && !invalidLabeledTime && !invalidUnlabeled24HourTime) parsed.dutyTime = defaults.futureTime;
-    if (!parsed.tripType) parsed.tripType = "one_way";
-    if (!parsed.vehicleType || parsed.vehicleType === "Not Specified") parsed.vehicleType = "Any Vehicle";
-  }
-  // Check today's pickup time against India-local AM/PM. If it has passed,
-  // retain the request and move it to tomorrow instead of dropping it.
-  if (parsed.isDutyRequest && parsed.dutyDate && parsed.dutyTime) {
-    const indiaToday = getIndiaDutyTimeDefaults(now, 0).todayDate;
-    if (parsed.dutyDate === indiaToday) {
-      const scheduledAt = Date.parse(parsed.dutyDate + "T" + parsed.dutyTime + ":00+05:30");
-      if (Number.isFinite(scheduledAt) && scheduledAt < now.getTime()) {
+    const dateCandidate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
+    const dateIsUsable = Boolean(parsed.dutyDate &&
+      /^20\d{2}-\d{2}-\d{2}$/.test(parsed.dutyDate) &&
+      dateCandidate && !Number.isNaN(dateCandidate.getTime()) &&
+      dateCandidate.toISOString().slice(0, 10) === parsed.dutyDate);
+    if (!dateIsUsable) parsed.dutyDate = defaults.todayDate;
+    const timeIsUsable = Boolean(parsed.dutyTime &&
+      /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(parsed.dutyTime));
+    if (!timeIsUsable) parsed.dutyTime = defaults.futureTime;
+
+    // "Aaj raat 2 AM" is the next overnight occurrence when 2 AM has passed.
+    if (parsed.dutyDate === defaults.todayDate && parsed.dutyTime &&
+        /(?:\b(?:aaj|today)\s+raat\b|\btonight\b)/iu.test(flat)) {
+      const statedAt = Date.parse(parsed.dutyDate + "T" + parsed.dutyTime + ":00+05:30");
+      if (Number.isFinite(statedAt) && statedAt < now.getTime()) {
         const [year, month, day] = parsed.dutyDate.split("-").map(Number);
         parsed.dutyDate = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
       }
     }
+    if (!parsed.tripType) parsed.tripType = "one_way";
+    if (!parsed.vehicleType || parsed.vehicleType === "Not Specified") parsed.vehicleType = "Any Vehicle";
   }
-  // Do not replace a malformed explicit clock such as 24:00 with the +30-minute
-  // default. It is an invalid schedule and must remain in Pending Review.
-  parsed.invalidDutyTime = Boolean((invalidLabeledTime || invalidUnlabeled24HourTime) && !parsed.dutyTime);
+  // An unreadable time is treated as missing, not as a reason to reject the duty.
+  parsed.invalidDutyTime = false;
   parsed.dutyTimeAmPm = formatWhatsAppDutyTimeAmPm(parsed.dutyTime);
 
   const parsedDate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
@@ -2867,7 +2857,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     (parsed.pickupCity.toLocaleLowerCase("en-IN") !== parsed.dropCity.toLocaleLowerCase("en-IN") || parsed.tripType === "local_booking") &&
     parsed.tripType &&
     parsed.vehicleType !== "Not Specified" &&
-    validDate && validTime && validContact && notPastDutyTime && !parsed.invalidDutyTime
+    validContact
   );
   return parsed;
 }
