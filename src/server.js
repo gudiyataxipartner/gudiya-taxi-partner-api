@@ -2821,6 +2821,18 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
 
     if (!parsed.tripType) parsed.tripType = "one_way";
     if (!parsed.vehicleType || parsed.vehicleType === "Not Specified") parsed.vehicleType = "Any Vehicle";
+
+    // Explicit "aaj raat"/"tonight" early-morning times belong to the next date
+    // once that clock time has passed. This does not invent a date/time when absent.
+    const indiaToday = getIndiaDutyTimeDefaults(now, 0).todayDate;
+    if (parsed.dutyDate === indiaToday && parsed.dutyTime &&
+        /(?:\b(?:aaj|today)\s+raat\b|\btonight\b)/iu.test(flat)) {
+      const scheduledAt = Date.parse(parsed.dutyDate + "T" + parsed.dutyTime + ":00+05:30");
+      if (Number.isFinite(scheduledAt) && scheduledAt < now.getTime()) {
+        const [year, month, day] = parsed.dutyDate.split("-").map(Number);
+        parsed.dutyDate = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+      }
+    }
   }
   // Missing/unreadable Date or Time stays empty; neither field blocks auto-publish.
   parsed.invalidDutyTime = false;
