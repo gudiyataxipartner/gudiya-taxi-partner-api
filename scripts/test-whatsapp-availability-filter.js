@@ -497,6 +497,22 @@ assert.equal(production.isWhatsAppDutyRequestMessage(googleWebsitePromotion), fa
 assert.equal(production.getWhatsAppInboxMessageType(googleWebsitePromotion), "other");
 assert.equal(production.getWhatsAppInboxInitialStatus(googleWebsitePromotion), "ignored");
 
+// Broad taxi-company brochures without a passenger route are promotions, not duties.
+const allIndiaTaxiBrochure = [
+  "KOLYASKA HOSPITALITY AND TOURISM",
+  "Reliable taxi service for a single traveller to large groups",
+  "All major tourist destinations across Uttar Pradesh",
+  "Sedan, SUV and Tempo Traveller available",
+  "For booking and details contact our office"
+].join("\n");
+assert.equal(production.isWhatsAppAdvertisementMessage(allIndiaTaxiBrochure), true);
+assert.equal(production.isWhatsAppDutyRequestMessage(allIndiaTaxiBrochure), false);
+assert.equal(production.getWhatsAppInboxMessageType(allIndiaTaxiBrochure), "other");
+assert.equal(production.getWhatsAppInboxInitialStatus(allIndiaTaxiBrochure), "ignored");
+// A real route remains a duty even when the sender is a taxi company.
+const taxiCompanyRoute = "Reliable Taxi Service\nPickup: Jaipur\nDrop: Delhi\nVehicle: Sedan\nContact: 9414212892";
+assert.equal(production.isWhatsAppDutyRequestMessage(taxiCompanyRoute), true);
+
 // A future Google-booking promise alone is also an advertisement, not a trip request.
 const googleBookingPromotion = "अब गूगल से भी बुकिंग आएगी";
 assert.equal(production.isWhatsAppDutyRequestMessage(googleBookingPromotion), false);
@@ -816,6 +832,15 @@ const needVolvoCoachParsed = production.parseWhatsAppDutyForAutoPublish(
 assert.equal(needVolvoCoachParsed.pickupCity, "");
 assert.equal(needVolvoCoachParsed.dropCity, "");
 assert.equal(needVolvoCoachParsed.complete, false, JSON.stringify(needVolvoCoachParsed));
+
+// Local spelling "doper" also means afternoon: 01:00 must be 13:00.
+const doperAfternoonBooking = "REQUIRED SEDAN\nPickup: Jaipur\nDrop: Ajmer\nDate: 31/12/2026\nTime: Aaj doper ko 01:00 baje\nContact: 9414212892";
+const doperAfternoonParsed = production.parseWhatsAppDutyForAutoPublish(
+  doperAfternoonBooking, "", new Date("2026-12-31T06:50:00Z")
+);
+assert.equal(doperAfternoonParsed.complete, true, JSON.stringify(doperAfternoonParsed));
+assert.equal(doperAfternoonParsed.dutyTime, "13:00");
+assert.equal(doperAfternoonParsed.dutyTimeAmPm, "01:00 PM");
 
 // Hindi afternoon wording must keep 5:10 PM as 17:10, not 05:10 AM.
 const hindiAfternoonBooking = "बुकिंग सूचना\nदिनांक: 12-12-2026\nरिपोर्टिंग समय: दोपहर 5:10 बजे\nवाहन: स्विफ्ट डिजायर\nरूट : उज्जैन जंतर मंतर→ इंदौर बड़ा गणपति ड्रॉप\nबुकिंग राशि: 800/-\nसंपर्क नंबर 8305357150";
