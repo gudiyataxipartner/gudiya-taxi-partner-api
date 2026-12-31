@@ -1600,28 +1600,27 @@ function isWhatsAppCommercialVehiclePromotion(value) {
 
 function isWhatsAppFinancialInvestmentPromotion(value) {
   const message = normalizeWhatsAppMessageForDedup(value)
-    .replace(/(?:https?:\\/\\/|www\\.)\\S+/giu, " ")
-    .replace(/\\s+/g, " ")
+    .replace(/(?:https?:\/\/|www\.)\S+/giu, " ")
+    .replace(/\s+/g, " ")
     .trim();
   if (!message) return false;
 
   // Financial / crypto sales pitches are never taxi duties. Require a clear
-  // investment topic plus a money solicitation, promised return, or group invite
-  // so ordinary passenger duties mentioning a bank/company are unaffected.
+  // investment topic plus a money solicitation or promised return so ordinary
+  // passenger duties mentioning a bank/company are unaffected.
   const investmentTopic =
-    /\\b(?:bitcoin|crypto(?:currency)?|forex|stock\\s+market|share\\s+market|trading|investment|invest(?:ed|ing)?|investor|profit|profits|returns?|roi)\\b|निवेश|बिटकॉइन|क्रिप्टो|ट्रेडिंग|मुनाफा|रिटर्न/iu.test(message);
+    /\b(?:bitcoin|crypto(?:currency)?|forex|stock\s+market|share\s+market|trading|investment|invest(?:ed|ing)?|investor|profit|profits|returns?|roi)\b|निवेश|बिटकॉइन|क्रिप्टो|ट्रेडिंग|मुनाफा|रिटर्न/iu.test(message);
   if (!investmentTopic) return false;
 
   const moneySolicitation =
-    /(?:₹|\\brs\\.?|\\binr\\b)\\s*[\\d,]+/iu.test(message) &&
-    /\\b(?:invest|investment|invested|trading|profit|profits|return|returns|get|earn|earning)\\b|निवेश|मुनाफा|कमाई/iu.test(message);
+    /(?:₹|\brs\.?|\binr\b)\s*[\d,]+/iu.test(message) &&
+    /\b(?:invest|investment|invested|trading|profit|profits|return|returns|get|earn|earning)\b|निवेश|मुनाफा|कमाई/iu.test(message);
   const unrealisticReturnPromise =
-    /\\b(?:profit|profits|return|returns|earnings?)\\b.{0,65}\\b(?:in|within)\\s*\\d+\\s*(?:seconds?|minutes?|mins?|hours?|hrs?|days?)\\b|\\b(?:double|triple|guaranteed|assured|risk[- ]free|10x|100x)\\b.{0,55}\\b(?:money|investment|profit|return|income)\\b|पैसे?\\s*(?:दोगुना|तीन गुना)|\\d+\\s*घंटे\\s*में\\s*(?:मुनाफा|कमाई|रिटर्न)/iu.test(message);
-  const groupOrCompanySolicitation =
-    /\\b(?:join|join now|whatsapp group|investment company|trading company|no scam|totally genuine)\\b|व्हाट्सएप ग्रुप|निवेश कंपनी/iu.test(message);
+    /\b(?:profit|profits|return|returns|earnings?)\b.{0,65}\b(?:in|within)\s*\d+\s*(?:seconds?|minutes?|mins?|hours?|hrs?|days?)\b|\b(?:double|triple|guaranteed|assured|risk[- ]free|10x|100x)\b.{0,55}\b(?:money|investment|profit|return|income)\b|पैसे?\s*(?:दोगुना|तीन गुना)|\d+\s*घंटे\s*में\s*(?:मुनाफा|कमाई|रिटर्न)/iu.test(message);
 
-  return moneySolicitation || (unrealisticReturnPromise && (groupOrCompanySolicitation || investmentTopic));
+  return moneySolicitation || unrealisticReturnPromise;
 }
+
 
 function isWhatsAppAdvertisementMessage(value) {
   const message = normalizeWhatsAppMessageForDedup(value)
