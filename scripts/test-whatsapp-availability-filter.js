@@ -27,6 +27,23 @@ const now = new Date("2026-12-10T12:00:00Z"); // 17:30 IST
 const availabilityMessages=["Vehicle available Jaipur to Delhi Innova 9414212892","Gadi uplabdh hai Jaipur to Delhi 9414212892","Gadi khali ja rahi hai Jaipur to Delhi 9414212892","गाड़ी खाली जा रही है जयपुर से दिल्ली 9414212892","AVAILABLE AVAILABLE Mandawa to Jaipur Airport Taxi Ertiga One way drop Today Time 11:00 9414213750","Current free Ertiga in Delhi but exchange only","उज्जैन से ओंकारेश्वर न्यू अर्टिग खाली आ रही है कोई वन वे हो तो संपर्क करें । 7828478292"];
 for(const m of availabilityMessages){assert.equal(production.isWhatsAppAvailableVehicleMessage(m),true,m);assert.equal(production.isWhatsAppDutyRequestMessage(m),false,m);assert.equal(production.getWhatsAppInboxMessageType(m),"available_vehicle",m);assert.equal(production.getWhatsAppInboxInitialStatus(m),"pending",m);assert.equal(production.isWhatsAppPendingReviewMessage(m),true,m);}
 assert.equal(production.getWhatsAppInboxInitialStatus("Hello everyone"),"ignored");
+const bitcoinInvestmentSpam = [
+  "INDIA BITCOIN TRADING INVESTMENT COMPANY",
+  "This platform has really helped many people during this pandemic; people have invested and are making good profits",
+  "Join WhatsApp Group Chat",
+  "Invest Rs.2,500 and get Rs.25,000",
+  "Invest Rs.3,500 and get Rs.35,000",
+  "Profit in 2 hours of trading",
+  "No scam. Totally genuine."
+].join("\\n");
+assert.equal(production.isWhatsAppAdvertisementMessage(bitcoinInvestmentSpam), true);
+assert.equal(production.isWhatsAppDutyRequestMessage(bitcoinInvestmentSpam), false);
+assert.equal(production.getWhatsAppInboxMessageType(bitcoinInvestmentSpam), "other");
+assert.equal(production.getWhatsAppInboxInitialStatus(bitcoinInvestmentSpam), "ignored");
+const parsedBitcoinPromotion = production.parseWhatsAppDutyForAutoPublish(bitcoinInvestmentSpam, "+2349030377713", now);
+assert.equal(parsedBitcoinPromotion.isDutyRequest, false);
+assert.equal(parsedBitcoinPromotion.complete, false);
+
 // A multi-chat Android notification is never treated as one duty, even when
 // its combined body contains booking text, routes, vehicles and phone numbers.
 const bundledBody = [
