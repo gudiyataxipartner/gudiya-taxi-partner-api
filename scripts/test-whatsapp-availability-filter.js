@@ -23,9 +23,9 @@ const production = new Function(
 
 const now = new Date("2026-12-10T12:00:00Z"); // 17:30 IST
 
-// Supply messages stay in Pending Review until Admin explicitly selects their type.
+// Vehicle-supply availability notices are ignored; only passenger-side duty leads enter Pending Review.
 const availabilityMessages=["Vehicle available Jaipur to Delhi Innova 9414212892","Gadi uplabdh hai Jaipur to Delhi 9414212892","Gadi khali ja rahi hai Jaipur to Delhi 9414212892","गाड़ी खाली जा रही है जयपुर से दिल्ली 9414212892","AVAILABLE AVAILABLE Mandawa to Jaipur Airport Taxi Ertiga One way drop Today Time 11:00 9414213750","Current free Ertiga in Delhi but exchange only","उज्जैन से ओंकारेश्वर न्यू अर्टिग खाली आ रही है कोई वन वे हो तो संपर्क करें । 7828478292"];
-for(const m of availabilityMessages){assert.equal(production.isWhatsAppAvailableVehicleMessage(m),true,m);assert.equal(production.isWhatsAppDutyRequestMessage(m),false,m);assert.equal(production.getWhatsAppInboxMessageType(m),"available_vehicle",m);assert.equal(production.getWhatsAppInboxInitialStatus(m),"pending",m);assert.equal(production.isWhatsAppPendingReviewMessage(m),true,m);}
+for(const m of availabilityMessages){assert.equal(production.isWhatsAppAvailableVehicleMessage(m),true,m);assert.equal(production.isWhatsAppDutyRequestMessage(m),false,m);assert.equal(production.getWhatsAppInboxMessageType(m),"available_vehicle",m);assert.equal(production.getWhatsAppInboxInitialStatus(m),"ignored",m);assert.equal(production.isWhatsAppPendingReviewMessage(m),false,m);}
 assert.equal(production.getWhatsAppInboxInitialStatus("Hello everyone"),"ignored");
 // A multi-chat Android notification is never treated as one duty, even when
 // its combined body contains booking text, routes, vehicles and phone numbers.
