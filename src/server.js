@@ -1781,7 +1781,9 @@ function getWhatsAppInboxMessageType(value) {
   return "other";
 }
 function getWhatsAppInboxInitialStatus(value) {
-  return getWhatsAppInboxMessageType(value) === "other" ? "ignored" : "pending";
+  // Only genuine passenger/duty requests enter Pending Review. Supply-only vehicle
+  // availability notices and unrelated promotions must be ignored, never queued.
+  return getWhatsAppInboxMessageType(value) === "duty" ? "pending" : "ignored";
 }
 function isWhatsAppPendingReviewMessage(value) {
   return getWhatsAppInboxInitialStatus(value) === "pending";
