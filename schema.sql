@@ -20,6 +20,26 @@ CREATE TABLE IF NOT EXISTS device_sessions (
   revoked_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS device_sessions_user_active ON device_sessions(user_id) WHERE revoked_at IS NULL;
+-- Keep only the most recently active session per user before enforcing the invariant.
+WITH ranked_active_sessions AS (
+  SELECT id,
+         ROW_NUMBER() OVER (
+           PARTITION BY user_id
+           ORDER BY last_seen_at DESC, created_at DESC, id DESC
+         ) AS session_rank
+  FROM device_sessions
+  WHERE revoked_at IS NULL
+)
+UPDATE device_sessions AS sessions
+SET revoked_at=now()
+FROM ranked_active_sessions AS ranked
+WHERE sessions.id=ranked.id
+  AND ranked.session_rank > 1
+  AND sessions.revoked_at IS NULL;
+-- Database-level guard: a phone account cannot have two active device sessions.
+CREATE UNIQUE INDEX IF NOT EXISTS device_sessions_one_active_per_user
+  ON device_sessions(user_id)
+  WHERE revoked_at IS NULL;
 CREATE TABLE IF NOT EXISTS duties (
   id BIGSERIAL PRIMARY KEY,
   user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
