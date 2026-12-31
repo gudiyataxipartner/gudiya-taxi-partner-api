@@ -1608,7 +1608,14 @@ function isWhatsAppAdvertisementMessage(value) {
   const explicitAdCopy =
     /(?:\badvertisement\b|\bpromotional\s+message\b|\bsponsored\s+post\b|\bpromotion\b|\bpromotional\b|विज्ञापन|प्रचार\s+संदेश|प्रमोशनल\s+ऑफर)/iu.test(message) &&
     /(?:contact|call|register|visit|book\s+now|join\s+now|आज\s+ही\s+संपर्क|रजिस्ट्रेशन|संपर्क\s+करें|जुड़ें)/iu.test(message);
-  return automotiveServiceCampaign || explicitAdCopy;
+  // General taxi-company brochures are not individual passenger duties. They
+  // describe broad coverage or group capacity without a specific pickup/drop.
+  const broadTravelServiceCampaign =
+    /(?:\b(?:reliable|trusted|professional|premium)\s+(?:taxi|cab)\s+services?\b|\bhospitality\s+and\s+tourism\b|विश्वसनीय\s*टैक्सी\s*सेवा)/iu.test(message) &&
+    /(?:\b(?:single|solo)\s+(?:travell?er|passenger)\b|\b(?:large|big)\s+groups?\b|\ball\s+(?:the\s+)?major\s+tourist\s+destinations?\b|\btourist\s+destinations?\b|पर्यटन\s+स्थलों|यात्रियों\s+से\s+लेकर)/iu.test(message) &&
+    !hasWhatsAppPickupDropLabels(message) &&
+    !/\b(?:pickup|pick\s*up|drop)\s*[:=]/iu.test(message);
+  return automotiveServiceCampaign || explicitAdCopy || broadTravelServiceCampaign;
 }
 
 function isWhatsAppDutyRequestMessage(value) {
@@ -2309,11 +2316,10 @@ app.get("/api/driver-verification", requireAuth, async (req, res, next) => {
 
 
 // Backend-side auto parsing keeps the currently installed Admin APK compatible.
-// For a genuine booking, a missing Date defaults to today's Asia/Kolkata date and a missing Time
-// defaults to the current India-local time plus 30 minutes; missing Date/Time alone do not block
-// auto-publish. Pickup, Drop and a valid contact are required; Vehicle defaults to Any Vehicle,
-// Trip Type defaults to ONE WAY, and driver payment is optional. Unreadable route/contact or an
-// invalid explicitly stated schedule stays in Pending Review. Defaults never use the Render host timezone.
+// Missing Date and Time stay blank and never block auto-publish. Pickup, Drop and a valid contact
+// are required; Vehicle defaults to Any Vehicle, Trip Type defaults to ONE WAY, and driver payment
+// is optional. Unreadable route/contact or an invalid explicitly stated schedule stays in Pending
+// Review. Relative dates/times use Asia/Kolkata, never the Render host timezone.
 function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kolkata",
@@ -2371,6 +2377,9 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     .replace(/\s+(?:\+?91[\s-]?)?[6-9](?:[\s-]?\d){9}\s*$/u, "")
     .replace(/^[\s.,:;|→➜-]+|[\s.,:;|→➜-]+$/gu, "")
     .replace(/^[^\p{L}\p{N}]+/u, "")
+    .replace(/^(?:i\s+)?(?:need|needed|required|requirement|reqd|req)\s+/i, "")
+    .replace(/^(?:(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|ertika|artiga|atiga|dzire|dizaire|dizair|drize|desire|dezire|swift|sedan|sadan|sedaan|suv|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|aura|eeco|carens|xl6|bolero|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\s+(?:with\s+carrier\s+)?)/i, "")
+    .replace(/^from\s+/i, "")
     .replace(/^(?:(?:tempo\s*)?traveller\s+)?(?:gadi|gaadi)\s+(?:chahiye|chahie|chaahiye|chiye|required|needed)\s*(?:\d+\s*seater\s*)?/i, "")
     .replace(/\s+(?:ka|ki|ke)\s*$/i, "")
     .replace(/^(?:(?:aaj|kal|abhi|today|tomorrow|आज|कल)\s+)?(?:(?:\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|baje|bj|बजे)?|subah|morning|dopahar|afternoon|shaam|sham|evening|raat|night|सुबह|दोपहर|शाम|रात)\s+)*(?:(?:me|mein|ko)\s+)?/i, "")
@@ -2755,7 +2764,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
       const rawHour = Number(tm[1]), minute = Number(tm[2]);
       let hour = rawHour;
       const morningHint = /(सुबह|morning|subh|subah|am)/i.test(flat);
-      const eveningHint = /(शाम|रात|दोपहर|afternoon|evening|night|shaam|sham|raat|pm)/i.test(flat);
+      const eveningHint = /(शाम|रात|दोपहर|afternoon|evening|night|shaam|sham|raat|doper|dopahar|dupehar|dopar|dupar|noon|pm)/i.test(flat);
       const indiaTodayForClock = getIndiaDutyTimeDefaults(now, 0).todayDate;
       const tomorrowHintForClock = /\b(?:tomorrow|tmrw|kal|cal)\b|कल|आने वाले कल/i.test(flat);
       const numericDateForClock = flat.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2}|\d{2})\b/);
@@ -2793,7 +2802,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         if (tm) {
           const hour12 = Number(tm[1]) % 12;
           const minute = Number(tm[2]);
-          if (/(शाम|रात|दोपहर|afternoon|evening|night|pm)/i.test(flat)) {
+          if (/(शाम|रात|दोपहर|afternoon|evening|night|doper|dopahar|dupehar|dopar|dupar|noon|pm)/i.test(flat)) {
             parsed.dutyTime = String(hour12 + 12).padStart(2, "0") + ":" + tm[2];
           } else if (/(सुबह|morning|am)/i.test(flat)) {
             parsed.dutyTime = String(hour12).padStart(2, "0") + ":" + tm[2];
@@ -2814,7 +2823,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
           tm = flat.match(/\b(1[0-2]|0?[1-9])\s*(?:baje|bj|bje)\b/i) || flat.match(/\b(1[0-2]|0?[1-9])\s*बजे/u);
           if (tm) {
             let h = +tm[1];
-            if (/(शाम|रात|दोपहर|afternoon|evening|night|pm)/i.test(flat) && h < 12) h += 12;
+            if (/(शाम|रात|दोपहर|afternoon|evening|night|doper|dopahar|dupehar|dopar|dupar|noon|pm)/i.test(flat) && h < 12) h += 12;
             if (/(सुबह|morning|am)/i.test(flat) && h === 12) h = 0;
             parsed.dutyTime = String(h).padStart(2, "0") + ":00";
           }
@@ -2823,7 +2832,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     }
   }
 
-  if (!parsed.dutyTime && /(?:\btime\b|\bsubh\b|\bsubah\b|\bmorning\b|\bshaam\b|\bsham\b|\bevening\b|\bdopahar\b|\bafternoon\b|\braat\b|\bnight\b|सुबह|शाम|रात)/i.test(flat)) {
+  if (!parsed.dutyTime && /(?:\btime\b|\bsubh\b|\bsubah\b|\bmorning\b|\bshaam\b|\bsham\b|\bevening\b|\bdopahar\b|\bafternoon\b|\braat\b|\bnight\b|सुबह|शाम|रात|दोपहर)/i.test(flat)) {
     const dottedClock = flat.match(/\b(1[0-2]|0?[1-9])\s*\.\s*([0-5]\d)(?![.\d])\s*(a\.?m\.?|p\.?m\.?)?\b/i);
     if (dottedClock) {
       const rawHour = Number(dottedClock[1]), minute = Number(dottedClock[2]);
@@ -2832,7 +2841,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
       if (meridiem.startsWith("p")) hour += 12;
       else if (meridiem.startsWith("a")) hour = rawHour % 12;
       else if (/(?:\bsubh\b|\bsubah\b|\bmorning\b|सुबह)/i.test(flat)) hour = rawHour % 12;
-      else if (/(?:\bshaam\b|\bsham\b|\bevening\b|\bnight\b|\braat\b|शाम|रात)/i.test(flat)) hour += 12;
+      else if (/(?:\bshaam\b|\bsham\b|\bevening\b|\bnight\b|\braat\b|शाम|रात|दोपहर)/i.test(flat)) hour += 12;
       else {
         const clockParts = new Intl.DateTimeFormat("en-GB", {timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(now);
         const clockValues = Object.fromEntries(clockParts.filter(part=>part.type!=="literal").map(part=>[part.type,part.value]));
@@ -3130,12 +3139,30 @@ app.get("/api/admin/whatsapp-duties", requireAdmin, async (req,res,next) => {
     const status = ["pending","published","ignored"].includes(String(req.query.status||"")) ? String(req.query.status) : "pending";
     const r = await pool.query(`SELECT id,group_name,sender_name,sender_phone,message_text,status,duty_id,created_at
       FROM admin_whatsapp_duties WHERE status=$1 ORDER BY created_at DESC LIMIT 2000`,[status]);
-    res.json({duties:r.rows.map(item=>{
-      const multiMessageNotification=isWhatsAppMultiMessageNotification(item.group_name,item.message_text);
-      const messageType=multiMessageNotification?"other":getWhatsAppInboxMessageType(item.message_text);
-      const parsed=messageType==="duty"?parseWhatsAppDutyForAutoPublish(item.message_text,item.sender_phone||""):null;
-      return {...item,messageType,multiMessageNotification,autoPublishEligible:parsed?.complete===true,suggestedDutyDate:parsed?.dutyDate||null,suggestedDutyTime24h:parsed?.dutyTime||null,suggestedDutyTimeAmPm:parsed?.dutyTimeAmPm||null};
-    })});
+    // Show today's successful imports so an empty Pending list is not mistaken for an import failure.
+    const summaryResult = await pool.query(`
+      SELECT
+        COUNT(*) FILTER (WHERE created_at >=
+          (date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata')) AS received_today,
+        COUNT(*) FILTER (WHERE status='published' AND created_at >=
+          (date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata')) AS published_today,
+        COUNT(*) FILTER (WHERE status='pending' AND created_at >=
+          (date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata')) AS pending_today,
+        COUNT(*) FILTER (WHERE status='ignored' AND created_at >=
+          (date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata')) AS ignored_today,
+        MAX(created_at) AS last_received_at,
+        MAX(created_at) FILTER (WHERE status='published') AS last_published_at
+      FROM admin_whatsapp_duties
+    `);
+    res.json({
+      duties:r.rows.map(item=>{
+        const multiMessageNotification=isWhatsAppMultiMessageNotification(item.group_name,item.message_text);
+        const messageType=multiMessageNotification?"other":getWhatsAppInboxMessageType(item.message_text);
+        const parsed=messageType==="duty"?parseWhatsAppDutyForAutoPublish(item.message_text,item.sender_phone||""):null;
+        return {...item,messageType,multiMessageNotification,autoPublishEligible:parsed?.complete===true,suggestedDutyDate:parsed?.dutyDate||null,suggestedDutyTime24h:parsed?.dutyTime||null,suggestedDutyTimeAmPm:parsed?.dutyTimeAmPm||null};
+      }),
+      summary:summaryResult.rows[0]||{}
+    });
   } catch(e) { next(e); }
 });
 app.post("/api/admin/whatsapp-duties/:id/ignore", requireAdmin, async(req,res,next) => {
