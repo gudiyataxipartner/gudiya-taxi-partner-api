@@ -507,7 +507,7 @@ const allIndiaTaxiBrochure = [
 ].join("\n");
 assert.equal(production.isWhatsAppAdvertisementMessage(allIndiaTaxiBrochure), true);
 assert.equal(production.isWhatsAppDutyRequestMessage(allIndiaTaxiBrochure), false);
-assert.equal(production.getWhatsAppInboxMessageType(allIndiaTaxiBrochure), "other");
+assert.equal(production.getWhatsAppInboxMessageType(allIndiaTaxiBrochure), "available_vehicle");
 assert.equal(production.getWhatsAppInboxInitialStatus(allIndiaTaxiBrochure), "ignored");
 // A real route remains a duty even when the sender is a taxi company.
 const taxiCompanyRoute = "Reliable Taxi Service\nPickup: Jaipur\nDrop: Delhi\nVehicle: Sedan\nContact: 9414212892";
