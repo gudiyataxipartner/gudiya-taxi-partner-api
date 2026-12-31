@@ -4140,6 +4140,32 @@ function getMembershipPlans(nowMs = Date.now()) {
 function getMembershipPlanAmount(months, nowMs = Date.now()) {
   return getMembershipPlans(nowMs).find((plan) => plan.months === months)?.amountRupees || null;
 }
+
+// After the tariff switch, stale pending requests from the old tariff must not
+// block a returning member from creating a renewal at the current price.
+async function rejectOutdatedMembershipPaymentRequests(userId) {
+  if (Date.now() < MEMBERSHIP_NEW_RATES_EFFECTIVE_AT) return;
+  const [oneMonth, threeMonths, sixMonths] = getMembershipPlans();
+  await pool.query(
+    `UPDATE membership_payment_requests
+        SET status='rejected',
+            admin_note=CASE
+              WHEN COALESCE(admin_note,'')='' THEN 'पुरानी कीमत वाला अनुरोध नई सदस्यता दर लागू होने के कारण निरस्त किया गया। कृपया वर्तमान कीमत पर नया भुगतान करें।'
+              ELSE admin_note || ' | पुरानी कीमत वाला अनुरोध नई सदस्यता दर लागू होने के कारण निरस्त किया गया।'
+            END,
+            reviewed_at=COALESCE(reviewed_at,now()),
+            reviewed_by='system_pricing_guard'
+      WHERE user_id=$1
+        AND status='pending'
+        AND amount_rupees <> CASE plan_months
+          WHEN 1 THEN $2
+          WHEN 3 THEN $3
+          WHEN 6 THEN $4
+          ELSE -1
+        END`,
+    [userId, oneMonth.amountRupees, threeMonths.amountRupees, sixMonths.amountRupees]
+  );
+}
 app.post(
   "/api/membership/payments",
   requireAuth,
@@ -4157,6 +4183,7 @@ app.post(
         return res
           .status(400)
           .json({ error: "UPI Transaction ID / UTR सही नहीं है।" });
+      await rejectOutdatedMembershipPaymentRequests(req.auth.user_id);
       const pending = await pool.query(
         "SELECT id FROM membership_payment_requests WHERE user_id=$1 AND status='pending' ORDER BY created_at DESC LIMIT 1",
         [req.auth.user_id]
@@ -4199,6 +4226,7 @@ app.post("/api/membership/autopay", requireAuth, async (_req, res) => {
 
 app.get("/api/membership", requireAuth, async (req, res, next) => {
   try {
+    await rejectOutdatedMembershipPaymentRequests(req.auth.user_id);
     const r = await pool.query(
       `SELECT status,current_period_end,created_at,plan_months,amount_rupees,provider
        FROM subscriptions WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1`,
@@ -4323,8 +4351,8 @@ async function setMembership(id,status){
   current.insertAdjacentHTML('beforeend','<p style="color:#087b62;font-weight:bold">'+esc(d.message||'स्थिति अपडेट हो गई')+'</p>');
  }catch(e){document.getElementById('userresult').textContent='त्रुटि: '+e.message}
 }
-async function loadPayments(){const msg=document.getElementById('msg'),list=document.getElementById('list');msg.textContent='लोड हो रहा है…';try{const d=await call('/api/admin/membership/payments/pending');list.innerHTML=(d.payments||[]).map(p=>'<div style="background:white;border:1px solid #ccdce4;border-radius:12px;padding:14px;margin:12px 0"><b>'+esc(p.user_name||'User')+'</b> · '+esc(p.phone)+'<p>प्लान: '+esc(p.plan_months)+' महीने · ₹'+esc(p.amount_rupees)+'</p><p>UTR: <b>'+esc(p.utr)+'</b></p><p>Request ID: '+Number(p.id)+' · '+esc(p.created_at)+'</p><input id="note-'+Number(p.id)+'" placeholder="नोट (वैकल्पिक)" style="width:100%;padding:9px;box-sizing:border-box"><div style="display:flex;gap:8px;margin-top:10px"><button onclick="review('+Number(p.id)+',\'approved\')" style="padding:10px;background:#087b62;color:white;border:0;border-radius:8px">भुगतान मिला — Approve</button><button onclick="review('+Number(p.id)+',\'rejected\')" style="padding:10px;background:#9d2c2c;color:white;border:0;border-radius:8px">Reject</button></div></div>').join('')||'<p>अभी कोई Pending भुगतान नहीं है।</p>';msg.textContent='Pending भुगतान: '+(d.payments||[]).length;}catch(e){msg.textContent='त्रुटि: '+e.message}}
-async function review(id,status){if(status==='approved'&&!confirm('क्या आपने बैंक में रकम और UTR की पुष्टि कर ली है? पुष्टि के बाद सदस्यता सक्रिय होगी।'))return;const note=document.getElementById('note-'+id)?.value||'';try{const d=await call('/api/admin/membership/payments/'+id+'/review',{method:'POST',body:JSON.stringify({status,note})});document.getElementById('msg').textContent=d.message||'Updated';await loadPayments()}catch(e){document.getElementById('msg').textContent='त्रुटि: '+e.message}}
+async function loadPayments(){const msg=document.getElementById('msg'),list=document.getElementById('list');msg.textContent='लोड हो रहा है…';try{const d=await call('/api/admin/membership/payments/pending');list.innerHTML=(d.payments||[]).map(p=>'<div style="background:white;border:1px solid #ccdce4;border-radius:12px;padding:14px;margin:12px 0"><b>'+esc(p.user_name||'User')+'</b> · '+esc(p.phone)+'<p>प्लान: '+esc(p.plan_months)+' महीने · ₹'+esc(p.amount_rupees)+'</p><p>UTR: <b>'+esc(p.utr)+'</b></p><p>Request ID: '+Number(p.id)+' · '+esc(p.created_at)+'</p><input id="note-'+Number(p.id)+'" placeholder="नोट (वैकल्पिक)" style="width:100%;padding:9px;box-sizing:border-box"><div style="display:flex;gap:8px;margin-top:10px"><button onclick="review('+Number(p.id)+',\'approved\','+Number(p.amount_rupees)+')" style="padding:10px;background:#087b62;color:white;border:0;border-radius:8px">भुगतान मिला — Approve</button><button onclick="review('+Number(p.id)+',\'rejected\')" style="padding:10px;background:#9d2c2c;color:white;border:0;border-radius:8px">Reject</button></div></div>').join('')||'<p>अभी कोई Pending भुगतान नहीं है।</p>';msg.textContent='Pending भुगतान: '+(d.payments||[]).length;}catch(e){msg.textContent='त्रुटि: '+e.message}}
+async function review(id,status,expectedAmount){let verifiedAmountRupees;if(status==='approved'){const entered=prompt('Kotak बैंक/UPI स्टेटमेंट में इस UTR पर वास्तव में जमा हुई रकम (₹) लिखें। इस request की अपेक्षित रकम ₹'+Number(expectedAmount)+' है। रकम जाँचे बिना Approve न करें:','');if(entered===null)return;if(!/^\\d+$/.test(entered.trim())){document.getElementById('msg').textContent='Kotak में जमा हुई सही पूरी रकम लिखें।';return}verifiedAmountRupees=Number(entered.trim());if(!confirm('क्या Kotak रिकॉर्ड में UTR के साथ ₹'+verifiedAmountRupees+' वास्तव में जमा हुए हैं?'))return}const note=document.getElementById('note-'+id)?.value||'';try{const body={status,note};if(status==='approved')body.verifiedAmountRupees=verifiedAmountRupees;const d=await call('/api/admin/membership/payments/'+id+'/review',{method:'POST',body:JSON.stringify(body)});document.getElementById('msg').textContent=d.message||'Updated';await loadPayments()}catch(e){document.getElementById('msg').textContent='त्रुटि: '+e.message}}
 </script></body></html>`);
 });
 
@@ -4693,6 +4721,40 @@ app.post(
       }
       const p = found.rows[0];
       if (status === "approved") {
+        const livePlanAmount = getMembershipPlanAmount(p.plan_months);
+        if (Number(p.amount_rupees) !== Number(livePlanAmount)) {
+          const note = "पुरानी कीमत वाला भुगतान अनुरोध नई दर लागू होने के बाद approve नहीं किया जा सकता। User को वर्तमान कीमत पर नया भुगतान करना होगा।";
+          await client.query(
+            `UPDATE membership_payment_requests
+                SET status='rejected',admin_note=$2,reviewed_at=now(),reviewed_by='system_pricing_guard'
+              WHERE id=$1`,
+            [p.id, note]
+          );
+          await client.query("COMMIT");
+          return res.status(409).json({
+            error: "यह भुगतान अनुरोध पुरानी कीमत का है। इसे निरस्त कर दिया गया है; User वर्तमान कीमत पर नया भुगतान कर सकता है।"
+          });
+        }
+        const verifiedAmountRupees = Number(req.body.verifiedAmountRupees);
+        if (req.body.verifiedAmountRupees == null || !Number.isSafeInteger(verifiedAmountRupees)) {
+          await client.query("ROLLBACK");
+          return res.status(400).json({
+            error: "Approve करने से पहले Kotak बैंक/UPI स्टेटमेंट में वास्तव में जमा हुई रकम दर्ज करना अनिवार्य है।"
+          });
+        }
+        if (verifiedAmountRupees !== Number(p.amount_rupees)) {
+          const note = `रकम का मिलान नहीं हुआ: Kotak में ₹${verifiedAmountRupees} जमा हुए, जबकि ₹${p.amount_rupees} जरूरी थे। अनुरोध निरस्त किया गया; User सही रकम से नया भुगतान कर सकता है।`;
+          await client.query(
+            `UPDATE membership_payment_requests
+                SET status='rejected',admin_note=$2,reviewed_at=now(),reviewed_by='system_amount_mismatch'
+              WHERE id=$1`,
+            [p.id, note]
+          );
+          await client.query("COMMIT");
+          return res.status(409).json({
+            error: `Kotak में ₹${verifiedAmountRupees} जमा हुए, जबकि इस प्लान के लिए ₹${p.amount_rupees} जरूरी हैं। Membership activate नहीं हुई; अनुरोध निरस्त कर दिया गया है।`
+          });
+        }
         // Record the first genuinely admin-approved UPI membership payment.
         await client.query(
           "UPDATE users SET first_paid_membership_at=COALESCE(first_paid_membership_at,now()) WHERE id=$1",
@@ -4722,6 +4784,7 @@ app.post(
           JSON.stringify({
             status,
             amountRupees: p.amount_rupees,
+            verifiedAmountRupees: Number(req.body.verifiedAmountRupees),
             planMonths: p.plan_months,
             utr: p.utr,
           }),
