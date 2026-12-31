@@ -630,6 +630,55 @@ function requireAuth(req, res, next) {
     res.status(e.status || 401).json({ error: e.message || "Invalid session" });
   }
 }
+// Enforce one active login per user in PostgreSQL, including databases that already
+// contain multiple active sessions from older/racing logins. Keep the migration lazy
+// so it runs safely after the database is ready and before the first user login.
+let singleActiveDeviceSessionSchemaPromise = null;
+async function ensureSingleActiveDeviceSessionSchema() {
+  if (!singleActiveDeviceSessionSchemaPromise) {
+    singleActiveDeviceSessionSchemaPromise = (async () => {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        // Serialize this one-time migration across all API instances.
+        await client.query("SELECT pg_advisory_xact_lock($1)", [741029341]);
+        await client.query(`
+          WITH ranked_active_sessions AS (
+            SELECT id,
+                   ROW_NUMBER() OVER (
+                     PARTITION BY user_id
+                     ORDER BY last_seen_at DESC, created_at DESC, id DESC
+                   ) AS session_rank
+            FROM device_sessions
+            WHERE revoked_at IS NULL
+          )
+          UPDATE device_sessions AS sessions
+             SET revoked_at=now()
+            FROM ranked_active_sessions AS ranked
+           WHERE sessions.id=ranked.id
+             AND ranked.session_rank > 1
+             AND sessions.revoked_at IS NULL
+        `);
+        // This is the final database-level guarantee, not just an app-side check.
+        await client.query(
+          "CREATE UNIQUE INDEX IF NOT EXISTS device_sessions_one_active_per_user " +
+          "ON device_sessions(user_id) WHERE revoked_at IS NULL"
+        );
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    })().catch((error) => {
+      singleActiveDeviceSessionSchemaPromise = null;
+      throw error;
+    });
+  }
+  return singleActiveDeviceSessionSchemaPromise;
+}
+
 // Live duty updates (SSE) avoid frequent polling from the Android app.
 app.get("/api/duties/events", requireAuth, (req, res) => {
   res.status(200);
@@ -1920,9 +1969,15 @@ app.post(
         return res.status(401).json({ error: "मोबाइल नंबर या पासवर्ड गलत है" });
       const user = found.rows[0];
       delete user.password_hash;
+      // Ensure legacy duplicate sessions are cleaned up and the unique database
+      // constraint exists before creating any new user session.
+      await ensureSingleActiveDeviceSessionSchema();
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        // Concurrent logins for the same account must run one after another.
+        // Locking the user row closes the race between revoking and inserting sessions.
+        await client.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [user.id]);
         await client.query(
           "UPDATE device_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL",
           [user.id]
