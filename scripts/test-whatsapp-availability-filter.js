@@ -35,7 +35,7 @@ const bitcoinInvestmentSpam = [
   "Invest Rs.3,500 and get Rs.35,000",
   "Profit in 2 hours of trading",
   "No scam. Totally genuine."
-].join("\\n");
+].join("\n");
 assert.equal(production.isWhatsAppAdvertisementMessage(bitcoinInvestmentSpam), true);
 assert.equal(production.isWhatsAppDutyRequestMessage(bitcoinInvestmentSpam), false);
 assert.equal(production.getWhatsAppInboxMessageType(bitcoinInvestmentSpam), "other");
