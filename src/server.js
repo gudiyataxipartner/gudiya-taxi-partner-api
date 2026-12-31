@@ -1781,9 +1781,41 @@ function getWhatsAppInboxMessageType(value) {
   return "other";
 }
 function getWhatsAppInboxInitialStatus(value) {
-  // Only genuine passenger/duty requests enter Pending Review. Supply-only vehicle
-  // availability notices and unrelated promotions must be ignored, never queued.
-  return getWhatsAppInboxMessageType(value) === "duty" ? "pending" : "ignored";
+  const message = normalizeWhatsAppMessageForDedup(value);
+  if (!message) return "ignored";
+  if (isWhatsAppAdvertisementMessage(value) || isWhatsAppCommercialVehiclePromotion(value)) return "ignored";
+  const messageType = getWhatsAppInboxMessageType(value);
+  if (messageType === "duty" || messageType === "available_vehicle") return "pending";
+
+  const standalonePromotion =
+    /(?:google|गूगल).{0,40}(?:bookings?|बुकिंग).{0,30}(?:will\s+(?:come|arrive)|are\s+coming|आएगी|आएगा|आएंगे|आएंगी|मिलेगी|मिलेंगे)/i.test(message) ||
+    /(?:website|वेबसाइट)/i.test(message) &&
+      /(?:business|बिजनेस|व्यवसाय)/i.test(message) &&
+      /(?:बनाएं|बनाइए|बनाए|बनाओ|banaye|banaiye|create|develop)/i.test(message) &&
+      /(?:केवल|सिर्फ|मात्र|only)\s*(?:₹|rs\.?|inr)?\s*\d{2,6}/i.test(message) ||
+    /\b(?:app|application)\b.{0,70}\b(?:download|install)\b|\bapp\b.{0,70}डाउनलोड|डाउनलोड.{0,70}\bapp\b|डाउनलोड\s*ऐप|ऐप.{0,70}डाउनलोड/i.test(message) ||
+    /\b(?:booking\s+post\s+karo|driver\s+direct\s+connect|direct\s+connect\s+karo)\b/i.test(message);
+  if (standalonePromotion) return "ignored";
+
+  const routeText = message
+    .replace(/सभी\s+(?:भाइयों|साथियों|दोस्तों)\s+से\s+(?:निवेदन|अनुरोध)\s+(?:है)?/giu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const hasRoute =
+    hasWhatsAppPickupDropLabels(routeText) ||
+    (
+      /(?:^|[^\p{L}\p{N}])[\p{L}][\p{L}\p{M} .'-]{1,45}\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+[\p{L}][\p{L}\p{M} .'-]{1,65}(?=\s|$|[,;])/iu.test(routeText) &&
+      !/(?:google|गूगल)\s+(?:se|से)\s+(?:bhi|भी)/iu.test(routeText)
+    );
+  const hasVehicle =
+    /\b(?:vehicle|car|cab|taxi|gaadi|gadi|volvo|kia|hyundai|aura|innova|crysta|hycross|ertiga|ertica|ertika|artiga|atiga|dzire|dizaire|dizair|drize|desire|dezire|swift|sedan|suv|tempo|traveller|urbania|eeco|etios|bolero|tavera|xylo|carens|bus|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|अर्टिगा|डिजायर|इनोवा|सेडान/i.test(routeText);
+  const hasDutyIntent =
+    /\b(?:pickup|pick\s*up|drop|dropping|booking|booked|required|reqd|requirement|need|needed|duty|trip|round[\s-]*trip|one[\s-]*way|local|urgent)\b|ड्रॉप|पिकअप|बुकिंग|रिक्वायर्ड|चाहिए|चाहिये|जरूरत|आवश्यकता|ड्यूटी|यात्रा|राउंड\s*ट्रिप/i.test(routeText);
+  const hasContact = extractUniqueIndianMobiles(routeText).length > 0;
+
+  if (hasRoute && (hasVehicle || hasDutyIntent || hasContact)) return "pending";
+  if (hasVehicle && hasDutyIntent) return "pending";
+  return "ignored";
 }
 function isWhatsAppPendingReviewMessage(value) {
   return getWhatsAppInboxInitialStatus(value) === "pending";
@@ -2379,6 +2411,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     .replace(/\s+(?:\+?91[\s-]?)?[6-9](?:[\s-]?\d){9}\s*$/u, "")
     .replace(/^[\s.,:;|→➜-]+|[\s.,:;|→➜-]+$/gu, "")
     .replace(/^[^\p{L}\p{N}]+/u, "")
+    .replace(/^(?:drop|dropping)\s+/i, "")
     .replace(/^(?:i\s+)?(?:need|needed|required|requirement|reqd|req)\s+/i, "")
     .replace(/^(?:(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|ertika|artiga|atiga|dzire|dizaire|dizair|drize|desire|dezire|swift|sedan|sadan|sedaan|suv|tempo(?:\s+traveller)?|traveller|urbania|tavera|etios|aura|eeco|carens|xl6|bolero|wagonr|alto|celerio|scorpio|fortuner|xuv|thar)\s+(?:with\s+carrier\s+)?)/i, "")
     .replace(/^from\s+/i, "")
@@ -2871,7 +2904,15 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   const fare = flat.match(/(?:driver\s*payment|payment|payout|fare|amount|भाड़ा|किराया|पेमेंट)\s*[:=₹-]?\s*₹?\s*([\d,]+)/i);
   if (fare) parsed.payoutRupees = fare[1].replace(/,/g, "");
 
-  parsed.isDutyRequest = isWhatsAppDutyRequestMessage(original);
+  const parsedRouteAndContact = Boolean(
+    parsed.pickupCity && parsed.dropCity &&
+    /^[6-9]\d{9}$/.test(String(parsed.contactPhone || ""))
+  );
+  const explicitPromotion = isWhatsAppAdvertisementMessage(original) ||
+    isWhatsAppCommercialVehiclePromotion(original) ||
+    /\b(?:booking\s+post\s+karo|driver\s+direct\s+connect|direct\s+connect\s+karo)\b/i.test(original);
+  parsed.isDutyRequest = isWhatsAppDutyRequestMessage(original) ||
+    (parsedRouteAndContact && !explicitPromotion);
   parsed.isUrgentRequest = parsed.isDutyRequest && isUrgentWhatsAppDutyRequest(original);
   if (parsed.isDutyRequest) {
     const dateCandidate = parsed.dutyDate ? new Date(parsed.dutyDate + "T00:00:00.000Z") : null;
@@ -3035,13 +3076,6 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
     const message = String(req.body.message || req.body.messageText || "").trim().slice(0, 50000);
     if (!groupName || !message) return res.status(400).json({ error: "WhatsApp group and message are required" });
     const notificationMessages = splitWhatsAppNotificationMessages(groupName, senderName, senderPhone, message);
-    if (notificationMessages.length === 1 && !notificationMessages[0]?.unparsedBundle &&
-        getWhatsAppInboxMessageType(notificationMessages[0].message) === "available_vehicle") {
-      return res.status(200).json({
-        ok: true, duplicate: true, ignored: true, imported: false, messageType: "available_vehicle",
-        message: "Available Vehicle WhatsApp messages are ignored."
-      });
-    }
     await ensureWhatsAppInboxSchema();
     const summary = {
       ok: true, bundledNotification: notificationMessages.length > 1 || notificationMessages[0]?.unparsedBundle === true,
@@ -3053,15 +3087,10 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
       if (!individualMessage) continue;
       summary.processedMessages += 1;
       const messageType = item.unparsedBundle ? "other" : getWhatsAppInboxMessageType(individualMessage);
-      if (messageType === "available_vehicle") {
-        summary.ignoredCount += 1;
-        summary.results.push({ senderName: item.senderName, groupName: item.groupName, messageType, ignored: true });
-        continue;
-      }
       const contactPhone = extractIndianMobile(individualMessage) ||
         (item.unparsedBundle ? "" : extractIndianMobile(item.senderPhone));
       const hash = createWhatsAppSourceMessageHash(individualMessage, contactPhone || item.senderPhone);
-      const parsed = messageType === "duty" && !item.unparsedBundle
+      const parsed = !item.unparsedBundle
         ? parseWhatsAppDutyForAutoPublish(individualMessage, item.senderPhone) : null;
       const initialStatus = item.unparsedBundle ? "pending" : getWhatsAppInboxInitialStatus(individualMessage);
       const inserted = await queryWhatsAppInboxInsertWithRetry(
@@ -3078,7 +3107,7 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
         continue;
       }
       let autoPublish = null;
-      if (parsed?.complete) {
+      if (parsed?.complete && messageType !== "available_vehicle") {
         try {
           autoPublish = await autoPublishWhatsAppInboxDuty(inserted.rows[0].id, parsed, req.admin?.username || "admin");
         } catch (autoError) {
@@ -5948,8 +5977,9 @@ async function retryPendingWhatsAppDutyRows() {
         await pool.query("UPDATE admin_whatsapp_duties SET status='ignored',reviewed_at=now() WHERE id=$1 AND status='pending'", [row.id]);
         continue;
       }
-      if(getWhatsAppInboxMessageType(row.message_text)!=="duty")continue;
-      const parsed=parseWhatsAppDutyForAutoPublish(row.message_text,row.sender_phone||"");
+      const messageType = getWhatsAppInboxMessageType(row.message_text);
+      if (messageType === "available_vehicle") continue;
+      const parsed = parseWhatsAppDutyForAutoPublish(row.message_text,row.sender_phone||"");
       if (!parsed.complete) continue;
       try {
         const result = await autoPublishWhatsAppInboxDuty(

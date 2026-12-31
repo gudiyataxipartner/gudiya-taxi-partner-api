@@ -23,9 +23,9 @@ const production = new Function(
 
 const now = new Date("2026-12-10T12:00:00Z"); // 17:30 IST
 
-// Vehicle-supply availability notices are ignored; only passenger-side duty leads enter Pending Review.
+// Vehicle-supply availability notices are retained for Pending Review; clear promotions remain ignored.
 const availabilityMessages=["Vehicle available Jaipur to Delhi Innova 9414212892","Gadi uplabdh hai Jaipur to Delhi 9414212892","Gadi khali ja rahi hai Jaipur to Delhi 9414212892","गाड़ी खाली जा रही है जयपुर से दिल्ली 9414212892","AVAILABLE AVAILABLE Mandawa to Jaipur Airport Taxi Ertiga One way drop Today Time 11:00 9414213750","Current free Ertiga in Delhi but exchange only","उज्जैन से ओंकारेश्वर न्यू अर्टिग खाली आ रही है कोई वन वे हो तो संपर्क करें । 7828478292"];
-for(const m of availabilityMessages){assert.equal(production.isWhatsAppAvailableVehicleMessage(m),true,m);assert.equal(production.isWhatsAppDutyRequestMessage(m),false,m);assert.equal(production.getWhatsAppInboxMessageType(m),"available_vehicle",m);assert.equal(production.getWhatsAppInboxInitialStatus(m),"ignored",m);assert.equal(production.isWhatsAppPendingReviewMessage(m),false,m);}
+for(const m of availabilityMessages){assert.equal(production.isWhatsAppAvailableVehicleMessage(m),true,m);assert.equal(production.isWhatsAppDutyRequestMessage(m),false,m);assert.equal(production.getWhatsAppInboxMessageType(m),"available_vehicle",m);assert.equal(production.getWhatsAppInboxInitialStatus(m),"pending",m);assert.equal(production.isWhatsAppPendingReviewMessage(m),true,m);}
 assert.equal(production.getWhatsAppInboxInitialStatus("Hello everyone"),"ignored");
 // A multi-chat Android notification is never treated as one duty, even when
 // its combined body contains booking text, routes, vehicles and phone numbers.
@@ -87,6 +87,16 @@ const atigaParsed = production.parseWhatsAppDutyForAutoPublish("Indore booking b
 assert.equal(atigaParsed.vehicleType, "Ertiga");
 assert.equal(atigaParsed.complete, false, JSON.stringify(atigaParsed));
 
+
+// Production false-negative: leading "Drop" is a route label, not part of the pickup.
+const saharanpurFalseNegative = "Drop Saharanpur to\nZirakpur(pb) Ertiga W/C 1:00pm any interest call\n8929001483\nAmmy gaba";
+const saharanpurParsed = production.parseWhatsAppDutyForAutoPublish(saharanpurFalseNegative, "", now);
+assert.equal(saharanpurParsed.complete, true, JSON.stringify(saharanpurParsed));
+assert.match(saharanpurParsed.pickupCity, /Saharanpur/i);
+assert.match(saharanpurParsed.dropCity, /Zirakpur/i);
+assert.equal(saharanpurParsed.dutyTime, "13:00");
+const incompleteRouteReview = "Jaipur to Khatu Salasar Balaji 2 days trip Sedan car Time 5 baje";
+assert.equal(production.getWhatsAppInboxInitialStatus(incompleteRouteReview), "pending");
 
 // A 24-hour WhatsApp clock is stored canonically and interpreted as AM/PM
 // before publication. Midnight, noon, afternoon, and late-night boundaries
@@ -656,13 +666,14 @@ const intake=source.slice(intakeStart,intakeEnd);
 assert(intake.includes("splitWhatsAppNotificationMessages(groupName, senderName, senderPhone, message)"));
 assert(intake.includes("for (const item of notificationMessages)"));
 assert(intake.includes("const initialStatus = item.unparsedBundle ? \"pending\" : getWhatsAppInboxInitialStatus(individualMessage);"));
-assert(intake.includes("const parsed = messageType === \"duty\" && !item.unparsedBundle"));
+assert(intake.includes("const parsed = !item.unparsedBundle"));
 assert(intake.includes("slice(0, 50000)"));
 const retryStart=source.indexOf("async function retryPendingWhatsAppDutyRows()");
 const retryEnd=source.indexOf("function startWhatsAppPendingRetryScheduler()",retryStart);
 assert(retryStart>0&&retryEnd>retryStart);
 const retry=source.slice(retryStart,retryEnd);
-assert(retry.includes('if(getWhatsAppInboxMessageType(row.message_text)!=="duty")continue;'));
+assert(retry.includes('const messageType = getWhatsAppInboxMessageType(row.message_text);'));
+assert(retry.includes('if (messageType === "available_vehicle") continue;'));
 assert(source.includes('app.post("/api/admin/whatsapp-duties/:id/publish-available"'));
 assert(!source.includes("autoPublishWhatsAppAvailableVehicle"));
 assert(!source.includes("parseWhatsAppAvailableVehicle"));
@@ -953,8 +964,8 @@ assert.equal(production.getWhatsAppInboxMessageType(requiredDespiteAvailable), "
 
 
 
-// Operational safety: availability-only WhatsApp posts are acknowledged and ignored
-// before touching Neon, while genuine duty requests continue through normal import.
+// Operational safety: availability-only WhatsApp posts stay in Pending Review,
+ // while genuine duty requests continue through the same import path.
 const adminWhatsAppIntake = section(
   'app.post("/api/admin/whatsapp-duties"',
   '\napp.get("/api/admin/whatsapp-duties"',
@@ -966,7 +977,8 @@ assert(adminWhatsAppIntake.includes("for (const item of notificationMessages)"))
 assert(adminWhatsAppIntake.includes('item.unparsedBundle ? "other" : getWhatsAppInboxMessageType(individualMessage)'));
 assert(adminWhatsAppIntake.includes('item.unparsedBundle ? "pending" : getWhatsAppInboxInitialStatus(individualMessage)'));
 assert(adminWhatsAppIntake.includes("summary.autoPublishedCount"));
-assert(adminWhatsAppIntake.includes('if (messageType === "available_vehicle")'));
+assert(!adminWhatsAppIntake.includes('if (messageType === "available_vehicle") {'));
+assert(adminWhatsAppIntake.includes('if (parsed?.complete && messageType !== "available_vehicle")'));
 const directWhatsAppIntake = section(
   'app.post("/api/duties/import/whatsapp"',
   '\napp.post("/api/duties", requireAuth',
