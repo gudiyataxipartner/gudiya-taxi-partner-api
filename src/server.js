@@ -2563,7 +2563,7 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   if (!parsed.pickupCity || !parsed.dropCity) {
     for (const rawLine of lines) {
       const urgentRoute = rawLine.match(
-        /^(?:required|reqd|req|requirement)\s+(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|dzire|swift|sedan|suv|tempo(?:\s+traveller)?)\s*[-–—:]*\s*urgent(?:ly)?\s+(.{2,55}?)\s+(?:to|t0|se|से)\s+(.{2,70}?)(?=\s+(?:drop|dropping|contact|call|time|date)\\b|$)/iu
+        /^(?:required|reqd|req|requirement)\s+(?:innova(?:\s+(?:crysta|hycross))?|ertiga|ertica|dzire|swift|sedan|suv|tempo(?:\s+traveller)?)\s*[-–—:]*\s*urgent(?:ly)?\s+(.{2,55}?)\s+(?:to|t0|se|से)\s+(.{2,70}?)(?=\s+(?:drop|dropping|contact|call|time|date)\b|$)/iu
       );
       if (!urgentRoute) continue;
       const candidatePickup = cleanPlace(urgentRoute[1]);
