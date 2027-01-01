@@ -2382,10 +2382,9 @@ app.get("/api/driver-verification", requireAuth, async (req, res, next) => {
 
 
 // Backend-side auto parsing keeps the currently installed Admin APK compatible.
-// Missing Date and Time stay blank and never block auto-publish. Pickup, Drop and a valid contact
-// are required; Vehicle defaults to Any Vehicle, Trip Type defaults to ONE WAY, and driver payment
-// is optional. Unreadable route/contact or an invalid explicitly stated schedule stays in Pending
-// Review. Relative dates/times use Asia/Kolkata, never the Render host timezone.
+// Pickup, Drop and a valid contact are required for auto-publish. Missing schedule fields receive
+// India-local defaults at publication time; Vehicle defaults to Any Vehicle, Trip Type to ONE WAY,
+// and driver payment is optional. Relative dates/times always use Asia/Kolkata, never Render's timezone.
 function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kolkata",
@@ -2405,8 +2404,8 @@ function getIndiaDutyTimeDefaults(now = new Date(), offsetMinutes = 30) {
   };
 }
 
-// India-local clock helper is used only to interpret relative words or an ambiguous stated clock.
-// It does not invent Date/Time values when the source message does not contain them.
+// India-local clock helper interprets relative words and ambiguous stated clocks. The same
+// helper supplies the fallback schedule when a complete duty has no readable date or time.
 function formatWhatsAppDutyTimeAmPm(value) {
   const match = String(value || "").trim().match(/^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/);
   if (!match) return "";
@@ -2973,12 +2972,9 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
       }
     }
   }
-  // Missing/unreadable Date or Time stays empty; neither field blocks auto-publish.
+  // A missing/unreadable schedule never blocks a genuine passenger duty. Apply defaults only
+  // after Pickup, Drop and the contact number have made the duty publishable.
   parsed.invalidDutyTime = false;
-  parsed.dutyTimeAmPm = formatWhatsAppDutyTimeAmPm(parsed.dutyTime);
-
-  // Date and time are optional metadata only. Neither missing, invalid, nor past
-  // schedule values may block an otherwise complete passenger duty from publishing.
   const validContact = /^[6-9]\d{9}$/.test(String(parsed.contactPhone || ""));
   parsed.complete = Boolean(
     parsed.isDutyRequest &&
@@ -2989,6 +2985,17 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     parsed.vehicleType !== "Not Specified" &&
     validContact
   );
+  if (parsed.complete) {
+    const defaults = getIndiaDutyTimeDefaults(now, 30);
+    const hasParsedTime = Boolean(parsed.dutyTime);
+    if (!parsed.dutyTime) parsed.dutyTime = defaults.futureTime;
+    if (!parsed.dutyDate) {
+      // A stated clock without a date belongs to today's India date. When both
+      // fields are missing, use the date alongside the +30-minute default clock.
+      parsed.dutyDate = hasParsedTime ? defaults.todayDate : defaults.futureDate;
+    }
+  }
+  parsed.dutyTimeAmPm = formatWhatsAppDutyTimeAmPm(parsed.dutyTime);
   return parsed;
 }
 async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
@@ -3257,12 +3264,14 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
     const rawDutyDate = String(b.dutyDate || "").trim();
     if (!pickup || !drop || !["one_way","round_trip","local_booking"].includes(trip))
       return res.status(400).json({error:"Pickup, drop और trip type जरूरी हैं"});
-    // Date/time are optional metadata. Missing or unreadable schedule fields never block a duty.
-    const dutyTime = /^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(rawDutyTime) ? rawDutyTime : "";
+    // Missing/unreadable schedule fields default to the current India time +30 minutes.
+    const scheduleDefaults = getIndiaDutyTimeDefaults(new Date(), 30);
+    const validDutyTime = /^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(rawDutyTime);
+    const dutyTime = validDutyTime ? rawDutyTime : scheduleDefaults.futureTime;
     const dateCheck = rawDutyDate ? new Date(rawDutyDate + "T00:00:00.000Z") : null;
     const validDutyDate = Boolean(rawDutyDate && /^20\d{2}-\d{2}-\d{2}$/.test(rawDutyDate) &&
       dateCheck && !Number.isNaN(dateCheck.getTime()) && dateCheck.toISOString().slice(0,10) === rawDutyDate);
-    const dutyDate = validDutyDate ? rawDutyDate : "";
+    const dutyDate = validDutyDate ? rawDutyDate : (validDutyTime ? scheduleDefaults.todayDate : scheduleDefaults.futureDate);
     const payoutText = b.payoutRupees == null ? "" : String(b.payoutRupees).trim();
     const payout = payoutText === "" ? null : Math.round(Number(payoutText) * 100);
     if (payout !== null && (!Number.isFinite(payout) || payout < 0 || payout > 100000000))
