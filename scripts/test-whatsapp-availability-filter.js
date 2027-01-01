@@ -32,10 +32,26 @@ function assertDefaultSchedule(parsed, referenceTime, dateMode, timeMode) {
   assert.equal(parsed.dutyTime, expectedTime);
 }
 
-// Vehicle-supply availability notices are retained for Pending Review; clear promotions remain ignored.
+// Empty/free vehicle supply announcements are excluded from duty review and publishing.
 const availabilityMessages=["Vehicle available Jaipur to Delhi Innova 9414212892","Gadi uplabdh hai Jaipur to Delhi 9414212892","Gadi khali ja rahi hai Jaipur to Delhi 9414212892","गाड़ी खाली जा रही है जयपुर से दिल्ली 9414212892","AVAILABLE AVAILABLE Mandawa to Jaipur Airport Taxi Ertiga One way drop Today Time 11:00 9414213750","Current free Ertiga in Delhi but exchange only","उज्जैन से ओंकारेश्वर न्यू अर्टिग खाली आ रही है कोई वन वे हो तो संपर्क करें । 7828478292"];
-for(const m of availabilityMessages){assert.equal(production.isWhatsAppAvailableVehicleMessage(m),true,m);assert.equal(production.isWhatsAppDutyRequestMessage(m),false,m);assert.equal(production.getWhatsAppInboxMessageType(m),"available_vehicle",m);assert.equal(production.getWhatsAppInboxInitialStatus(m),"pending",m);assert.equal(production.isWhatsAppPendingReviewMessage(m),true,m);}
+for(const m of availabilityMessages){assert.equal(production.isWhatsAppAvailableVehicleMessage(m),true,m);assert.equal(production.isWhatsAppDutyRequestMessage(m),false,m);assert.equal(production.getWhatsAppInboxMessageType(m),"available_vehicle",m);assert.equal(production.getWhatsAppInboxInitialStatus(m),"ignored",m);assert.equal(production.isWhatsAppPendingReviewMessage(m),false,m);}
 assert.equal(production.getWhatsAppInboxInitialStatus("Hello everyone"),"ignored");
+
+// Common OCR typo "t0" is normalized to "to"; a complete urgent requirement auto-publishes.
+const t0UrgentRoute = "Required Sedan ---urgent Jaipur t0 puskar drop Please contact 9414212892";
+assert.equal(production.getWhatsAppInboxMessageType(t0UrgentRoute), "duty");
+assert.equal(production.getWhatsAppInboxInitialStatus(t0UrgentRoute), "pending");
+const t0UrgentParsed = production.parseWhatsAppDutyForAutoPublish(t0UrgentRoute, "", now);
+assert.equal(t0UrgentParsed.pickupCity.toLowerCase(), "jaipur");
+assert.equal(t0UrgentParsed.dropCity.toLowerCase(), "puskar");
+assert.equal(t0UrgentParsed.vehicleType, "Sedan");
+assert.equal(t0UrgentParsed.complete, true, JSON.stringify(t0UrgentParsed));
+
+// An incomplete route + vehicle + booking/drop request must remain Pending Review.
+const incompleteBookingNoContact = "Booking Booking\\nPickup: Ujjain Sindhi Colony\\nDrop: Ujjain Dashara Maidan then Indore Palasia drop\\nVehicle requirement: Dzire taxi";
+assert.equal(production.getWhatsAppInboxMessageType(incompleteBookingNoContact), "duty");
+assert.equal(production.getWhatsAppInboxInitialStatus(incompleteBookingNoContact), "pending");
+
 const bitcoinInvestmentSpam = [
   "INDIA BITCOIN TRADING INVESTMENT COMPANY",
   "This platform has really helped many people during this pandemic; people have invested and are making good profits",
@@ -981,8 +997,7 @@ assert.equal(production.getWhatsAppInboxMessageType(requiredDespiteAvailable), "
 
 
 
-// Operational safety: availability-only WhatsApp posts stay in Pending Review,
- // while genuine duty requests continue through the same import path.
+// Operational safety: availability-only vehicle offers are ignored, while genuine duty requests auto-publish or remain Pending Review.
 const adminWhatsAppIntake = section(
   'app.post("/api/admin/whatsapp-duties"',
   '\napp.get("/api/admin/whatsapp-duties"',
