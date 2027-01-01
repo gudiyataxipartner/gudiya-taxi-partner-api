@@ -14,8 +14,22 @@
  <div class="sectionhead"><h3>User Performance Report</h3><button class="btn light small" id="userPerfReset">Reset</button></div>
  <div class="card">
   <p class="muted" style="margin:0 0 10px">किसी भी User का नाम, मोबाइल नंबर या User ID खोजें। फिर तारीख़ की सीमा चुनकर उस अवधि में पोस्ट की गई Duties और उससे जुड़े Referrals की पूरी रिपोर्ट देखें। तारीख़ें भारतीय समय (IST) के अनुसार हैं।</p>
-  <div class="searchrow"><input id="userPerfSearch" class="field" placeholder="User का नाम / मोबाइल / ID खोजें" autocomplete="off"><button class="btn" id="userPerfSearchBtn">खोजें</button></div>
+  <div class="filters" style="margin:10px 0">
+   <label class="tiny muted" for="userPerfMembershipFilter">Membership Type चुनें
+    <select id="userPerfMembershipFilter" class="field">
+     <option value="all">सभी Users</option>
+     <option value="actual_paid">Actual Paid — वास्तविक UPI Payment</option>
+     <option value="manual_paid">Manual Paid — Admin द्वारा Paid</option>
+     <option value="paid_admin">Paid as Admin</option>
+     <option value="referral_reward">Referral Reward</option>
+     <option value="unpaid">Unpaid</option>
+    </select>
+   </label>
+  </div>
+  <div class="searchrow"><input id="userPerfSearch" class="field" placeholder="User का नाम / मोबाइल / ID खोजें (वैकल्पिक)" autocomplete="off"><button class="btn" id="userPerfSearchBtn">Users खोजें</button></div>
+  <p class="tiny muted" style="margin:6px 0">Membership Type चुनकर बिना नाम लिखे उस category के Users की पूरी सूची देखें। किसी भी User को चुनकर उसकी report निकालें।</p>
   <div id="userPerfCandidates" class="list"></div>
+  <div class="row" style="margin-top:8px"><button type="button" class="btn light small hidden" id="userPerfLoadMore">और Users लोड करें</button></div>
   <div id="userPerfSelected" class="message hidden"></div>
   <div class="panel">
    <h4>रिपोर्ट की अवधि</h4>
@@ -273,8 +287,12 @@ function userPerfDateFromTimestamp(value){
 function resetUserPerformanceView(clearSearch=true){
  selectedUserPerformance=null;
  lastUserPerformanceReport=null;
+ userPerfSearchOffset=0;
+ userPerfLoadedUsers=[];
  if(clearSearch)$('userPerfSearch').value='';
+ $('userPerfMembershipFilter').value='all';
  $('userPerfCandidates').innerHTML='';
+ $('userPerfLoadMore').classList.add('hidden');
  $('userPerfSelected').classList.add('hidden');
  $('userPerfRunBtn').disabled=true;
  $('userPerfExportBtn').disabled=true;
@@ -282,31 +300,83 @@ function resetUserPerformanceView(clearSearch=true){
  $('userPerfFrom').value=userPerfIndiaDate(-29);
  $('userPerfTo').value=userPerfIndiaDate(0);
 }
-async function searchUserPerformanceUsers(){
- const q=$('userPerfSearch').value.trim();
- if(q.length<2){msg('कम से कम 2 अक्षरों से User का नाम, मोबाइल या ID खोजें।',true);return}
- $('userPerfCandidates').innerHTML='<div class="empty">Users खोजे जा रहे हैं…</div>';
- try{
-  const d=await api('/api/admin/user-performance?q='+encodeURIComponent(q));
-  const users=Array.isArray(d.users)?d.users:[];
-  if(!users.length){$('userPerfCandidates').innerHTML='<div class="empty">इस नाम / मोबाइल / ID से कोई User नहीं मिला।</div>';return}
-  $('userPerfCandidates').innerHTML=users.map(u=>'<article class="item"><div class="itemtop"><div><h4>'+esc(u.name||'नाम नहीं दिया')+' <span class="pill">#'+esc(u.id)+'</span></h4><p>📱 '+esc(u.phone||'—')+' · Joined: '+esc(userPerfDateFromTimestamp(u.created_at))+'</p></div><button type="button" class="btn small" data-user-perf-id="'+esc(u.id)+'">इस User को चुनें</button></div></article>').join('');
-  $('userPerfCandidates').querySelectorAll('[data-user-perf-id]').forEach(button=>{
-   button.addEventListener('click',()=>{
-    selectedUserPerformance=users.find(u=>String(u.id)===button.dataset.userPerfId)||null;
-    lastUserPerformanceReport=null;
-    $('userPerfRunBtn').disabled=!selectedUserPerformance;
-    $('userPerfExportBtn').disabled=true;
-    $('userPerfResult').innerHTML='';
-    if(selectedUserPerformance){
-     const joinDate=userPerfDateFromTimestamp(selectedUserPerformance.created_at);
-     $('userPerfSelected').innerHTML='<b>Selected User:</b> '+esc(selectedUserPerformance.name||'—')+' · '+esc(selectedUserPerformance.phone||'—')+' · User #'+esc(selectedUserPerformance.id)+'<br><span class="tiny">Joining: '+esc(new Date(selectedUserPerformance.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}))+'</span>';
-     $('userPerfSelected').classList.remove('hidden');
-     $('userPerfFrom').value=joinDate&&joinDate>$('userPerfFrom').value?joinDate:$('userPerfFrom').value;
-    }
-   });
+let userPerfSearchOffset=0;
+let userPerfLoadedUsers=[];
+const USER_PERF_PAGE_SIZE=100;
+function userPerfMembershipLabel(type){
+ return ({
+  actual_paid:'ACTUAL PAID',
+  manual_paid:'MANUAL PAID',
+  paid_admin:'PAID AS ADMIN',
+  referral_reward:'REFERRAL REWARD',
+  unpaid:'UNPAID'
+ })[type]||'—';
+}
+function userPerfMembershipClass(type){
+ return type==='actual_paid'?'approved':type==='manual_paid'?'pending':type==='unpaid'?'cancelled':'';
+}
+function bindUserPerformanceCandidateButtons(){
+ $('userPerfCandidates').querySelectorAll('[data-user-perf-id]').forEach(button=>{
+  if(button.dataset.bound==='1')return;
+  button.dataset.bound='1';
+  button.addEventListener('click',()=>{
+   selectedUserPerformance=userPerfLoadedUsers.find(u=>String(u.id)===button.dataset.userPerfId)||null;
+   lastUserPerformanceReport=null;
+   $('userPerfRunBtn').disabled=!selectedUserPerformance;
+   $('userPerfExportBtn').disabled=true;
+   $('userPerfResult').innerHTML='';
+   if(selectedUserPerformance){
+    const joinDate=userPerfDateFromTimestamp(selectedUserPerformance.created_at);
+    const typeLabel=userPerfMembershipLabel(selectedUserPerformance.membership_type);
+    $('userPerfSelected').innerHTML='<b>Selected User:</b> '+esc(selectedUserPerformance.name||'—')+' · '+esc(selectedUserPerformance.phone||'—')+' · User #'+esc(selectedUserPerformance.id)+'<br><span class="pill '+userPerfMembershipClass(selectedUserPerformance.membership_type)+'">'+esc(typeLabel)+'</span><br><span class="tiny">Joining: '+esc(new Date(selectedUserPerformance.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}))+'</span>';
+    $('userPerfSelected').classList.remove('hidden');
+    $('userPerfFrom').value=joinDate&&joinDate>$('userPerfFrom').value?joinDate:$('userPerfFrom').value;
+   }
   });
- }catch(e){$('userPerfCandidates').innerHTML='<div class="empty">'+esc(e.message)+'</div>'}
+ });
+}
+async function searchUserPerformanceUsers(append=false){
+ const q=$('userPerfSearch').value.trim();
+ const membershipType=$('userPerfMembershipFilter').value||'all';
+ if(q.length>0&&q.length<2){msg('नाम / मोबाइल खोजने के लिए कम से कम 2 अक्षर लिखें।',true);return}
+ if(!q&&membershipType==='all'){msg('पहले Membership Type चुनें या User का नाम / मोबाइल / ID लिखें।',true);return}
+ if(!append){
+  selectedUserPerformance=null;
+  lastUserPerformanceReport=null;
+  userPerfLoadedUsers=[];
+  userPerfSearchOffset=0;
+  $('userPerfSelected').classList.add('hidden');
+  $('userPerfRunBtn').disabled=true;
+  $('userPerfExportBtn').disabled=true;
+  $('userPerfResult').innerHTML='';
+  $('userPerfCandidates').innerHTML='<div class="empty">Users लोड हो रहे हैं…</div>';
+  $('userPerfLoadMore').classList.add('hidden');
+ }
+ try{
+  const params=new URLSearchParams({membershipType,limit:String(USER_PERF_PAGE_SIZE),offset:String(userPerfSearchOffset)});
+  if(q)params.set('q',q);
+  const d=await api('/api/admin/user-performance?'+params.toString());
+  const users=Array.isArray(d.users)?d.users:[];
+  if(!append&&!users.length){
+   $('userPerfCandidates').innerHTML='<div class="empty">इस filter में कोई User नहीं मिला।</div>';
+   $('userPerfLoadMore').classList.add('hidden');
+   return;
+  }
+  userPerfLoadedUsers=userPerfLoadedUsers.concat(users);
+  const cards=users.map(u=>{
+   const typeLabel=userPerfMembershipLabel(u.membership_type);
+   const typeClass=userPerfMembershipClass(u.membership_type);
+   return '<article class="item"><div class="itemtop"><div><h4>'+esc(u.name||'नाम नहीं दिया')+' <span class="pill">#'+esc(u.id)+'</span></h4><p>📱 '+esc(u.phone||'—')+' · Joined: '+esc(userPerfDateFromTimestamp(u.created_at))+'</p><span class="pill '+typeClass+'">'+esc(typeLabel)+'</span></div><button type="button" class="btn small" data-user-perf-id="'+esc(u.id)+'">इस User को चुनें</button></div></article>';
+  }).join('');
+  if(append)$('userPerfCandidates').insertAdjacentHTML('beforeend',cards);
+  else $('userPerfCandidates').innerHTML=cards;
+  userPerfSearchOffset+=users.length;
+  $('userPerfLoadMore').classList.toggle('hidden',!d.pagination?.hasMore);
+  bindUserPerformanceCandidateButtons();
+ }catch(e){
+  if(!append)$('userPerfCandidates').innerHTML='<div class="empty">'+esc(e.message)+'</div>';
+  else msg(e.message,true);
+ }
 }
 async function loadUserPerformanceReport(){
  if(!selectedUserPerformance){msg('पहले User खोजकर चुनें।',true);return}
@@ -325,7 +395,7 @@ async function loadUserPerformanceReport(){
   const stat=(symbol,value,label)=>'<div class="stat"><div class="symbol">'+symbol+'</div><strong>'+esc(value)+'</strong><span>'+label+'</span></div>';
   const dutyHtml=dutyRows.length?dutyRows.map(x=>'<article class="item"><div class="itemtop"><div><h4>'+esc(x.pickup_city||'—')+' → '+esc(x.drop_city||'—')+' <span class="pill">Duty #'+esc(x.duty_id)+'</span></h4><p>'+esc(x.vehicle_type||'—')+' · '+esc(x.role_posted_as||'—')+(x.source_type==='whatsapp'?' · WhatsApp':'')+(x.archived?' · Archived record':'')+'</p></div><span class="pill '+(x.status==='open'?'approved':x.status==='cancelled'?'cancelled':'pending')+'">'+esc(nice(x.status))+'</span></div><p>Duty Date: '+esc(x.duty_date||'—')+' '+esc(x.duty_time||'')+' · Posted: '+esc(x.created_at?new Date(x.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—')+'</p></article>').join(''):'<div class="empty">चुनी गई अवधि में इस User ने कोई Duty पोस्ट नहीं की।</div>';
   const referralHtml=refRows.length?refRows.map(x=>'<article class="item"><div class="itemtop"><div><h4>'+esc(x.name||'नाम नहीं दिया')+' <span class="pill">#'+esc(x.id)+'</span></h4><p>📱 '+esc(x.phone||'—')+' · Joined: '+esc(x.created_at?new Date(x.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—')+'</p></div><span class="pill '+(x.referral_qualified_at?'approved':'pending')+'">'+(x.referral_qualified_at?'Successful':'Pending')+'</span></div></article>').join(''):'<div class="empty">चुनी गई अवधि में इस User से कोई नया Referral नहीं जुड़ा।</div>';
-  $('userPerfResult').innerHTML='<div class="card"><h4 style="margin:0 0 5px">'+esc(user.name||'—')+' · User #'+esc(user.id)+'</h4><p class="muted tiny" style="margin:0">📱 '+esc(user.phone||'—')+' · रिपोर्ट अवधि: '+esc(from)+' से '+esc(to)+' (IST)</p><div class="stats panel">'+stat('↔',totalDuties,'Total Duties Posted')+stat('🎁',totalRefs,'Total Referrals')+stat('✓',Number(rs.successful_referrals||0),'Successful Referrals')+stat('◷',Number(rs.pending_referrals||0),'Pending Referrals')+'</div><div class="detailgrid"><div class="detail"><label>Open Duties</label><b>'+esc(ds.open_duties||0)+'</b></div><div class="detail"><label>Accepted Duties</label><b>'+esc(ds.accepted_duties||0)+'</b></div><div class="detail"><label>Booked Duties</label><b>'+esc(ds.booked_duties||0)+'</b></div><div class="detail"><label>Expired Duties</label><b>'+esc(ds.expired_duties||0)+'</b></div><div class="detail"><label>Completed Duties</label><b>'+esc(ds.completed_duties||0)+'</b></div><div class="detail"><label>Cancelled Duties</label><b>'+esc(ds.cancelled_duties||0)+'</b></div><div class="detail"><label>WhatsApp Imported Duties</label><b>'+esc(ds.whatsapp_duties||0)+'</b></div><div class="detail"><label>Duty Rows Included</label><b>'+esc(dutyRows.length)+(d.duties?.rows_limited?' (पहली 1000)':'')+'</b></div></div></div><div class="card panel"><div class="sectionhead"><h3>Posted Duties ('+esc(totalDuties)+')</h3></div>'+dutyHtml+(d.duties?.rows_limited?'<p class="tiny muted">कुल गिनती पूरी है; विवरण में नवीनतम 1000 Duties दिखाई गई हैं।</p>':'')+'</div><div class="card panel"><div class="sectionhead"><h3>Referred Users ('+esc(totalRefs)+')</h3></div>'+referralHtml+(d.referrals?.rows_limited?'<p class="tiny muted">कुल गिनती पूरी है; विवरण में नवीनतम 1000 Referrals दिखाए गए हैं।</p>':'')+'</div>';
+  $('userPerfResult').innerHTML='<div class="card"><h4 style="margin:0 0 5px">'+esc(user.name||'—')+' · User #'+esc(user.id)+'</h4><p class="muted tiny" style="margin:0">📱 '+esc(user.phone||'—')+' · '+esc(userPerfMembershipLabel(user.membership_type))+' · रिपोर्ट अवधि: '+esc(from)+' से '+esc(to)+' (IST)</p><div class="stats panel">'+stat('↔',totalDuties,'Total Duties Posted')+stat('🎁',totalRefs,'Total Referrals')+stat('✓',Number(rs.successful_referrals||0),'Successful Referrals')+stat('◷',Number(rs.pending_referrals||0),'Pending Referrals')+'</div><div class="detailgrid"><div class="detail"><label>Open Duties</label><b>'+esc(ds.open_duties||0)+'</b></div><div class="detail"><label>Accepted Duties</label><b>'+esc(ds.accepted_duties||0)+'</b></div><div class="detail"><label>Booked Duties</label><b>'+esc(ds.booked_duties||0)+'</b></div><div class="detail"><label>Expired Duties</label><b>'+esc(ds.expired_duties||0)+'</b></div><div class="detail"><label>Completed Duties</label><b>'+esc(ds.completed_duties||0)+'</b></div><div class="detail"><label>Cancelled Duties</label><b>'+esc(ds.cancelled_duties||0)+'</b></div><div class="detail"><label>WhatsApp Imported Duties</label><b>'+esc(ds.whatsapp_duties||0)+'</b></div><div class="detail"><label>Duty Rows Included</label><b>'+esc(dutyRows.length)+(d.duties?.rows_limited?' (पहली 1000)':'')+'</b></div></div></div><div class="card panel"><div class="sectionhead"><h3>Posted Duties ('+esc(totalDuties)+')</h3></div>'+dutyHtml+(d.duties?.rows_limited?'<p class="tiny muted">कुल गिनती पूरी है; विवरण में नवीनतम 1000 Duties दिखाई गई हैं।</p>':'')+'</div><div class="card panel"><div class="sectionhead"><h3>Referred Users ('+esc(totalRefs)+')</h3></div>'+referralHtml+(d.referrals?.rows_limited?'<p class="tiny muted">कुल गिनती पूरी है; विवरण में नवीनतम 1000 Referrals दिखाए गए हैं।</p>':'')+'</div>';
   $('userPerfExportBtn').disabled=false;
  }catch(e){lastUserPerformanceReport=null;$('userPerfResult').innerHTML='<div class="empty">'+esc(e.message)+'</div>'}
  finally{$('userPerfRunBtn').disabled=!selectedUserPerformance}
@@ -336,7 +406,7 @@ function exportUserPerformanceCsv(){
  const u=d.user||selectedUserPerformance,ds=d.duties?.summary||{},rs=d.referrals?.summary||{};
  const rows=[
   ['Section','ID','Name','Mobile','Pickup','Drop','Vehicle','Role','Status','Duty Date','Duty Time','Posted / Joined At (IST)','Referral Result','Archived'],
-  ['Summary','',''+(u?.name||''),''+(u?.phone||''),'','','','','','', '', '', 'Total Duties: '+(ds.total_duties||0)+'; Total Referrals: '+(rs.total_referrals||0),''],
+  ['Summary','',''+(u?.name||''),''+(u?.phone||''),'','','','','','', '', '', 'Membership Type: '+userPerfMembershipLabel(u?.membership_type)+'; Total Duties: '+(ds.total_duties||0)+'; Total Referrals: '+(rs.total_referrals||0),''],
   ['Duty Summary','','','','','','','','','', '', '', 'Open: '+(ds.open_duties||0)+'; Accepted: '+(ds.accepted_duties||0)+'; Booked: '+(ds.booked_duties||0)+'; Expired: '+(ds.expired_duties||0)+'; Completed: '+(ds.completed_duties||0)+'; Cancelled: '+(ds.cancelled_duties||0),''],
   ...((d.duties?.rows||[]).map(x=>['Duty',x.duty_id,u?.name||'',u?.phone||'',x.pickup_city||'',x.drop_city||'',x.vehicle_type||'',x.role_posted_as||'',x.status||'',x.duty_date||'',x.duty_time||'',x.created_at?new Date(x.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'', '',x.archived?'Yes':'No'])),
   ...((d.referrals?.rows||[]).map(x=>['Referral',x.id,x.name||'',x.phone||'','','','','',x.referral_qualified_at?'Successful':'Pending','','',x.created_at?new Date(x.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'',x.referral_qualified_at?'Successful':'Pending','']))
@@ -347,8 +417,10 @@ function exportUserPerformanceCsv(){
  if(window.AndroidHeartbeat&&typeof AndroidHeartbeat.saveTextFile==='function'){AndroidHeartbeat.saveTextFile(filename,'text/csv;charset=utf-8',csv);msg('User Performance CSV डाउनलोड शुरू हो गया।')}
  else{const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);msg('User Performance CSV डाउनलोड शुरू हो गया।')}
 }
-$('userPerfSearchBtn').onclick=searchUserPerformanceUsers;
-$('userPerfSearch').addEventListener('keydown',e=>{if(e.key==='Enter')searchUserPerformanceUsers()});
+$('userPerfSearchBtn').onclick=()=>searchUserPerformanceUsers(false);
+$('userPerfLoadMore').onclick=()=>searchUserPerformanceUsers(true);
+$('userPerfSearch').addEventListener('keydown',e=>{if(e.key==='Enter')searchUserPerformanceUsers(false)});
+$('userPerfMembershipFilter').addEventListener('change',()=>searchUserPerformanceUsers(false));
 $('userPerfRunBtn').onclick=loadUserPerformanceReport;
 $('userPerfExportBtn').onclick=exportUserPerformanceCsv;
 $('userPerfReset').onclick=()=>resetUserPerformanceView(true);
@@ -637,7 +709,7 @@ const adminSessionRenewalTimer=setInterval(()=>{if(adminToken)void refreshAdminS
 setTimeout(()=>{void restoreAdminSession()},0);
 
 ;(function(){
- const currentVersion='1.1.36';
+ const currentVersion='1.1.37';
  const apiUrl='https://gudiya-taxi-partner-api-1.onrender.com/api/admin/app-version';
  const gate=document.getElementById('gudiyaAdminUpdateGate');
  const versionLabel=document.getElementById('gudiyaAdminLatestVersion');
