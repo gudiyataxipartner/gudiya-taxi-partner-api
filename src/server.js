@@ -4956,7 +4956,7 @@ app.get("/api/admin/user-performance", requireAdmin, async (req, res, next) => {
       pool.query(
         `WITH relevant_duties AS (
            SELECT d.id::text AS duty_id, d.pickup_city, d.drop_city, d.vehicle_type,
-                  d.role_posted_as, d.duty_date, d.duty_time, d.status, d.source_type,
+                  d.role_posted_as, d.duty_date::text AS duty_date, d.duty_time::text AS duty_time, d.status, d.source_type,
                   d.created_at, false AS archived
            FROM duties d
            WHERE d.user_id=$1
