@@ -1677,13 +1677,19 @@ function isWhatsAppDutyRequestMessage(value) {
   const dutyAvailable = /\b(?:duty|trip|booking)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
   const structuredRoute =
     hasWhatsAppPickupDropLabels(message) ||
-    /(?:^|[^\p{L}\p{N}])[\p{L}][\p{L}\p{M} .'-]{1,45}(?:\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू)\s+|\s*(?:->|→|➜)\s*)[\p{L}][\p{L}\p{M} .'-]{1,65}(?=\s|$|[,;])/iu.test(message);
+    /(?:^|[^\p{L}\p{N}])[\p{L}][\p{L}\p{M} .'-]{1,45}(?:\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू)\s+|\s*(?:->|→|➜)\s*)[\p{L}][\p{L}\p{M}\p{N} .'-]{1,65}(?=\s|$|[,;])/iu.test(message);
   // Route + recognizable vehicle + contact is a duty lead without needing a format keyword.
   // Supply/availability announcements have already been filtered above.
   const routeVehicleContactLead = structuredRoute && hasVehicle && extractUniqueIndianMobiles(message).length > 0;
   const typoVehicleLead = /\b(?:atiga|dizaire|dizair|drize)\b/i.test(message) && extractUniqueIndianMobiles(message).length > 0 && /\b(?:booking|duty|drop|pickup|round[\s-]*trip|urgent|need|required)\b|चाहिए|चाहिये|बुकिंग/i.test(message);
   const requiredDuty = requiredKeyword && (hasVehicle || structuredRoute || /\bduty\b/i.test(message));
   const bookingDuty = /\b(?:booking|bookings)\b|બુકિંગ|बुकિંગ/i.test(message) && structuredRoute;
+  // Passenger-side "Request Request" templates can be complete bookings even
+  // when they omit a vehicle model; missing contact details keep them in review.
+  const passengerRequestRoute =
+    structuredRoute &&
+    /\\brequest\\s+request\\b|\\btrip\\s+request\\b/i.test(message) &&
+    /\\b(?:round[\\s-]*trip|one[\\s-]*way|pickup|pick\\s*up|reporting|payment)\\b/i.test(message);
   // Multi-stop booking requests must be retained for manual route review, not ignored.
   const bookingTripIntent =
     /\b(?:booking|bookings)\b/i.test(message) &&
@@ -1727,7 +1733,7 @@ function isWhatsAppDutyRequestMessage(value) {
     /(?:kisi|koi)\s+(?:ki|ka|ke)?\s*(?:artika|ertiga|ertica|innova|dzire|sedan|suv|gadi|gaadi|vehicle|car|cab)[\s\S]{0,35}?khali\s+(?:ho|hai|h)\b/i.test(message) &&
     /\bdrop\b/i.test(message);
 
-  return requiredDuty || bookingDuty || bookingTripIntent || explicitRouteTripRequest || incompleteRouteDutyLead || urgentRouteVehicleRequest || anyVehicleRequestedForRoute || vehicleWanted || dutyAvailable || urgentDuty || routeLead ||
+  return requiredDuty || bookingDuty || bookingTripIntent || passengerRequestRoute || explicitRouteTripRequest || incompleteRouteDutyLead || urgentRouteVehicleRequest || anyVehicleRequestedForRoute || vehicleWanted || dutyAvailable || urgentDuty || routeLead ||
     scheduledPassengerPickup || emptyVehicleDropRequest || routeVehicleContactLead || typoVehicleLead || (hasVehicle && structuredDuty);
 }
 function isWhatsAppMultiMessageNotification(groupName, messageText) {
