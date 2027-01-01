@@ -2557,6 +2557,25 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     }
   }
 
+  // Compact urgent posts often put the route after a vehicle label:
+  // "Required Sedan ---urgent Jaipur t0 Pushkar drop". Parse that explicit
+  // passenger-duty shape before the more general route heuristics.
+  if (!parsed.pickupCity || !parsed.dropCity) {
+    for (const rawLine of lines) {
+      const urgentRoute = rawLine.match(
+        /^(?:required|reqd|req|requirement)\\s+(?:innova(?:\\s+(?:crysta|hycross))?|ertiga|ertica|dzire|swift|sedan|suv|tempo(?:\\s+traveller)?)\\s*[-–—:]*\\s*urgent(?:ly)?\\s+(.{2,55}?)\\s+(?:to|t0|se|से)\\s+(.{2,70}?)(?=\\s+(?:drop|dropping|contact|call|time|date)\\b|$)/iu
+      );
+      if (!urgentRoute) continue;
+      const candidatePickup = cleanPlace(urgentRoute[1]);
+      const candidateDrop = cleanPlace(urgentRoute[2]);
+      if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
+        parsed.pickupCity = candidatePickup;
+        parsed.dropCity = candidateDrop;
+        break;
+      }
+    }
+  }
+
   if (!parsed.pickupCity || !parsed.dropCity) {
     const simpleRouteCandidates=[];
     const routeCandidateLines=[];
