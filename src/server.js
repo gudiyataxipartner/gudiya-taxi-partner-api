@@ -1771,7 +1771,9 @@ function splitWhatsAppNotificationMessages(groupName, senderName, senderPhone, m
     messages.push({
       groupName: String(header[2] || "").trim().slice(0, 180) || base.groupName,
       senderName: String(header[1] || "").trim().slice(0, 180) || base.senderName,
-      senderPhone: "",
+      // Preserve a valid notification-level sender phone when available. Some
+      // WhatsApp notification bundles do not expose each participant's number.
+      senderPhone: base.senderPhone,
       message: text,
       unparsedBundle: false
     });
@@ -2996,26 +2998,31 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
     const found = await client.query("SELECT * FROM admin_whatsapp_duties WHERE id=$1 AND status='pending' FOR UPDATE", [inboxId]);
     if (!found.rowCount) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "not_pending" }; }
     const source = found.rows[0];
+    // The post author's number is the fallback contact when the duty text has
+    // no passenger/vendor contact number of its own.
+    const contactPhone = extractIndianMobile(parsed.contactPhone) ||
+      extractIndianMobile(source.sender_phone);
     if (isWhatsAppMultiMessageNotification(source.group_name, source.message_text)) {
       await client.query("UPDATE admin_whatsapp_duties SET status='ignored',reviewed_at=now() WHERE id=$1", [inboxId]);
       await client.query("COMMIT"); open = false;
       return { published: false, reason: "multi_message_notification" };
     }
     if (isWhatsAppAvailableVehicleMessage(source.message_text)) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "availability_only" }; }
-    if (!isWhatsAppDutyRequestMessage(source.message_text) || !parsed.contactPhone) {
+    if (!isWhatsAppDutyRequestMessage(source.message_text) || !contactPhone) {
       await client.query("ROLLBACK"); open = false; return { published: false, reason: "incomplete_or_not_a_request" };
     }
     const vendor = await client.query("SELECT id FROM users WHERE right(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'),10)=$1 AND role_mode IN ('vendor','both') LIMIT 2", [vendorPhone]);
     if (vendor.rowCount !== 1) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "vendor_account_mismatch" }; }
-    const sourceHash = createWhatsAppSourceMessageHash(source.message_text, parsed.contactPhone);
-    const sourceIdentityKey = createWhatsAppDutyIdentityKey(parsed, parsed.contactPhone);
+    const publishDuty = { ...parsed, contactPhone };
+    const sourceHash = createWhatsAppSourceMessageHash(source.message_text, contactPhone);
+    const sourceIdentityKey = createWhatsAppDutyIdentityKey(publishDuty, contactPhone);
     const duty = await client.query(
       'INSERT INTO duties(user_id,role_posted_as,pickup_city,drop_city,vehicle_type,trip_type,duty_date,duty_time,payout_paise,notes_private,distance_label,source_type,source_group,source_poster_name,source_poster_phone,source_message_hash,source_identity_key) ' +
       "VALUES($1,'vendor',$2,$3,$4,$5,$6,$7,$8,$9,'लगभग दूरी','whatsapp',NULL,$10,$11,$12,$13) " +
       "ON CONFLICT DO NOTHING RETURNING id",
-      [vendor.rows[0].id, parsed.pickupCity, parsed.dropCity, parsed.vehicleType, parsed.tripType, parsed.dutyDate || null, parsed.dutyTime ? parsed.dutyTime + ":00" : null,
-       parsed.payoutRupees === "" ? null : Math.round(Number(parsed.payoutRupees) * 100), String(source.message_text).slice(0, 1000),
-       getWhatsAppPosterName(source.sender_name, source.group_name), parsed.contactPhone, sourceHash, sourceIdentityKey]
+      [vendor.rows[0].id, publishDuty.pickupCity, publishDuty.dropCity, publishDuty.vehicleType, publishDuty.tripType, publishDuty.dutyDate || null, publishDuty.dutyTime ? publishDuty.dutyTime + ":00" : null,
+       publishDuty.payoutRupees === "" ? null : Math.round(Number(publishDuty.payoutRupees) * 100), String(source.message_text).slice(0, 1000),
+       getWhatsAppPosterName(source.sender_name, source.group_name), contactPhone, sourceHash, sourceIdentityKey]
     );
     if (duty.rowCount) {
       dutyId = duty.rows[0].id; inserted = true;
@@ -3112,18 +3119,20 @@ app.post("/api/admin/whatsapp-duties", requireAdmin, async (req, res, next) => {
       if (!individualMessage) continue;
       summary.processedMessages += 1;
       const messageType = item.unparsedBundle ? "other" : getWhatsAppInboxMessageType(individualMessage);
+      const effectiveSenderPhone = extractIndianMobile(item.senderPhone) ||
+        extractIndianMobile(item.senderName) || null;
       const contactPhone = extractIndianMobile(individualMessage) ||
-        (item.unparsedBundle ? "" : extractIndianMobile(item.senderPhone));
-      const hash = createWhatsAppSourceMessageHash(individualMessage, contactPhone || item.senderPhone);
+        (item.unparsedBundle ? "" : effectiveSenderPhone || "");
+      const hash = createWhatsAppSourceMessageHash(individualMessage, contactPhone || effectiveSenderPhone);
       const parsed = !item.unparsedBundle
-        ? parseWhatsAppDutyForAutoPublish(individualMessage, item.senderPhone) : null;
+        ? parseWhatsAppDutyForAutoPublish(individualMessage, effectiveSenderPhone || "") : null;
       const initialStatus = item.unparsedBundle ? "pending" : getWhatsAppInboxInitialStatus(individualMessage);
       const inserted = await queryWhatsAppInboxInsertWithRetry(
         "INSERT INTO admin_whatsapp_duties(group_name,sender_name,sender_phone,message_text,message_hash,status) " +
         "VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(message_hash) DO UPDATE SET status='pending',reviewed_at=NULL " +
         "WHERE admin_whatsapp_duties.status='ignored' AND admin_whatsapp_duties.reviewed_at IS NULL AND $6='pending' RETURNING id,status",
         [item.groupName || groupName, item.senderName || null,
-          /^[6-9]\d{9}$/.test(item.senderPhone) ? item.senderPhone : null,
+          effectiveSenderPhone,
           individualMessage, hash, initialStatus]
       );
       if (!inserted.rowCount) {
