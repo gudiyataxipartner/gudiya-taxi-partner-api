@@ -1,0 +1,719 @@
+<!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#10233f"><title>Gudiya Taxi Partner Admin</title>
+<style>
+:root{--navy:#10233f;--navy2:#193b63;--gold:#f6b940;--teal:#087f8c;--bg:#f3f6fb;--ink:#17263c;--muted:#68788e;--line:#e1e8f0;--white:#fff;--green:#13805e;--red:#c0393b;--shadow:0 8px 24px #10233f12}*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:system-ui,-apple-system,Roboto,Arial;color:var(--ink);font-size:14px}button,input,select,textarea{font:inherit}button{border:0;cursor:pointer}.hidden{display:none!important}.login{min-height:100vh;background:radial-gradient(circle at 80% 5%,#275b80 0,#10233f 48%,#0a1528 100%);padding:26px 20px;display:flex;flex-direction:column;justify-content:center}.brand{text-align:center;color:#fff;margin-bottom:26px}.logo{width:90px;height:90px;border-radius:27px;background:linear-gradient(145deg,#fff,#e8f4ff);margin:0 auto 14px;display:grid;place-items:center;box-shadow:0 14px 30px #0003;border:3px solid #f6b940}.logo svg{width:70px;height:70px}.brand h1{font-size:25px;line-height:1.2;margin:0 0 8px}.brand p{margin:0;color:#cbd9e8}.login-card,.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:17px;box-shadow:var(--shadow)}.login-card{max-width:430px;width:100%;margin:0 auto}.field{display:block;width:100%;border:1px solid #d5dfeb;background:#fff;border-radius:11px;padding:13px;margin:7px 0 13px;outline:none;color:var(--ink)}.field:focus{border-color:#338da2;box-shadow:0 0 0 3px #087f8c18}.btn{background:var(--teal);color:#fff;border-radius:11px;padding:12px 14px;font-weight:750;min-height:42px}.btn.gold{background:var(--gold);color:#17263c}.btn.dark{background:var(--navy2)}.btn.red{background:var(--red)}.btn.light{background:#eaf2f8;color:#193b63}.btn.small{padding:8px 10px;min-height:34px;font-size:12px}.btn:disabled{opacity:.5}.muted{color:var(--muted)}.tiny{font-size:12px}.top{background:linear-gradient(115deg,var(--navy),var(--navy2));color:white;padding:18px 16px 22px;border-radius:0 0 25px 25px}.toprow{display:flex;align-items:center;gap:12px}.small-logo{width:48px;height:48px;background:#fff;border:2px solid var(--gold);border-radius:15px;display:grid;place-items:center;flex-shrink:0}.small-logo svg{width:39px}.top h2{margin:0;font-size:19px}.top p{margin:4px 0 0;color:#ccdaeb;font-size:12px}.top .exit{margin-left:auto;background:#ffffff1c;color:#fff;border:1px solid #ffffff30;border-radius:10px;padding:9px}.statusline{display:flex;align-items:center;gap:7px;color:#dbe9f5;font-size:11px;margin-top:15px}.pulse{width:7px;height:7px;background:#49dfa8;border-radius:100%;box-shadow:0 0 0 4px #49dfa825}.tabs{display:flex;gap:8px;padding:13px 12px;overflow-x:auto;position:sticky;top:0;background:var(--bg);z-index:5}.tab{white-space:nowrap;background:#e6edf5;color:#53657a;border-radius:11px;padding:10px 13px;font-weight:750}.tab.active{background:var(--navy);color:#fff}.content{padding:0 13px 28px;max-width:900px;margin:auto}.sectionhead{display:flex;justify-content:space-between;align-items:center;margin:8px 2px 12px;gap:8px}.sectionhead h3{margin:0;font-size:18px}.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.stat{border-radius:16px;background:#fff;border:1px solid var(--line);padding:15px;box-shadow:var(--shadow);min-height:105px}.stat .symbol{width:31px;height:31px;border-radius:10px;display:grid;place-items:center;background:#e8f2fb;color:#1b5a83;font-size:17px;margin-bottom:9px}.stat strong{display:block;font-size:25px;line-height:1.1}.stat span{font-size:12px;color:var(--muted)}.stat[data-dashboard-action]{display:block;width:100%;text-align:left;font-family:inherit;color:var(--ink);appearance:none;-webkit-appearance:none;touch-action:manipulation}.stat[data-dashboard-action]:focus-visible{outline:3px solid var(--teal);outline-offset:2px}.stat[data-dashboard-action]:active{transform:translateY(1px)}.panel{margin-top:14px}.panel h4{margin:0 0 11px;font-size:15px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}.filters .field{margin:0;padding:11px}.searchrow{display:flex;gap:8px;margin:10px 0}.searchrow .field{margin:0;min-width:0;flex:1}.list{display:grid;gap:10px;margin-top:12px}.item{background:#fff;border:1px solid var(--line);border-radius:15px;padding:14px;box-shadow:var(--shadow);overflow-wrap:anywhere}.itemtop{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.item h4{margin:0 0 4px;font-size:15px}.item p{margin:4px 0;color:var(--muted);font-size:12px}.pill{display:inline-block;border-radius:999px;padding:5px 8px;font-size:11px;font-weight:800;background:#e8eef5;color:#53657a}.pill.paid,.pill.active,.pill.approved,.pill.booked{background:#e2f7ef;color:#0a7655}.pill.unpaid,.pill.inactive,.pill.rejected,.pill.cancelled{background:#ffebeb;color:#b42328}.pill.pending,.pill.accepted{background:#fff3d9;color:#8d5c00}.itemactions{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px}.detailgrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0}.detail{background:#f5f8fb;border-radius:10px;padding:10px}.detail label{display:block;font-size:11px;color:var(--muted);margin-bottom:4px}.detail b{font-size:13px;overflow-wrap:anywhere}.message{padding:10px 12px;border-radius:11px;background:#e8f3fb;color:#24506e;margin:10px 0}.message.error{background:#fff0f0;color:#a5232a}.empty{text-align:center;padding:26px 12px;color:var(--muted);background:#fff;border:1px dashed #cad5e2;border-radius:14px}.divider{height:1px;background:var(--line);margin:12px 0}.foot{text-align:center;color:#8997a8;font-size:11px;padding:20px 0}.docpreview{width:100%;max-height:250px;object-fit:contain;background:#f1f4f8;border-radius:10px;margin-top:8px}.spinner{display:inline-block;width:15px;height:15px;border:2px solid #ffffff66;border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}@media(min-width:620px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}.filters{grid-template-columns:repeat(4,minmax(0,1fr))}.content{padding-left:20px;padding-right:20px}.top{padding-left:22px;padding-right:22px}}
+</style></head><body>
+<div id="login" class="login"><div class="brand"><div class="logo"><svg viewBox="0 0 100 100" fill="none"><path d="M16 61 25 34Q28 26 37 26h27q8 0 12 8l9 27v15H16V61Z" fill="#173e64"/><path d="M31 35h37l7 18H24l7-18Z" fill="#9ee2ee"/><path d="M21 59h58" stroke="#f6b940" stroke-width="5" stroke-linecap="round"/><circle cx="30" cy="74" r="9" fill="#10233f" stroke="#f6b940" stroke-width="4"/><circle cx="70" cy="74" r="9" fill="#10233f" stroke="#f6b940" stroke-width="4"/><path d="M50 7 54 17 65 18 57 25 59 36 50 30 41 36 43 25 35 18 46 17 50 7Z" fill="#f6b940"/></svg></div><h1>Gudiya Taxi Partner</h1><p>Admin Control Center</p></div><div class="login-card"><h2 style="margin:0 0 5px">Admin Login</h2><p class="muted" style="margin:0 0 15px">सिर्फ अधिकृत Admin के लिए सुरक्षित प्रवेश</p><label for="username">Admin Username</label><input id="username" class="field" type="text" autocomplete="username" value="admin" placeholder="admin"><label for="password">Password</label><input id="password" class="field" type="password" autocomplete="current-password" placeholder="अपना Admin Password दर्ज करें"><button class="btn" style="width:100%" id="loginBtn">सुरक्षित Login करें</button><div id="loginMsg" class="message hidden"></div><p class="tiny muted" style="margin:12px 0 0">केवल अधिकृत Admin के लिए। Username और Password Render Environment में सेट होंगे।</p></div></div>
+<div id="app" class="hidden"><header class="top"><div class="toprow"><div class="small-logo"><svg viewBox="0 0 100 100" fill="none"><path d="M16 61 25 34Q28 26 37 26h27q8 0 12 8l9 27v15H16V61Z" fill="#173e64"/><path d="M31 35h37l7 18H24l7-18Z" fill="#9ee2ee"/><path d="M21 59h58" stroke="#f6b940" stroke-width="5" stroke-linecap="round"/><circle cx="30" cy="74" r="9" fill="#10233f" stroke="#f6b940" stroke-width="4"/><circle cx="70" cy="74" r="9" fill="#10233f" stroke="#f6b940" stroke-width="4"/><path d="M50 7 54 17 65 18 57 25 59 36 50 30 41 36 43 25 35 18 46 17 50 7Z" fill="#f6b940"/></svg></div><div><h2>Admin Control Center</h2><p>Driver • Vendor • Duties • Membership</p></div><button class="exit" id="logout">Logout</button></div><div class="statusline"><span class="pulse"></span><span id="liveText">Live dashboard • Auto refresh हर 2 मिनट</span><span style="margin-left:auto" id="updatedAt">—</span></div></header>
+<nav class="tabs"><button class="tab active" data-tab="dashboard">⌂ Dashboard</button><button class="tab" data-tab="users">♙ Users</button><button class="tab" data-tab="documents">▣ Verification</button><button class="tab" data-tab="duties">↔ Duties</button><button class="tab" data-tab="whatsapp">🟢 WhatsApp Import</button><button class="tab" data-tab="payments">₹ Payments</button><button class="tab" data-tab="referrals">🎁 Referrals</button><button class="tab" data-tab="user-report">📈 User Report</button><button class="tab" data-tab="activity">📋 Activity Log</button><button class="tab" data-tab="reports">📊 Reports</button><button class="tab" data-tab="security">🔐 Security</button></nav>
+<main class="content"><div id="globalMsg" class="message hidden"></div><section id="view-dashboard"><div class="sectionhead"><h3>Overview</h3><button class="btn light small" id="refresh">↻ Refresh</button></div><div class="stats" id="stats"><div class="stat"><div class="symbol">♙</div><strong>—</strong><span>Registered Users</span></div></div><div class="card panel"><h4>Quick actions</h4><div class="row"><button class="btn" data-goto="users">सभी Users देखें</button><button class="btn dark" data-goto="documents">Documents Verify करें</button><button class="btn gold" data-goto="payments">UPI Payments Review</button></div></div><div class="card panel"><h4>Live activity snapshot</h4><div id="dashNote" class="muted">Dashboard डेटा लोड हो रहा है…</div></div><div class="card panel"><h4>आज / 7 दिन / 30 दिन रिपोर्ट</h4><div id="periodStats" class="stats"></div></div><div class="card panel"><h4>Admin Notifications</h4><div id="adminAlerts" class="muted">नई registrations, pending verification और payments यहाँ दिखेंगे।</div></div></section>
+<section id="view-users" class="hidden"><div class="sectionhead" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><h3 style="flex:1 0 100%;margin:0 0 4px 0">सभी Users</h3><button class="btn light small" style="flex:1 1 0;min-width:0;white-space:nowrap;padding:10px 4px;font-size:12px" id="usersRefresh">↻ Refresh</button><button class="btn small" style="flex:1 1 0;min-width:0;white-space:nowrap;padding:10px 4px;font-size:12px;background:#087f70;color:#fff" id="gudiyaPaidAllButton" type="button" onclick="paidAllUsers()">PAID ALL</button><button class="btn small red" style="flex:1 1 0;min-width:0;white-space:nowrap;padding:10px 4px;font-size:12px" id="gudiyaUnpaidAllButton" type="button" onclick="unpaidAllUsers()">UNPAID ALL</button></div><div class="card"><div class="searchrow"><input id="userSearch" class="field" placeholder="नाम / मोबाइल / User ID खोजें"><button class="btn" id="userSearchBtn">खोजें</button></div><div class="filters"><select id="membershipFilter" class="field"><option value="all">सभी Membership</option><option value="paid">PAID</option><option value="manually_paid">MANUAL PAID</option><option value="paid_admin">PAID AS ADMIN</option><option value="unpaid">UNPAID</option></select><select id="activityFilter" class="field"><option value="all">सभी Activity</option><option value="active">Active</option><option value="inactive">Non-active</option></select><select id="roleFilter" class="field"><option value="all">सभी Roles</option><option value="driver">Driver</option><option value="vendor">Vendor</option><option value="both">Both</option></select><select id="verifyFilter" class="field"><option value="all">सभी Verification</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="not_submitted">Not submitted</option></select></div></div><div id="usersList" class="list"></div></section>
+<section id="view-documents" class="hidden"><div class="sectionhead"><h3>Document Verification</h3><button class="btn light small" id="docsRefresh">↻ Refresh</button></div><div class="card"><p class="muted" style="margin:0">User details और pending documents यहाँ दिखाई देंगे। Aadhaar/License/RC को केवल अधिकृत तरीके से verify करें।</p><div class="filters" style="margin-top:10px"><select id="docStatusFilter" class="field"><option value="pending">Pending</option><option value="all">All statuses</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select><select id="docTypeFilter" class="field"><option value="all">सभी Documents</option><option value="aadhaar">Aadhaar</option><option value="driving_licence">Driving Licence</option><option value="vehicle_rc">Vehicle RC</option><option value="vendor_aadhaar">Vendor Aadhaar</option><option value="vendor_gst">GST</option><option value="vendor_pan">PAN</option></select></div></div><div id="docsList" class="list"></div></section>
+<section id="view-duties" class="hidden"><div class="sectionhead"><h3>Duty Management</h3><button class="btn light small" id="dutiesRefresh">↻ Refresh</button></div><div class="card"><div class="searchrow"><input id="dutySearch" class="field" placeholder="City / User / Vehicle / Duty ID"><button class="btn" id="dutySearchBtn">खोजें</button></div><div class="filters"><select id="dutyStatusFilter" class="field"><option value="all">सभी Status</option><option value="open">Pending / Open</option><option value="accepted">Accepted</option><option value="booked">Booked</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select><select id="dutyRoleFilter" class="field"><option value="all">Driver + Vendor</option><option value="driver">Driver</option><option value="vendor">Vendor</option></select></div></div><div id="dutiesList" class="list"></div></section>
+<section id="view-whatsapp" class="hidden"><div class="sectionhead"><h3>WhatsApp Duty Import</h3><button class="btn light small" onclick="loadWhatsAppInbox()">↻ Refresh</button></div><div class="card"><p class="muted">यह सुविधा केवल Admin मोबाइल की WhatsApp Group / Channel Notifications पढ़ती है। निजी चैट आयात नहीं होती। पूरी जानकारी वाली ड्यूटी अपने-आप Vendor अकाउंट से प्रकाशित होगी। अधूरी जानकारी वाली ड्यूटी Pending Review में रहेगी।</p><div class="row"><button class="btn dark" onclick="openWhatsAppAccess()">1. Notification Access चालू करें</button><button class="btn light" onclick="syncWhatsAppNotifications()">2. Notifications Import करें</button></div><div id="waAccessInfo" class="message">Notification Access की स्थिति जाँची जा रही है…</div><p class="tiny muted">WhatsApp में Group और Channel Notifications तथा Message Preview चालू रखें। फोन नंबर Notification में उपलब्ध न हो तो वह खाली रहेगा।</p></div><div id="waInboxList" class="list"></div></section><section id="view-referrals" class="hidden"><div class="sectionhead"><h3>Referral Management</h3><button class="btn light small" id="referralsRefresh">↻ Refresh</button></div><div class="stats" id="referralStats"><div class="stat"><div class="symbol">🎁</div><strong>—</strong><span>Total Referral Codes</span></div></div><div class="card panel"><h4>Referral Performance</h4><p class="muted tiny">Successful referral तभी माना जाएगा जब registration, document verification और पहली वास्तविक paid membership पूरी हो। Admin द्वारा manually paid किए गए accounts referral qualification में शामिल नहीं होंगे।</p><div id="referrersList" class="list"></div></div><div class="card panel"><h4>Recent Referred Accounts</h4><div id="referralsList" class="list"></div></div></section>
+<section id="view-user-report" class="hidden">
+ <div class="sectionhead"><h3>User Performance Report</h3><button class="btn light small" id="userPerfReset">Reset</button></div>
+ <div class="card">
+  <p class="muted" style="margin:0 0 10px">किसी भी User का नाम, मोबाइल नंबर या User ID खोजें। फिर तारीख़ की सीमा चुनकर उस अवधि में पोस्ट की गई Duties और उससे जुड़े Referrals की पूरी रिपोर्ट देखें। तारीख़ें भारतीय समय (IST) के अनुसार हैं।</p>
+  <div class="searchrow"><input id="userPerfSearch" class="field" placeholder="User का नाम / मोबाइल / ID खोजें" autocomplete="off"><button class="btn" id="userPerfSearchBtn">खोजें</button></div>
+  <div id="userPerfCandidates" class="list"></div>
+  <div id="userPerfSelected" class="message hidden"></div>
+  <div class="panel">
+   <h4>रिपोर्ट की अवधि</h4>
+   <div class="row" id="userPerfQuickRanges">
+    <button type="button" class="btn light small" data-range="7">पिछले 7 दिन</button>
+    <button type="button" class="btn light small" data-range="30">पिछले 30 दिन</button>
+    <button type="button" class="btn light small" data-range="90">पिछले 90 दिन</button>
+    <button type="button" class="btn light small" data-range="all">Joining से आज तक</button>
+   </div>
+   <div class="filters" style="margin-top:10px">
+    <label class="tiny muted">From तारीख़<input id="userPerfFrom" class="field" type="date"></label>
+    <label class="tiny muted">To तारीख़<input id="userPerfTo" class="field" type="date"></label>
+   </div>
+   <div class="row" style="margin-top:10px"><button class="btn" id="userPerfRunBtn" disabled>रिपोर्ट निकालें</button><button class="btn dark" id="userPerfExportBtn" disabled>CSV रिपोर्ट डाउनलोड</button></div>
+  </div>
+ </div>
+ <div id="userPerfResult" class="panel"></div>
+</section>
+<section id="view-payments" class="hidden"><div class="sectionhead"><h3>BharatPe UPI Payments</h3><button class="btn light small" id="paymentsRefresh">↻ Refresh</button></div><div class="message">Approve करने से पहले BharatPe/UPI statement में रकम और UTR जरूर मिलाएँ।</div><div id="paymentsList" class="list"></div></section><section id="view-activity" class="hidden"><div class="sectionhead"><h3>Admin Activity Log</h3><button class="btn light small" id="activityRefresh">↻ Refresh</button></div><div id="activityList" class="list"></div></section>
+<section id="view-reports" class="hidden"><div class="sectionhead"><h3>Excel / CSV Reports</h3></div><div class="card panel"><p>मोबाइल में CSV रिपोर्ट डाउनलोड करें। इसे Excel या Google Sheets में खोल सकते हैं।</p><div class="row"><button class="btn" onclick="downloadReport('users')">Users CSV</button><button class="btn" onclick="downloadReport('duties')">Duties CSV</button><button class="btn" onclick="downloadReport('referrals')">Referrals CSV</button></div><p class="muted tiny">Reports में वही रिकॉर्ड आएँगे जो Admin API से लोड हुए हैं (अधिकतम 500)।</p></div></section>
+<div class="foot">Gudiya Taxi Partner • Secure Admin App • Admin App: 2-minute foreground / 5-minute background refresh • WhatsApp Inbox: हर 1 मिनट; phone queue handles uploads</div><section id="view-security" class="hidden"><div class="sectionhead"><h3>Security & Backup</h3><button class="btn light small" onclick="loadSecurity()">↻ Refresh</button></div><div class="card panel"><h4>Database Logical Backup</h4><p class="muted">Users, Duties, Membership, Payments, Documents metadata, Sessions और Audit Log का JSON export। संवेदनशील जानकारी है—इसे सुरक्षित रखें। यह managed PostgreSQL backup का विकल्प नहीं है।</p><button class="btn" onclick="downloadBackup()">Secure JSON Backup डाउनलोड</button></div><div class="card panel"><h4>Recent Login / Device Session History</h4><div id="securityList" class="list">लोड हो रहा है…</div></div></section></main></div>
+<script>
+const API='https://gudiya-taxi-partner-api-1.onrender.com';const $=id=>document.getElementById(id);let adminToken='',currentUser=null,refreshTimer=null,activeTab='dashboard',autoRefreshBusy=false,lastAutoRefreshAt=0;const esc=s=>String(s??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const nice=s=>({open:'Pending / Open',accepted:'Accepted',booked:'Booked',completed:'Completed',cancelled:'Cancelled',paid:'Paid',unpaid:'Unpaid',pending:'Pending',approved:'Approved',rejected:'Rejected',not_submitted:'Not submitted',active:'Active',inactive:'Non-active'}[s]||s||'—');function msg(text,error=false){$('globalMsg').textContent=text;$('globalMsg').className='message'+(error?' error':'');$('globalMsg').classList.remove('hidden');setTimeout(()=>$('globalMsg').classList.add('hidden'),5000)}function adminHttpMessage(response,data={},raw=''){
+ const status=response.status;
+ const rawText=String(raw||'');
+ const detail=String(data.error||data.message||'').trim();
+ const htmlResponse=/<!doctype|<html|<head|<body|<title|just a moment|cloudflare|cf-browser-verification|box-sizing:\s*border-box/i.test(rawText);
+ const safeRaw=rawText.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
+ const safeDetail=/<!doctype|<html|just a moment|cloudflare|box-sizing:\s*border-box/i.test(detail)?'':detail;
+ const extra=status===429?'':(safeDetail||(safeRaw&&!htmlResponse?safeRaw.slice(0,180):''));
+ let message;
+ if(status===400)message='Request की जानकारी सही नहीं है (HTTP 400).';
+ else if(status===401)message='Admin session समाप्त या अमान्य है (HTTP 401). दोबारा Login करें।';
+ else if(status===403)message='Admin access अस्वीकार हुआ (HTTP 403). दोबारा Login करें; जारी रहने पर Server Admin configuration जाँचें।';
+ else if(status===404)message='माँगा गया API route या रिकॉर्ड नहीं मिला (HTTP 404).';
+ else if(status===408||status===504)message='Server ने समय पर जवाब नहीं दिया (HTTP '+status+').';
+ else if(status===429)message='WhatsApp Import पर अस्थायी rate limit लगी है (HTTP 429). फोन में सेव notifications सुरक्षित रहेंगी और pause के बाद अपने-आप retry होंगी।';
+ else if(status>=500)message='Render API में Server समस्या है (HTTP '+status+'). थोड़ी देर बाद फिर कोशिश करें।';
+ else message='API request असफल हुई (HTTP '+status+').';
+ return message+(extra?' विवरण: '+extra:'');
+}
+async function fetchAdminResponse(url,options={}){
+ const controller=typeof AbortController!=='undefined'?new AbortController():null;
+ const timer=controller?setTimeout(()=>controller.abort(),90000):null;
+ try{
+  return await fetch(url,{...options,cache:'no-store',...(controller?{signal:controller.signal}:{})});
+ }catch(error){
+  if(error&&error.name==='AbortError')throw Error('Server से जवाब आने में 90 सेकंड से अधिक लगे। Internet और Render API की स्थिति जाँचें।');
+  throw Error('HTTPS connection नहीं हो पाया। मोबाइल Internet और Render API की उपलब्धता जाँचें। ('+String(error&&error.message||'Network error')+')');
+ }finally{if(timer)clearTimeout(timer);}
+}
+async function adminJsonResponse(response){
+ const raw=await response.text();
+ let data={};
+ try{data=raw?JSON.parse(raw):{}}catch(_){}
+ if(!response.ok)throw Error(adminHttpMessage(response,data,raw));
+ return data;
+}
+function expireAdminSession(){
+ if(!adminToken)return;
+ adminToken='';
+ try{if(window.AndroidHeartbeat)AndroidHeartbeat.setAdminSessionToken('')}catch(_){}
+ if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null;}
+ try{if(window.AndroidHeartbeat)AndroidHeartbeat.stop()}catch(_){}
+ $('app').classList.add('hidden');
+ $('login').classList.remove('hidden');
+ $('loginMsg').textContent='Admin session समाप्त हो गया है। कृपया दोबारा Login करें।';
+ $('loginMsg').classList.remove('hidden');
+}
+async function api(path,method='GET',body,retriedAfterRefresh=false){
+ const headers={Accept:'application/json',...(adminToken?{'authorization':'Bearer '+adminToken}:{})};
+ if(body!==undefined&&body!==null)headers['content-type']='application/json';
+ const response=await fetchAdminResponse(API+path,{method,headers,body:body===undefined||body===null?undefined:JSON.stringify(body)});
+ if(response.status===401&&adminToken){
+  if(path!=='/api/admin/auth/refresh'&&!retriedAfterRefresh){
+   const previousToken=adminToken;
+   try{
+    const renewed=await refreshAdminSession(true);
+    if(renewed&&adminToken&&adminToken!==previousToken)return await api(path,method,body,true);
+   }catch(error){console.warn('Admin session renewal will retry without logging out:',error.message)}
+  }
+  if(path==='/api/admin/auth/refresh'||retriedAfterRefresh)expireAdminSession();
+ }
+ // HTTP 403 and temporary network failures never clear the saved Admin login.
+ return adminJsonResponse(response);
+}function setTab(tab){activeTab=tab;document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));['dashboard','users','documents','duties','whatsapp','payments','referrals','user-report','activity','reports','security'].forEach(v=>$('view-'+v).classList.toggle('hidden',v!==tab));if(tab==='users')loadUsers();if(tab==='documents')loadDocs();if(tab==='duties')loadDuties();if(tab==='whatsapp')loadWhatsAppInbox();if(tab==='payments')loadPayments();if(tab==='referrals')loadReferrals();if(tab==='activity')loadActivity();if(tab==='security')loadSecurity();}document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>setTab(b.dataset.goto));
+$('stats').addEventListener('click',event=>{
+  const card=event.target.closest('button[data-dashboard-action]');
+  if(!card || !$('stats').contains(card)) return;
+  const action=card.dataset.dashboardAction;
+  const filter=card.dataset.dashboardFilter;
+  if(action==='users'){
+    $('userSearch').value='';
+    $('membershipFilter').value=filter==='all'?'all':filter;
+    $('activityFilter').value=filter==='active'?'active':'all';
+    $('roleFilter').value='all';
+    $('verifyFilter').value='all';
+    setTab('users');
+    return;
+  }
+  if(action==='documents'){
+    $('docStatusFilter').value='pending';
+    $('docTypeFilter').value='all';
+    setTab('documents');
+    return;
+  }
+  if(action==='duties'){
+    $('dutySearch').value='';
+    $('dutyStatusFilter').value=filter==='booked'?'booked':'all';
+    $('dutyRoleFilter').value='all';
+    setTab('duties');
+    return;
+  }
+  if(action==='payments' && filter==='pending') setTab('payments');
+});
+async function login(){const username=$('username').value.trim();const password=$('password').value;if(!username||!password){$('loginMsg').textContent='Username और Password दोनों दर्ज करें।';$('loginMsg').classList.remove('hidden');return} $('loginBtn').disabled=true;$('loginBtn').innerHTML='<span class="spinner"></span> Checking…';try{const r=await fetchAdminResponse(API+'/api/admin/auth/login',{method:'POST',headers:{'content-type':'application/json',Accept:'application/json'},body:JSON.stringify({username,password})});const d=await adminJsonResponse(r);if(!d.token)throw Error('Login response में session token नहीं मिला।');adminToken=d.token;await api('/api/admin/dashboard');try{if(window.AndroidHeartbeat)AndroidHeartbeat.start()}catch(e){}$('login').classList.add('hidden');$('app').classList.remove('hidden');$('password').value='';await refreshAll();startAutoRefresh();if(window.AndroidHeartbeat)AndroidHeartbeat.setAdminSessionToken(adminToken);adminSessionRefreshAt=Date.now();void syncWhatsAppNotifications(true)}catch(e){adminToken='';$('loginMsg').textContent='Login नहीं हुआ: '+e.message;$('loginMsg').classList.remove('hidden')}finally{$('loginBtn').disabled=false;$('loginBtn').textContent='सुरक्षित Login करें'}}$('loginBtn').onclick=login;$('password').addEventListener('keydown',e=>{if(e.key==='Enter')login()});$('username').addEventListener('keydown',e=>{if(e.key==='Enter')$('password').focus()});$('logout').onclick=()=>{try{if(window.AndroidHeartbeat)AndroidHeartbeat.stop()}catch(e){}adminToken='';try{if(window.AndroidHeartbeat)AndroidHeartbeat.setAdminSessionToken('')}catch(e){};if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null;}lastAutoRefreshAt=0;$('password').value='';$('app').classList.add('hidden');$('login').classList.remove('hidden');$('loginMsg').classList.add('hidden')};
+async function refreshAll(silent=false){try{const d=await api('/api/admin/dashboard');const cards=[['♙',d.users?.total,'Registered Users','users','all'],['₹',d.users?.paid,'Paid Users','users','paid'],['◌',d.users?.unpaid,'Unpaid Users','users','unpaid'],['●',d.users?.active,'Active Users','users','active'],['▣',d.documents?.pending,'Pending Documents','documents','pending'],['↔',d.duties?.total,'Total Duties (All Status)','duties','all'],['✓',d.duties?.booked,'Booked Duties','duties','booked'],['₹',d.payments?.pending,'Pending UPI Payments','payments','pending']];$('stats').innerHTML=cards.map(c=>`<button type="button" class="stat" data-dashboard-action="${c[3]}" data-dashboard-filter="${c[4]}" aria-label="${esc(c[2])}: ${esc(c[1]??0)}"><div class="symbol">${c[0]}</div><strong>${esc(c[1]??0)}</strong><span>${esc(c[2])}</span></button>`).join('');$('dashNote').innerHTML=`<div class="detailgrid"><div class="detail"><label>Pending / Open Duties</label><b>${esc(d.duties?.open??0)}</b></div><div class="detail"><label>Accepted Duties</label><b>${esc(d.duties?.accepted??0)}</b></div><div class="detail"><label>Cancelled Duties</label><b>${esc(d.duties?.cancelled??0)}</b></div><div class="detail"><label>Inactive Users</label><b>${esc(d.users?.inactive??0)}</b></div></div><p class="tiny muted">Dashboard केवल Refresh बटन दबाने पर अपडेट होता है। Last refresh: ${new Date().toLocaleTimeString()}</p>`;$('updatedAt').textContent=new Date().toLocaleTimeString();
+ try{const a=await api('/api/admin/analytics');$('periodStats').innerHTML=(a.periods||[]).map(x=>`<div class="stat"><strong>${esc(x.registrations||0)}</strong><span>${esc(x.period)} registrations</span><div class="tiny muted">Duties ${esc(x.duties_posted||0)} · Booked ${esc(x.duties_booked||0)}<br>Approved payments ${esc(x.payments_approved||0)} · Pending ${esc(x.payments_pending||0)}</div></div>`).join('')}catch(e){$('periodStats').textContent='Period report: '+e.message}
+ try{const n=await api('/api/admin/notifications');$('adminAlerts').innerHTML=(n.notifications||[]).slice(0,12).map(x=>`<div class="detail"><b>${esc(x.title)}</b><br>${esc(x.message||x.body||'')}<br><small>${esc(new Date(x.created_at).toLocaleString())}</small></div>`).join('')||'अभी कोई नई सूचना नहीं।'}catch(e){$('adminAlerts').textContent='Notifications: '+e.message}
+if(!silent)msg('Dashboard अपडेट हो गया।')}catch(e){if(!silent)msg(e.message,true)}}$('refresh').onclick=()=>refreshAll();
+async function runAutoRefresh(){
+  if(!adminToken||autoRefreshBusy||document.hidden)return;
+  autoRefreshBusy=true;
+  try{
+    await refreshAll(true);
+    if(activeTab==='users')await loadUsers();
+    else if(activeTab==='documents')await loadDocs();
+    else if(activeTab==='duties')await loadDuties();
+    else if(activeTab==='payments')await loadPayments();
+    lastAutoRefreshAt=Date.now();
+    $('liveText').textContent='Live dashboard • Foreground 2 मिनट / Background 5 मिनट';
+  }finally{autoRefreshBusy=false;}
+}
+function startAutoRefresh(){
+  if(refreshTimer)clearInterval(refreshTimer);
+  lastAutoRefreshAt=Date.now();
+  $('liveText').textContent='Live dashboard • Foreground 2 मिनट / Background 5 मिनट';
+  refreshTimer=setInterval(runAutoRefresh,120000);
+}
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&adminToken){
+    if(Date.now()-lastAutoRefreshAt>=120000)runAutoRefresh();
+    void refreshAdminSession();
+    void syncWhatsAppNotifications(true);
+  }
+});
+let cachedAdminUsers=[];
+function renderFilteredUsers(){
+ const q=$('userSearch').value.trim().toLowerCase();
+ const membership=$('membershipFilter').value;
+ const activity=$('activityFilter').value;
+ const role=$('roleFilter').value;
+ const verification=$('verifyFilter').value;
+ const filtered=cachedAdminUsers.filter(u=>{
+   const name=String(u.name||'').toLowerCase();
+   const phone=String(u.phone||'').toLowerCase();
+   const id=String(u.id??'').toLowerCase();
+   if(q && !name.includes(q) && !phone.includes(q) && !id.includes(q)) return false;
+   const category=String(u.membership_category||u.membershipCategory||'').toLowerCase();
+   const membershipLabel=String(u.membership_label||u.membershipLabel||'').toUpperCase();
+   const manuallyPaid=category==='manually_paid'||membershipLabel==='MANUAL PAID'||String(u.admin_override_status||u.adminOverrideStatus||'').toLowerCase()==='paid';
+   const member=category||String(u.membership_status||u.membershipStatus||'unpaid').toLowerCase();
+   if(membership==='paid' && (member!=='paid'||manuallyPaid)) return false;
+   if(membership==='manually_paid' && !manuallyPaid) return false;
+   if(membership==='paid_admin' && member!=='paid_admin') return false;
+   if(membership==='unpaid' && member!=='unpaid') return false;
+   const login=String(u.login_status||u.activityStatus||'inactive').toLowerCase();
+   if(activity!=='all' && login!==activity) return false;
+   const userRole=String(u.role_mode||'').toLowerCase();
+   if(role==='driver' && !['driver','both'].includes(userRole)) return false;
+   if(role==='vendor' && !['vendor','both'].includes(userRole)) return false;
+   if(role==='both' && userRole!=='both') return false;
+   if(verification!=='all'){
+     const driver=String(u.driver_verification||'not_submitted').toLowerCase();
+     const vendor=String(u.vendor_verification||'not_submitted').toLowerCase();
+     let ok=false;
+     if(role==='driver') ok=driver===verification;
+     else if(role==='vendor') ok=vendor===verification;
+     else if(verification==='not_submitted') ok=driver==='not_submitted' && vendor==='not_submitted';
+     else ok=driver===verification || vendor===verification;
+     if(!ok) return false;
+   }
+   return true;
+ });
+ if(!filtered.length){$('usersList').innerHTML='<div class="empty">इस filter में कोई user नहीं मिला।</div>';return}
+ $('usersList').innerHTML=filtered.map(u=>`<article class="item"><div class="itemtop"><div><h4>${esc(u.name||'नाम नहीं दिया')} <span class="pill">#${esc(u.id)}</span>${(u.admin_override_status==='paid'||u.adminOverrideStatus==='paid')?'<span class="pill paid">MANUALLY PAID</span>':''}</h4><p>📱 ${esc(u.phone)} · ${esc(u.role_mode)}</p></div><span class="pill ${String(u.membership_category||u.membershipCategory||u.membership_status||u.membershipStatus||'unpaid').toLowerCase()==='unpaid'?'unpaid':'paid'}">${esc(String(u.membership_category||u.membershipCategory||'').toLowerCase()==='paid_admin'||String(u.membership_label||u.membershipLabel||'').toUpperCase()==='PAID AS ADMIN'?'PAID AS ADMIN':String(u.membership_category||u.membershipCategory||'').toLowerCase()==='manually_paid'||String(u.membership_label||u.membershipLabel||'').toUpperCase()==='MANUAL PAID'||String(u.admin_override_status||u.adminOverrideStatus||'').toLowerCase()==='paid'?'MANUAL PAID':(u.membership_label||u.membershipLabel||(String(u.membership_category||u.membershipCategory||u.membership_status||u.membershipStatus||'unpaid').toLowerCase()==='paid'?'PAID':'UNPAID')))}</span></div><div class="detailgrid"><div class="detail"><label>Activity</label><b>${esc(nice(u.activityStatus??u.login_status))}</b></div><div class="detail"><label>Driver Verification</label><b>${esc(nice(u.driver_verification))}</b></div><div class="detail"><label>Vendor Verification</label><b>${esc(nice(u.vendor_verification))}</b></div><div class="detail"><label>Registered</label><b>${esc(u.created_at?new Date(u.created_at).toLocaleDateString():'—')}</b></div></div><div class="itemactions"><button class="btn small" onclick="userDetail('${esc(u.id)}')">Full Detail</button><button class="btn small red" onclick="resetUserPassword('${esc(u.id)}','${esc(u.phone)}')">Reset Password</button><button class="btn small gold" onclick="manualStatus('${esc(u.id)}','paid','${esc(u.phone)}')">Manual Paid</button><button class="btn small red" onclick="manualStatus('${esc(u.id)}','unpaid','${esc(u.phone)}')">Set Unpaid</button><button class="btn small red" onclick="deleteUser('${esc(u.id)}','${esc(u.phone)}','${esc(u.name||'User')}')">Delete User</button></div></article>`).join('');
+}
+async function loadUsers(){
+ $('usersList').innerHTML='<div class="empty">Users लोड हो रहे हैं…</div>';
+ try{
+   // Current backend supports search only; fetch its latest 500 users once and filter reliably in the app.
+   const d=await api('/api/admin/users');
+   cachedAdminUsers=Array.isArray(d.users)?d.users:[];
+   renderFilteredUsers();
+ }catch(e){$('usersList').innerHTML=`<div class="empty">${esc(e.message)}<br><small>Backend में /api/admin/users route उपलब्ध होना चाहिए।</small></div>`}
+}
+$('userSearchBtn').onclick=renderFilteredUsers;
+$('usersRefresh').onclick=loadUsers;
+['membershipFilter','activityFilter','roleFilter','verifyFilter'].forEach(id=>$(id).onchange=renderFilteredUsers);
+$('userSearch').addEventListener('input',renderFilteredUsers);
+window.extendMembership=async(id,phone)=>{const months=Number(prompt('Membership कितने महीने बढ़ानी है? 1, 3, 6 या 12:', '1'));if(![1,3,6,12].includes(months)){msg('1, 3, 6 या 12 महीने चुनें।',true);return}const note=prompt('Extension का कारण / Admin note:','Admin membership extension');if(note===null)return;if(!confirm(phone+' की membership '+months+' महीने बढ़ानी है?'))return;try{const d=await api('/api/admin/users/'+encodeURIComponent(id)+'/membership-extend','POST',{months,note});msg(d.message||'Membership बढ़ गई।');await loadUsers();await refreshAll(true)}catch(e){msg(e.message,true)}};
+window.resetUserPassword=async(id,phone)=>{const temporaryPassword=prompt(`User ${phone} के लिए नया अस्थायी पासवर्ड दर्ज करें (कम से कम 8 अक्षर):`,'');if(temporaryPassword===null)return;if(temporaryPassword.length<8){msg('पासवर्ड कम से कम 8 अक्षरों का होना चाहिए।',true);return}const confirmPassword=prompt('वही पासवर्ड दोबारा दर्ज करके पुष्टि करें:','');if(confirmPassword===null)return;if(temporaryPassword!==confirmPassword){msg('दोनों पासवर्ड मेल नहीं खाते।',true);return}if(!confirm(`क्या आप ${phone} का पासवर्ड रीसेट करना चाहते हैं? पुराने लॉगिन सेशन बंद हो जाएंगे।`))return;try{await api('/api/admin/users/'+encodeURIComponent(id)+'/reset-password','POST',{temporaryPassword});msg('पासवर्ड रीसेट हो गया। अस्थायी पासवर्ड यूज़र को सुरक्षित तरीके से दें।');}catch(e){msg(e.message||'पासवर्ड रीसेट नहीं हो सका। Backend route deploy होना चाहिए।',true)}};
+window.deleteUser=async(id,phone,name)=>{
+  const first=confirm(`⚠️ PERMANENT DELETE\n\nUser: ${name}\nMobile: ${phone}\nUser ID: ${id}\n\nयह user account और उससे जुड़ा data permanently delete हो सकता है। यह action वापस नहीं होगा। क्या आगे बढ़ें?`);
+  if(!first)return;
+  const typed=prompt(`सुरक्षा के लिए user का mobile number ${phone} दोबारा लिखें:`);
+  if(typed===null)return;
+  if(typed.trim()!==String(phone).trim()){msg('Mobile number match नहीं हुआ। User delete नहीं किया गया।',true);return}
+  try{
+    await api('/api/admin/users/'+encodeURIComponent(id),'DELETE');
+    msg(`User ${phone} delete हो गया।`);
+    await loadUsers();
+    await refreshAll(true);
+  }catch(e){msg('User delete नहीं हुआ: '+(e.message||'Backend में DELETE route deploy करना होगा।'),true)}
+};
+window.manualStatus=async(id,status,phone)=>{
+  let months=null;
+  if(status==='paid'){
+    const selected=prompt('Manual Paid की अवधि चुनें:\\n1 = 1 महीना\\n3 = 3 महीने\\n6 = 6 महीने','1');
+    if(selected===null)return;
+    months=Number(String(selected).trim());
+    if(![1,3,6].includes(months)){msg('कृपया 1, 3 या 6 महीने में से चुनें।',true);return}
+  }
+  const note=prompt('Admin note / कारण लिखें (optional):','Admin App manual '+status);
+  if(note===null)return;
+  const confirmation=status==='paid'
+    ? 'User '+phone+' को '+months+' महीने के लिए बिना Payment Paid करना है?'
+    : 'User '+phone+' को Unpaid करना है?';
+  if(!confirm(confirmation))return;
+  try{
+    await api('/api/admin/users/'+encodeURIComponent(id)+'/membership-override','POST',{status,note,months});
+    msg(status==='paid'
+      ? 'User '+phone+' को '+months+' महीने के लिए Paid कर दिया गया।'
+      : 'Membership status server पर Unpaid कर दिया गया।');
+    await loadUsers();
+    await refreshAll(true);
+  }catch(e){msg(e.message,true)}
+};window.userDetail=async id=>{try{const d=await api('/api/admin/users/'+encodeURIComponent(id));const u=d.user;const docs=d.documents||[];const duties=d.duties||[],sessions=d.sessions||[];const body=`User: ${u.name||'—'}\nMobile: ${u.phone}\nUser ID: ${u.id}\nRole: ${u.role_mode}\nMembership: ${u.membership_label||u.membershipLabel||u.membershipStatus||u.membership_status||'—'}\nActivity: ${u.activityStatus||u.activity_status||'—'}\nDriver Verification: ${u.driver_verification}\nVendor Verification: ${u.vendor_verification}\nRegistered: ${u.created_at}\n\nDocuments:\n${docs.map(x=>x.document_type+' — '+x.status+' (ID '+x.id+')').join('\n')||'No documents found'}\n\nRecent Duties:\n${duties.map(x=>'#'+x.id+' '+x.pickup_city+' → '+x.drop_city+' — '+x.status).join('\n')||'No duties'}\n\nRecent Sessions:\n${sessions.map(x=>'Last seen: '+x.last_seen_at+' | Revoked: '+(x.revoked_at||'No')).join('\n')||'No sessions'}`;alert(body)}catch(e){msg(e.message,true)}};
+async function loadDocs(){const q=new URLSearchParams({status:$('docStatusFilter').value,type:$('docTypeFilter').value});$('docsList').innerHTML='<div class="empty">Documents लोड हो रहे हैं…</div>';try{const d=await api('/api/admin/documents?'+q);if(!d.documents?.length){$('docsList').innerHTML='<div class="empty">इस filter में कोई document नहीं है।</div>';return}$('docsList').innerHTML=d.documents.map(x=>`<article class="item"><div class="itemtop"><div><h4>${esc(x.document_type)} <span class="pill">Doc #${esc(x.id)}</span></h4><p>${esc(x.user_name||'—')} · ${esc(x.phone||'—')} · User #${esc(x.user_id)}</p></div><span class="pill ${esc(x.status)}">${esc(nice(x.status))}</span></div><p>Role: ${esc(x.role_mode||'—')} · Uploaded: ${esc(x.created_at?new Date(x.created_at).toLocaleString():'—')}</p><div class="itemactions"><button class="btn small dark" onclick="viewDoc('${esc(x.id)}')">View Document</button>${x.status==='pending'?`<button class="btn small" onclick="reviewDoc('${esc(x.id)}','approved')">Approve</button><button class="btn small red" onclick="reviewDoc('${esc(x.id)}','rejected')">Reject</button>`:''}<button class="btn small light" onclick="userDetail('${esc(x.user_id)}')">Full User Detail</button></div><div id="doc-preview-${esc(x.id)}"></div></article>`).join('')}catch(e){$('docsList').innerHTML=`<div class="empty">${esc(e.message)}<br><small>Backend admin document-list route deploy होना जरूरी है।</small></div>`}}$('docsRefresh').onclick=loadDocs;$('docStatusFilter').onchange=loadDocs;$('docTypeFilter').onchange=loadDocs;window.reviewDoc=async(id,status)=>{const note=prompt(status==='approved'?'Verification note (optional):':'Reject करने का कारण लिखें:','');if(note===null)return;if(!confirm('Document '+(status==='approved'?'Approve':'Reject')+' करना है?'))return;try{const result=await api('/api/admin/documents/'+encodeURIComponent(id)+'/review','POST',{status,note});msg((result.message||'Document status update हो गया।')+(result.verification?' · User verification: '+result.verification:''));await loadDocs();await refreshAll(true)}catch(e){msg('Document update नहीं हुआ: '+e.message,true)}};window.viewDoc=async id=>{const box=$('doc-preview-'+id);box.innerHTML='<p class="muted">Document सुरक्षित रूप से लोड हो रहा है…</p>';try{let r=await fetchAdminResponse(API+'/api/admin/documents/'+encodeURIComponent(id)+'/content',{headers:{'authorization':'Bearer '+adminToken,Accept:'*/*'}});if(r.status===401&&adminToken){const renewed=await refreshAdminSession(true);if(renewed)r=await fetchAdminResponse(API+'/api/admin/documents/'+encodeURIComponent(id)+'/content',{headers:{'authorization':'Bearer '+adminToken,Accept:'*/*'}})}if(!r.ok){const raw=await r.text();let detail={};try{detail=raw?JSON.parse(raw):{}}catch(_){}throw Error(adminHttpMessage(r,detail,raw))}const blob=await r.blob();const url=URL.createObjectURL(blob);if(blob.type.startsWith('image/'))box.innerHTML=`<img class="docpreview" src="${url}" alt="Private document preview">`;else box.innerHTML=`<a href="${url}" target="_blank" rel="noopener" class="btn small dark">Document खोलें (${esc(blob.type||'file')})</a>`}catch(e){box.textContent=e.message}};
+async function loadDuties(){const q=new URLSearchParams({q:$('dutySearch').value.trim(),status:$('dutyStatusFilter').value,role:$('dutyRoleFilter').value});$('dutiesList').innerHTML='<div class="empty">Duties लोड हो रही हैं…</div>';try{const d=await api('/api/admin/duties?'+q);if(!d.duties?.length){$('dutiesList').innerHTML='<div class="empty">इस filter में कोई duty नहीं मिली।</div>';return}$('dutiesList').innerHTML=d.duties.map(x=>`<article class="item"><div class="itemtop"><div><h4>${esc(x.pickup_city)} → ${esc(x.drop_city)}</h4><p>Duty #${esc(x.id)} · ${esc(x.vehicle_type)} · ${esc(x.role_posted_as)}${String(x.source_type||"").toLowerCase()==="whatsapp" ? " · WhatsApp" : ""}</p></div><span class="pill ${esc(x.status)}">${esc(nice(x.status))}</span></div><div class="detailgrid"><div class="detail"><label>Duty डालने वाला</label><b>${esc(x.poster_name||'—')}</b><br><small>${esc(x.poster_phone||'—')}</small></div><div class="detail"><label>Accepted By</label><b>${esc(x.accepted_by_name||'—')}</b><br><small>${esc(x.accepted_by_phone||'—')}</small></div><div class="detail"><label>Date / Time</label><b>${esc(x.duty_date||'—')} ${esc(x.duty_time||'')}</b></div><div class="detail"><label>Payment / Distance</label><b>₹${esc(x.payout_rupees??(x.payout_paise==null?'—':(Number(x.payout_paise)/100).toLocaleString('en-IN',{maximumFractionDigits:2})))} · ${esc(x.distance_km??'—')} km</b></div></div><p>Posted: ${esc(x.created_at?new Date(x.created_at).toLocaleString():'—')}</p></article>`).join('')}catch(e){$('dutiesList').innerHTML=`<div class="empty">${esc(e.message)}<br><small>Backend admin duty-list route deploy होना जरूरी है।</small></div>`}}$('dutiesRefresh').onclick=loadDuties;$('dutySearchBtn').onclick=loadDuties;$('dutyStatusFilter').onchange=loadDuties;$('dutyRoleFilter').onchange=loadDuties;$('dutySearch').addEventListener('keydown',e=>{if(e.key==='Enter')loadDuties()});
+
+async function loadReferrals(){ $('referrersList').innerHTML='<div class="empty">Referral report लोड हो रही है…</div>'; $('referralsList').innerHTML=''; try{const d=await api('/api/admin/referrals');const totalCodes=Number(d.summary?.total_codes||0);const people=d.referrers||[];const referred=d.referrals||[];const successful=referred.filter(x=>x.referral_qualified_at).length;const pending=referred.length-successful;$('referralStats').innerHTML=[['🎟️',totalCodes,'Total Referral Codes'],['👥',referred.length,'Total Referred Accounts'],['✓',successful,'Successful Referrals'],['◷',pending,'Pending Referrals']].map(x=>`<div class="stat"><div class="symbol">${x[0]}</div><strong>${esc(x[1])}</strong><span>${esc(x[2])}</span></div>`).join('');$('referrersList').innerHTML=people.length?people.map(u=>`<article class="item"><div class="itemtop"><div><h4>${esc(u.name)} <span class="pill">${esc(u.referral_code)}</span></h4><p>${esc(u.phone)} · User #${esc(u.id)}</p></div><span class="pill approved">${esc(u.successful||0)} Successful</span></div><div class="detailgrid"><div class="detail"><label>Total Referred</label><b>${esc(u.total_referred||0)}</b></div><div class="detail"><label>Successful</label><b>${esc(u.successful||0)}</b></div></div></article>`).join(''):'<div class="empty">अभी कोई Referral Code नहीं है।</div>'; $('referralsList').innerHTML=referred.length?referred.map(x=>`<article class="item"><div class="itemtop"><div><h4>${esc(x.name)} · ${esc(x.phone)}</h4><p>User #${esc(x.id)} · Referred by ${esc(x.referrer_name)} (${esc(x.referrer_phone)})</p></div><span class="pill ${x.referral_qualified_at?'approved':'pending'}">${x.referral_qualified_at?'Successful':'Pending'}</span></div><p>${x.referral_qualified_at?'Qualified: '+esc(new Date(x.referral_qualified_at).toLocaleString()):'Registration के बाद verification और first paid membership बाकी है।'}</p></article>`).join(''):'<div class="empty">अभी कोई referred account नहीं है।</div>';}catch(e){$('referrersList').innerHTML=`<div class="empty">${esc(e.message)}<br><small>Admin Referral API उपलब्ध होना जरूरी है।</small></div>`;$('referralStats').innerHTML='<div class="empty">Referral report लोड नहीं हो सकी।</div>'}}$('referralsRefresh').onclick=loadReferrals;
+let selectedUserPerformance=null;
+let lastUserPerformanceReport=null;
+function userPerfIndiaDate(offset=0){
+ const d=new Date(Date.now()+330*60*1000);
+ d.setUTCDate(d.getUTCDate()+offset);
+ return d.toISOString().slice(0,10);
+}
+function userPerfDateFromTimestamp(value){
+ const d=new Date(value);
+ if(!Number.isFinite(d.getTime()))return '';
+ return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);
+}
+function resetUserPerformanceView(clearSearch=true){
+ selectedUserPerformance=null;
+ lastUserPerformanceReport=null;
+ if(clearSearch)$('userPerfSearch').value='';
+ $('userPerfCandidates').innerHTML='';
+ $('userPerfSelected').classList.add('hidden');
+ $('userPerfRunBtn').disabled=true;
+ $('userPerfExportBtn').disabled=true;
+ $('userPerfResult').innerHTML='';
+ $('userPerfFrom').value=userPerfIndiaDate(-29);
+ $('userPerfTo').value=userPerfIndiaDate(0);
+}
+async function searchUserPerformanceUsers(){
+ const q=$('userPerfSearch').value.trim();
+ if(q.length<2){msg('कम से कम 2 अक्षरों से User का नाम, मोबाइल या ID खोजें।',true);return}
+ $('userPerfCandidates').innerHTML='<div class="empty">Users खोजे जा रहे हैं…</div>';
+ try{
+  const d=await api('/api/admin/user-performance?q='+encodeURIComponent(q));
+  const users=Array.isArray(d.users)?d.users:[];
+  if(!users.length){$('userPerfCandidates').innerHTML='<div class="empty">इस नाम / मोबाइल / ID से कोई User नहीं मिला।</div>';return}
+  $('userPerfCandidates').innerHTML=users.map(u=>'<article class="item"><div class="itemtop"><div><h4>'+esc(u.name||'नाम नहीं दिया')+' <span class="pill">#'+esc(u.id)+'</span></h4><p>📱 '+esc(u.phone||'—')+' · Joined: '+esc(userPerfDateFromTimestamp(u.created_at))+'</p></div><button type="button" class="btn small" data-user-perf-id="'+esc(u.id)+'">इस User को चुनें</button></div></article>').join('');
+  $('userPerfCandidates').querySelectorAll('[data-user-perf-id]').forEach(button=>{
+   button.addEventListener('click',()=>{
+    selectedUserPerformance=users.find(u=>String(u.id)===button.dataset.userPerfId)||null;
+    lastUserPerformanceReport=null;
+    $('userPerfRunBtn').disabled=!selectedUserPerformance;
+    $('userPerfExportBtn').disabled=true;
+    $('userPerfResult').innerHTML='';
+    if(selectedUserPerformance){
+     const joinDate=userPerfDateFromTimestamp(selectedUserPerformance.created_at);
+     $('userPerfSelected').innerHTML='<b>Selected User:</b> '+esc(selectedUserPerformance.name||'—')+' · '+esc(selectedUserPerformance.phone||'—')+' · User #'+esc(selectedUserPerformance.id)+'<br><span class="tiny">Joining: '+esc(new Date(selectedUserPerformance.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}))+'</span>';
+     $('userPerfSelected').classList.remove('hidden');
+     $('userPerfFrom').value=joinDate&&joinDate>$('userPerfFrom').value?joinDate:$('userPerfFrom').value;
+    }
+   });
+  });
+ }catch(e){$('userPerfCandidates').innerHTML='<div class="empty">'+esc(e.message)+'</div>'}
+}
+async function loadUserPerformanceReport(){
+ if(!selectedUserPerformance){msg('पहले User खोजकर चुनें।',true);return}
+ const from=$('userPerfFrom').value,to=$('userPerfTo').value;
+ if(!from||!to||from>to){msg('From और To तारीख़ सही चुनें।',true);return}
+ $('userPerfResult').innerHTML='<div class="empty">User की Duties और Referrals की रिपोर्ट तैयार हो रही है…</div>';
+ $('userPerfRunBtn').disabled=true;
+ try{
+  const params=new URLSearchParams({userId:String(selectedUserPerformance.id),from,to});
+  const d=await api('/api/admin/user-performance?'+params.toString());
+  lastUserPerformanceReport=d;
+  const ds=d.duties?.summary||{},rs=d.referrals?.summary||{};
+  const totalDuties=Number(ds.total_duties||0),totalRefs=Number(rs.total_referrals||0);
+  const user=d.user||selectedUserPerformance;
+  const dutyRows=d.duties?.rows||[],refRows=d.referrals?.rows||[];
+  const stat=(symbol,value,label)=>'<div class="stat"><div class="symbol">'+symbol+'</div><strong>'+esc(value)+'</strong><span>'+label+'</span></div>';
+  const dutyHtml=dutyRows.length?dutyRows.map(x=>'<article class="item"><div class="itemtop"><div><h4>'+esc(x.pickup_city||'—')+' → '+esc(x.drop_city||'—')+' <span class="pill">Duty #'+esc(x.duty_id)+'</span></h4><p>'+esc(x.vehicle_type||'—')+' · '+esc(x.role_posted_as||'—')+(x.source_type==='whatsapp'?' · WhatsApp':'')+(x.archived?' · Archived record':'')+'</p></div><span class="pill '+(x.status==='open'?'approved':x.status==='cancelled'?'cancelled':'pending')+'">'+esc(nice(x.status))+'</span></div><p>Duty Date: '+esc(x.duty_date||'—')+' '+esc(x.duty_time||'')+' · Posted: '+esc(x.created_at?new Date(x.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—')+'</p></article>').join(''):'<div class="empty">चुनी गई अवधि में इस User ने कोई Duty पोस्ट नहीं की।</div>';
+  const referralHtml=refRows.length?refRows.map(x=>'<article class="item"><div class="itemtop"><div><h4>'+esc(x.name||'नाम नहीं दिया')+' <span class="pill">#'+esc(x.id)+'</span></h4><p>📱 '+esc(x.phone||'—')+' · Joined: '+esc(x.created_at?new Date(x.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—')+'</p></div><span class="pill '+(x.referral_qualified_at?'approved':'pending')+'">'+(x.referral_qualified_at?'Successful':'Pending')+'</span></div></article>').join(''):'<div class="empty">चुनी गई अवधि में इस User से कोई नया Referral नहीं जुड़ा।</div>';
+  $('userPerfResult').innerHTML='<div class="card"><h4 style="margin:0 0 5px">'+esc(user.name||'—')+' · User #'+esc(user.id)+'</h4><p class="muted tiny" style="margin:0">📱 '+esc(user.phone||'—')+' · रिपोर्ट अवधि: '+esc(from)+' से '+esc(to)+' (IST)</p><div class="stats panel">'+stat('↔',totalDuties,'Total Duties Posted')+stat('🎁',totalRefs,'Total Referrals')+stat('✓',Number(rs.successful_referrals||0),'Successful Referrals')+stat('◷',Number(rs.pending_referrals||0),'Pending Referrals')+'</div><div class="detailgrid"><div class="detail"><label>Open Duties</label><b>'+esc(ds.open_duties||0)+'</b></div><div class="detail"><label>Accepted Duties</label><b>'+esc(ds.accepted_duties||0)+'</b></div><div class="detail"><label>Booked Duties</label><b>'+esc(ds.booked_duties||0)+'</b></div><div class="detail"><label>Expired Duties</label><b>'+esc(ds.expired_duties||0)+'</b></div><div class="detail"><label>Completed Duties</label><b>'+esc(ds.completed_duties||0)+'</b></div><div class="detail"><label>Cancelled Duties</label><b>'+esc(ds.cancelled_duties||0)+'</b></div><div class="detail"><label>WhatsApp Imported Duties</label><b>'+esc(ds.whatsapp_duties||0)+'</b></div><div class="detail"><label>Duty Rows Included</label><b>'+esc(dutyRows.length)+(d.duties?.rows_limited?' (पहली 1000)':'')+'</b></div></div></div><div class="card panel"><div class="sectionhead"><h3>Posted Duties ('+esc(totalDuties)+')</h3></div>'+dutyHtml+(d.duties?.rows_limited?'<p class="tiny muted">कुल गिनती पूरी है; विवरण में नवीनतम 1000 Duties दिखाई गई हैं।</p>':'')+'</div><div class="card panel"><div class="sectionhead"><h3>Referred Users ('+esc(totalRefs)+')</h3></div>'+referralHtml+(d.referrals?.rows_limited?'<p class="tiny muted">कुल गिनती पूरी है; विवरण में नवीनतम 1000 Referrals दिखाए गए हैं।</p>':'')+'</div>';
+  $('userPerfExportBtn').disabled=false;
+ }catch(e){lastUserPerformanceReport=null;$('userPerfResult').innerHTML='<div class="empty">'+esc(e.message)+'</div>'}
+ finally{$('userPerfRunBtn').disabled=!selectedUserPerformance}
+}
+function exportUserPerformanceCsv(){
+ const d=lastUserPerformanceReport;
+ if(!d){msg('पहले रिपोर्ट निकालें।',true);return}
+ const u=d.user||selectedUserPerformance,ds=d.duties?.summary||{},rs=d.referrals?.summary||{};
+ const rows=[
+  ['Section','ID','Name','Mobile','Pickup','Drop','Vehicle','Role','Status','Duty Date','Duty Time','Posted / Joined At (IST)','Referral Result','Archived'],
+  ['Summary','',''+(u?.name||''),''+(u?.phone||''),'','','','','','', '', '', 'Total Duties: '+(ds.total_duties||0)+'; Total Referrals: '+(rs.total_referrals||0),''],
+  ['Duty Summary','','','','','','','','','', '', '', 'Open: '+(ds.open_duties||0)+'; Accepted: '+(ds.accepted_duties||0)+'; Booked: '+(ds.booked_duties||0)+'; Expired: '+(ds.expired_duties||0)+'; Completed: '+(ds.completed_duties||0)+'; Cancelled: '+(ds.cancelled_duties||0),''],
+  ...((d.duties?.rows||[]).map(x=>['Duty',x.duty_id,u?.name||'',u?.phone||'',x.pickup_city||'',x.drop_city||'',x.vehicle_type||'',x.role_posted_as||'',x.status||'',x.duty_date||'',x.duty_time||'',x.created_at?new Date(x.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'', '',x.archived?'Yes':'No'])),
+  ...((d.referrals?.rows||[]).map(x=>['Referral',x.id,x.name||'',x.phone||'','','','','',x.referral_qualified_at?'Successful':'Pending','','',x.created_at?new Date(x.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'',x.referral_qualified_at?'Successful':'Pending','']))
+ ];
+ const safe=value=>{let v=String(value??'');if(/^[\s]*[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';};
+ const csv='\ufeff'+rows.map(row=>row.map(safe).join(',')).join('\r\n');
+ const filename='gudiya-user-performance-'+String(u?.id||'user')+'-'+d.period.from+'-'+d.period.to+'.csv';
+ if(window.AndroidHeartbeat&&typeof AndroidHeartbeat.saveTextFile==='function'){AndroidHeartbeat.saveTextFile(filename,'text/csv;charset=utf-8',csv);msg('User Performance CSV डाउनलोड शुरू हो गया।')}
+ else{const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);msg('User Performance CSV डाउनलोड शुरू हो गया।')}
+}
+$('userPerfSearchBtn').onclick=searchUserPerformanceUsers;
+$('userPerfSearch').addEventListener('keydown',e=>{if(e.key==='Enter')searchUserPerformanceUsers()});
+$('userPerfRunBtn').onclick=loadUserPerformanceReport;
+$('userPerfExportBtn').onclick=exportUserPerformanceCsv;
+$('userPerfReset').onclick=()=>resetUserPerformanceView(true);
+$('userPerfQuickRanges').addEventListener('click',event=>{
+ const button=event.target.closest('[data-range]');if(!button)return;
+ const range=button.dataset.range;
+ $('userPerfTo').value=userPerfIndiaDate(0);
+ if(range==='all'){
+  const joined=selectedUserPerformance?userPerfDateFromTimestamp(selectedUserPerformance.created_at):'';
+  $('userPerfFrom').value=joined||userPerfIndiaDate(-29);
+ }else{
+  const days=Math.max(1,Number(range)||30);
+  $('userPerfFrom').value=userPerfIndiaDate(-(days-1));
+ }
+});
+resetUserPerformanceView(false);
+async function loadPayments(){ $('paymentsList').innerHTML='<div class="empty">Pending payments लोड हो रहे हैं…</div>';try{const d=await api('/api/admin/membership/payments/pending');if(!d.payments?.length){$('paymentsList').innerHTML='<div class="empty">कोई pending UPI payment नहीं है।</div>';return}$('paymentsList').innerHTML=d.payments.map(p=>`<article class="item"><div class="itemtop"><div><h4>₹${esc(p.amount_rupees)} · ${esc(p.plan_months)} महीने</h4><p>${esc(p.user_name||p.name||'—')} · ${esc(p.phone)} · Payment #${esc(p.id)}</p></div><span class="pill pending">Pending</span></div><div class="detailgrid"><div class="detail"><label>UTR / Transaction ID</label><b>${esc(p.utr)}</b></div><div class="detail"><label>Submitted</label><b>${esc(p.created_at?new Date(p.created_at).toLocaleString():'—')}</b></div></div><div class="itemactions"><button class="btn small" onclick="reviewPayment('${esc(p.id)}','approved')">Verify & Approve</button><button class="btn small red" onclick="reviewPayment('${esc(p.id)}','rejected')">Reject</button></div></article>`).join('')}catch(e){$('paymentsList').innerHTML=`<div class="empty">${esc(e.message)}</div>`}}$('paymentsRefresh').onclick=loadPayments;window.reviewPayment=async(id,status)=>{const note=prompt('BharatPe/UPI statement से UTR और amount verify करें। Note (optional):','Verified in BharatPe');if(note===null)return;if(status==='approved'&&!confirm('क्या आपने UTR और पूरी रकम बैंक/BharatPe रिकॉर्ड में verify कर ली है?'))return;try{const d=await api('/api/admin/membership/payments/'+encodeURIComponent(id)+'/review','POST',{status,note});msg(d.message||'Payment status update हुआ।');await loadPayments();await refreshAll(true)}catch(e){msg(e.message,true)}};
+
+async function loadActivity(){
+ const box=$('activityList'); if(!box)return; box.innerHTML='<div class="empty">Activity लोड हो रही है…</div>';
+ try{const d=await api('/api/admin/activity');const rows=d.events||[];box.innerHTML=rows.length?rows.map(x=>`<article class="item"><div class="itemtop"><h4>${esc(x.action)}</h4><span class="pill">${esc(x.subject_type)} #${esc(x.subject_id)}</span></div><p>${esc(x.created_at?new Date(x.created_at).toLocaleString():'—')}</p><small>${esc(JSON.stringify(x.details||{}))}</small></article>`).join(''):'<div class="empty">अभी Activity Log खाली है।</div>'}catch(e){box.innerHTML=`<div class="empty">${esc(e.message)}</div>`}
+}
+if($('activityRefresh'))$('activityRefresh').onclick=loadActivity;
+window.downloadReport=async kind=>{
+ try{let rows=[];
+ if(kind==='users'){const d=await api('/api/admin/users');rows=d.users||[]}
+ if(kind==='duties'){const d=await api('/api/admin/duties');rows=d.duties||[]}
+ if(kind==='referrals'){const d=await api('/api/admin/referrals');rows=d.referrals||[]}
+ if(!rows.length){msg('इस रिपोर्ट में कोई रिकॉर्ड नहीं है।',true);return}
+ const cols=[...new Set(rows.flatMap(x=>Object.keys(x)))];
+ const safeCsvCell=value=>{let v=String(value??'');if(/^[\s]*[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};const csv=[cols.join(','),...rows.map(r=>cols.map(k=>safeCsvCell(r[k])).join(','))].join('\r\n');const filename='gudiya-'+kind+'-'+new Date().toISOString().slice(0,10)+'.csv';if(window.AndroidHeartbeat&&typeof AndroidHeartbeat.saveTextFile==='function'){AndroidHeartbeat.saveTextFile(filename,'text/csv;charset=utf-8','\ufeff'+csv);msg('CSV डाउनलोड शुरू हो गया।')}else{const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+ }catch(e){msg('Report नहीं बनी: '+e.message,true)}
+};
+async function loadSecurity(){const box=$('securityList');if(!box)return;box.innerHTML='<div class="empty">Session history लोड हो रही है…</div>';try{const d=await api('/api/admin/security/sessions');box.innerHTML=(d.sessions||[]).map(x=>`<article class="item"><b>${esc(x.name)} · ${esc(x.phone)}</b><p>User #${esc(x.user_id)} · Device ${esc(x.device_id)}</p><p>Created: ${esc(x.created_at?new Date(x.created_at).toLocaleString():'—')}<br>Last seen: ${esc(x.last_seen_at?new Date(x.last_seen_at).toLocaleString():'—')}<br>Revoked: ${esc(x.revoked_at?new Date(x.revoked_at).toLocaleString():'Active')}</p></article>`).join('')||'<div class="empty">कोई session history नहीं।</div>'}catch(e){box.textContent=e.message}}
+async function downloadBackup(){if(!confirm('इस export में Users और अन्य संवेदनशील जानकारी होगी। क्या सुरक्षित जगह पर रखने के लिए डाउनलोड करें?'))return;try{const r=await fetchAdminResponse(API+'/api/admin/backup/export',{headers:{authorization:'Bearer '+adminToken,Accept:'application/json'}});if((r.status===401||r.status===403)&&adminToken)expireAdminSession();if(!r.ok){const raw=await r.text();let detail={};try{detail=raw?JSON.parse(raw):{}}catch(_){}throw Error('Backup export: '+adminHttpMessage(r,detail,raw))}const blob=await r.blob(),filename='gudiya-admin-backup-'+new Date().toISOString().slice(0,10)+'.json';if(window.AndroidHeartbeat&&typeof AndroidHeartbeat.saveTextFile==='function'){AndroidHeartbeat.saveTextFile(filename,'application/json',await blob.text());msg('JSON backup Downloads/Gudiya Taxi Partner में सेव हो रही है।')}else{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);msg('JSON backup डाउनलोड शुरू हो गया।')}}catch(e){msg(e.message,true)}}
+
+async function openWhatsAppAccess(){if(window.AndroidHeartbeat){AndroidHeartbeat.openNotificationAccess();}else msg('Notification Access केवल Android Admin App में उपलब्ध है।',true)}
+/* GUDIYA_WA_INBOX_ONLY_BEGIN */
+const whatsappPublishRetryAt=new Map();
+const whatsappPublishErrors=new Map();
+let whatsappInboxRefreshInProgress=false;
+let whatsappInboxRetryAt=0;
+let whatsappInboxLastRefreshAt=0;
+async function syncWhatsAppNotifications(silent=false){
+ if(!adminToken||whatsappInboxRefreshInProgress||Date.now()<whatsappInboxRetryAt)return;
+ if(Date.now()-whatsappInboxLastRefreshAt<10000)return;
+ whatsappInboxRefreshInProgress=true;
+ try{
+  // Native Android listener is the only uploader. WebView only reads the Inbox.
+  await loadWhatsAppInbox();
+  whatsappInboxLastRefreshAt=Date.now();
+  whatsappInboxRetryAt=0;
+  if(!silent)msg('WhatsApp Duty Import सूची refresh हो गई।');
+ }catch(error){
+  const message=String(error&&error.message||error||'Unknown error');
+  whatsappInboxRetryAt=Date.now()+(message.includes('429')?120000:30000);
+  if(!silent)msg('WhatsApp Import: '+message,true);
+  console.warn('WhatsApp inbox refresh failed; native phone queue retains upload ownership:',message);
+ }finally{
+  whatsappInboxRefreshInProgress=false;
+ }
+}
+/* GUDIYA_WA_INBOX_ONLY_END */
+window.gudiyaOnWhatsAppNotification=function(){
+ if(!adminToken)return;
+ void syncWhatsAppNotifications(true);
+};
+if(window.gudiyaWhatsAppAutoImportTimer)clearInterval(window.gudiyaWhatsAppAutoImportTimer);
+// Read the Inbox once per minute; Android handles actual notification uploads.
+window.gudiyaWhatsAppAutoImportTimer=setInterval(()=>{if(adminToken)void syncWhatsAppNotifications(true);},60000);
+
+function isWhatsAppDutyComplete(d){
+ const pickup=String(d?.pickupCity||'').trim();
+ const drop=String(d?.dropCity||'').trim();
+ const vehicle=String(d?.vehicleType||'').trim();
+ const trip=String(d?.tripType||'').trim();
+ const date=String(d?.dutyDate||'').trim();
+ const time=String(d?.dutyTime||'').trim();
+ const payoutText=String(d?.payoutRupees??'').replace(/,/g,'').replace(/[₹\s]/g,'');
+ const payout=payoutText===''?null:Number(payoutText);
+ const validPayout=payout===null||(Number.isFinite(payout)&&payout>=0);
+ const parsedDate=new Date(date+'T00:00:00.000Z');
+ const validDate=/^20\d{2}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(parsedDate.getTime())&&parsedDate.toISOString().slice(0,10)===date;
+ const validTime=/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time);
+ const phone=String(d?.contactPhone||'').replace(/\D/g,'').slice(-10);
+ const validPhone=/^[6-9]\d{9}$/.test(phone);
+ const validTrip=!trip||['one_way','round_trip','local_booking'].includes(trip);
+ return Boolean(pickup&&drop&&vehicle&&validTrip&&validDate&&validTime&&validPayout&&validPhone);
+}
+
+function parseWhatsAppDutyText(raw){
+ const original=String(raw||'');
+ const text=original.replace(/\s+/g,' ').trim();
+ const out={pickupCity:'',dropCity:'',vehicleType:'',tripType:'',dutyDate:'',dutyTime:'',payoutRupees:''};
+ // Read route from an individual message line so preceding "Required" or sender text is ignored.
+ for(const line0 of original.split(/\r?\n/)){
+  const line=line0.replace(/^[\s•*-]+/,'').trim();
+  let m=line.match(/^(.{2,55}?)\s+(?:to|से|se)\s+(.{2,80}?)(?=\s+(?:की|का|के|ki|ka|ke|round\s*trip|return|one\s*way|local|vehicle|car|time|date|payment|fare|भाड़ा|किराया)\b|[,;.]|$)/i);
+  if(m){out.pickupCity=m[1].trim().replace(/^(?:route|from)\s+/i,'');out.dropCity=m[2].trim();break;}
+ }
+ if(!out.pickupCity){
+  const m=text.match(/(?:from\s+)(.{2,55}?)\s+to\s+(.{2,80}?)(?=\s+(?:round\s*trip|return|one\s*way|local|vehicle|car|time|date|payment|fare)\b|[,;.]|$)/i);
+  if(m){out.pickupCity=m[1].trim();out.dropCity=m[2].trim();}
+ }
+ if(/\b(round[\s-]*trip|return trip|aana jana|आना.?जाना)\b/i.test(text))out.tripType='round_trip';
+ else if(/\b(one[\s-]*way|one way drop|single side|drop only|एक तरफ)\b/i.test(text))out.tripType='one_way';
+ else if(/\b(local booking|local duty|local|सिटी बुकिंग)\b/i.test(text))out.tripType='local_booking';
+ const vs=[
+  [/\b(innova\s*crysta|crysta)\b/i,'Innova Crysta'],[/\binnova\b/i,'Innova'],
+  [/\b(ertiga|ertica)\b/i,'Ertiga'],[/\b(dzire|desire)\b/i,'Dzire'],
+  [/\bswift\b/i,'Swift'],[/\b(sedan|sadan|sedaan)\b/i,'Sedan'],
+  [/\bsuv\b/i,'SUV'],[/\bhatchback\b/i,'Hatchback'],[/\bbolero\b/i,'Bolero'],
+  [/\btempo traveller\b/i,'Tempo Traveller']
+ ];
+ for(const [rx,v] of vs)if(rx.test(text)){out.vehicleType=v;break;}
+ let m=text.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2})\b/);
+ if(m)out.dutyDate=`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+ else {m=text.match(/\b20\d{2}-\d{2}-\d{2}\b/);if(m)out.dutyDate=m[0];}
+ // Accept 10pm, 10 pm, 22:00 and 10:30 PM.
+ m=text.match(/\b(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*(am|pm)\b/i);
+ if(m){let hh=+m[1],a=m[3].toLowerCase();if(a==='pm'&&hh<12)hh+=12;if(a==='am'&&hh===12)hh=0;out.dutyTime=String(hh).padStart(2,'0')+':'+(m[2]||'00');}
+ else {m=text.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);if(m)out.dutyTime=String(+m[1]).padStart(2,'0')+':'+m[2];}
+ m=text.match(/(?:driver\s*payment|payment|payout|भाड़ा|किराया)\s*[:=₹]?\s*₹?\s*([\d,]+)/i);
+ if(m)out.payoutRupees=m[1].replace(/,/g,'');
+ const phones=[...new Set((String(raw||'').match(/(?:\+?91[\s-]?)?([6-9]\d{9})(?!\d)/g)||[]).map(x=>x.replace(/\D/g,'').slice(-10)))];out.contactPhone=phones[0]||'';const urgent=/\b(?:urgent(?:ly)?|immediate(?:ly)?|asap|turant|turunt|turrant|tatkal|tatkaal|jaldi|foran|abhi)\b|अभी|तुरंत|तत्काल|फौरन|जल्दी|अर्जेंट/i.test(String(raw||''));if(urgent){const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const values=Object.fromEntries(parts.filter(p=>p.type!=='literal').map(p=>[p.type,p.value]));const slot=new Date(Date.UTC(Number(values.year),Number(values.month)-1,Number(values.day),Number(values.hour),Number(values.minute)+30));out.dutyDate=slot.toISOString().slice(0,10);out.dutyTime=slot.toISOString().slice(11,16);out.isUrgentRequest=true;out.urgentAutoScheduled=true;}out.complete=isWhatsAppDutyComplete(out);
+ return out;
+}
+
+async function loadWhatsAppInbox(){const box=$('waInboxList');if(!box)return;try{if(window.AndroidHeartbeat){$('waAccessInfo').textContent=AndroidHeartbeat.isWhatsAppListenerEnabled()?'Notification Access चालू है।':'पहले Notification Access चालू करें।'}const d=await api('/api/admin/whatsapp-duties?status=pending');if(!d.duties?.length){box.innerHTML='<div class="empty">कोई Pending WhatsApp Duty नहीं है। पहले Notifications Import करें।</div>';return}
+const ready=d.duties.map(x=>({x,p:parseWhatsAppDutyText(x.message_text)})).filter(v=>v.p.complete);
+if(ready.length){
+ let published=0;
+ for(const item of ready){
+  const key=String(item.x.id);
+  if((whatsappPublishRetryAt.get(key)||0)>Date.now())continue;
+  try{
+   const result=await api('/api/admin/whatsapp-duties/'+encodeURIComponent(item.x.id)+'/publish','POST',{pickupCity:item.p.pickupCity,dropCity:item.p.dropCity,vehicleType:item.p.vehicleType,dutyDate:item.p.dutyDate,dutyTime:item.p.dutyTime,tripType:item.p.tripType,contactPhone:item.p.contactPhone,payoutRupees:item.p.payoutRupees});
+   if(!result||!result.dutyId)throw Error('Server ने published Duty ID नहीं लौटाई।');
+   published++;whatsappPublishRetryAt.delete(key);whatsappPublishErrors.delete(key);
+  }catch(err){
+   whatsappPublishRetryAt.set(key,Date.now()+5*60*1000);whatsappPublishErrors.set(key,String(err.message||'Publish असफल हुआ।'));
+   console.warn('Auto publish WhatsApp duty failed',item.x.id,err.message);
+  }
+ }
+ if(published){msg(published+' पूरी WhatsApp Duty अपने-आप Vendor अकाउंट से प्रकाशित हुई।');return await loadWhatsAppInbox();}
+}
+box.innerHTML='<div class="itemactions" style="justify-content:flex-end;margin-bottom:12px"><button class="btn small red" onclick="ignoreAllWhatsAppDuties()">IGNORE ALL ('+d.duties.length+')</button></div>'+d.duties.map(x=>{const p=parseWhatsAppDutyText(x.message_text);return `<article class="item"><div class="itemtop"><div><h4>${esc(x.group_name)} <span class="pill pending">Pending Review · ${p.complete?'Publish में समस्या':'जानकारी अधूरी'}</span></h4><p>${esc(x.sender_name||'Sender जानकारी उपलब्ध नहीं')} · ${esc(new Date(x.created_at).toLocaleString())}</p></div><span class="pill">#${esc(x.id)}</span></div><div class="message" style="white-space:pre-wrap">${esc(x.message_text)}</div><div class="filters"><input class="field" id="wa-p-${x.id}" placeholder="Pickup City" value="${esc(p.pickupCity)}"><input class="field" id="wa-d-${x.id}" placeholder="Drop City" value="${esc(p.dropCity)}"><input class="field" id="wa-v-${x.id}" placeholder="Car / Vehicle" value="${esc(p.vehicleType)}"><input class="field" id="wa-date-${x.id}" type="date" value="${esc(p.dutyDate)}"><input class="field" id="wa-time-${x.id}" type="time" value="${esc(p.dutyTime)}"><select class="field" id="wa-trip-${x.id}"><option value="" ${!p.tripType?'selected':''}>Trip Type (Optional · blank = One Way)</option><option value="one_way" ${p.tripType==='one_way'?'selected':''}>One Way</option><option value="round_trip" ${p.tripType==='round_trip'?'selected':''}>Round Trip</option><option value="local_booking" ${p.tripType==='local_booking'?'selected':''}>Local Booking</option></select><input class="field" id="wa-phone-${x.id}" type="tel" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="Contact Number (10 digits)" value="${esc(p.contactPhone||'')}"><input class="field" id="wa-pay-${x.id}" type="number" min="0" placeholder="Driver Payment ₹ (वैकल्पिक)" value="${esc(p.payoutRupees)}"></div><div class="itemactions"><button class="btn small" onclick="publishWhatsAppDuty(${Number(x.id)})">Review पूरी — Publish करें</button><button class="btn small red" onclick="ignoreWhatsAppDuty(${Number(x.id)})">Ignore</button></div></article>`}).join('')}catch(e){box.innerHTML=`<div class="empty">${esc(e.message)}</div>`}}
+window.publishWhatsAppDuty=async id=>{const val=k=>$('wa-'+k+'-'+id).value.trim();const duty={pickupCity:val('p'),dropCity:val('d'),vehicleType:val('v'),dutyDate:val('date'),dutyTime:val('time'),tripType:val('trip'),contactPhone:val('phone'),payoutRupees:val('pay')};if(!isWhatsAppDutyComplete(duty)){msg('Publish से पहले Pickup, Drop, Vehicle, Date, Time और 10 अंकों का Contact Number भरना आवश्यक है। Trip Type वैकल्पिक है; खाली छोड़ने पर ONE WAY माना जाएगा। Driver Payment वैकल्पिक है।',true);return;}if(!confirm('सभी विवरण जाँच लिए हैं? Publish करने पर यह ड्यूटी User App में दिखेगी।'))return;try{const d=await api('/api/admin/whatsapp-duties/'+id+'/publish','POST',duty);msg('ड्यूटी प्रकाशित हो गई। Duty ID: '+d.dutyId);await loadWhatsAppInbox();await loadDuties()}catch(e){msg('Publish नहीं हुआ: '+e.message,true)}};
+window.ignoreWhatsAppDuty=async id=>{if(!confirm('इस संदेश को Ignore करना है?'))return;try{await api('/api/admin/whatsapp-duties/'+id+'/ignore','POST',{});msg('संदेश Ignore कर दिया गया।');await loadWhatsAppInbox()}catch(e){msg(e.message,true)}};
+window.ignoreAllWhatsAppDuties=async()=>{try{const d=await api('/api/admin/whatsapp-duties?status=pending');const items=d.duties||[];if(!items.length){msg('कोई Pending संदेश नहीं है।');return}if(!confirm('क्या आप सभी '+items.length+' Pending WhatsApp संदेशों को Ignore करना चाहते हैं? यह कार्रवाई वापस नहीं होगी।'))return;let done=0,failed=0;for(const x of items){try{await api('/api/admin/whatsapp-duties/'+x.id+'/ignore','POST',{});done++}catch(e){failed++;console.warn('Ignore failed',x.id,e.message)}}msg(done+' संदेश Ignore हुए।'+(failed?' '+failed+' संदेश Ignore नहीं हो पाए।':''),failed>0);await loadWhatsAppInbox()}catch(e){msg('Ignore All नहीं हुआ: '+e.message,true)}};
+window.paidAsAdminStatus=async(id,button)=>{
+  if(!/^\d+$/.test(String(id||''))){msg('User ID नहीं मिला। कृपया Refresh करके दोबारा प्रयास करें।',true);return}
+  const note=prompt('PAID AS ADMIN का कारण (optional):','Admin ने membership स्वीकृत की');
+  if(note===null)return;
+  if(!confirm('इस User को 30 दिनों के लिए PAID AS ADMIN membership देनी है?\n\nइससे User को Admin login या permissions नहीं मिलेंगी।'))return;
+  const oldText=button?.textContent||'PAID AS ADMIN';
+  if(button){button.disabled=true;button.textContent='Processing…'}
+  try{
+    const result=await api('/api/admin/users/'+encodeURIComponent(id)+'/paid-as-admin','POST',{note});
+    msg(result.message||'User को 30 दिनों के लिए PAID AS ADMIN दे दिया गया।');
+    await loadUsers();
+    await refreshAll(true);
+  }catch(error){msg(error.message||'PAID AS ADMIN update नहीं हो सका।',true)}
+  finally{if(button){button.disabled=false;button.textContent=oldText}}
+};
+(function installPaidAsAdminButtons(){
+  function scan(){
+    document.querySelectorAll('button').forEach(original=>{
+      if(original.dataset.gudiyaPaidAsAdminAdded==='1')return;
+      const label=String(original.textContent||'').replace(/\s+/g,' ').trim().toLowerCase();
+      if(label!=='manual paid')return;
+      const handler=String(original.getAttribute('onclick')||'');
+      const match=handler.match(/manualStatus\s*\(\s*['"]?(\d+)['"]?\s*,\s*['"]paid['"]/i);
+      if(!match)return;
+      original.dataset.gudiyaPaidAsAdminAdded='1';
+      const button=original.cloneNode(true);
+      button.removeAttribute('onclick');
+      button.removeAttribute('id');
+      button.type='button';
+      button.disabled=false;
+      button.textContent='PAID AS ADMIN';
+      button.setAttribute('aria-label','Give PAID AS ADMIN for 30 days');
+      button.style.background='#1b3553';
+      button.style.color='#fff';
+      button.style.border='0';
+      button.style.marginLeft='6px';
+      button.addEventListener('click',()=>window.paidAsAdminStatus(match[1],button));
+      original.insertAdjacentElement('afterend',button);
+    });
+  }
+  if(document.body){
+    scan();
+    const observer=new MutationObserver(scan);
+    observer.observe(document.body,{childList:true,subtree:true});
+  }else{
+    document.addEventListener('DOMContentLoaded',scan,{once:true});
+  }
+})();
+window.unpaidAllUsers=async()=>{
+ const first=confirm('क्या सभी Users की Membership अभी UNPAID करनी है?\\n\\nकिसी का Account, Document या Duty delete नहीं होगा।');
+ if(!first)return;
+ const second=prompt('पुष्टि के लिए UNPAID ALL लिखें:','');
+ if(second===null||second.trim().toUpperCase()!=='UNPAID ALL'){
+  if(second!==null)msg('पुष्टि नहीं हुई। कोई बदलाव नहीं किया गया।',true);
+  return;
+ }
+ const button=document.getElementById('gudiyaUnpaidAllButton');
+ if(button){button.disabled=true;button.textContent='Processing…'}
+ try{
+  const result=await api('/api/admin/membership/unpaid-all','POST',{});
+  msg(result.message||'सभी Users की Membership Unpaid कर दी गई।');
+  await loadUsers();
+  await refreshAll(true);
+ }catch(error){msg(error.message||'UNPAID ALL पूरा नहीं हो सका।',true)}
+ finally{if(button){button.disabled=false;button.textContent='UNPAID ALL'}}
+};
+window.paidAllUsers=async()=>{
+ const selected=prompt('सभी Users को कितने महीने के लिए Paid करना है?\\n1 = 1 महीना\\n3 = 3 महीने\\n6 = 6 महीने','1');
+ if(selected===null)return;
+ const months=Number(String(selected).trim());
+ if(![1,3,6].includes(months)){msg('कृपया 1, 3 या 6 महीने में से चुनें।',true);return}
+ const second=prompt('पुष्टि के लिए PAID ALL लिखें:','');
+ if(second===null||second.trim().toUpperCase()!=='PAID ALL'){
+  if(second!==null)msg('पुष्टि नहीं हुई। कोई बदलाव नहीं किया गया।',true);
+  return;
+ }
+ const button=document.getElementById('gudiyaPaidAllButton');
+ if(button){button.disabled=true;button.textContent='Processing…'}
+ try{
+  const result=await api('/api/admin/membership/paid-all','POST',{months,note:'Admin PAID ALL'});
+  msg(result.message||'सभी Users को '+months+' महीने के लिए Paid कर दिया गया।');
+  await loadUsers();
+  await refreshAll(true);
+ }catch(error){msg(error.message||'PAID ALL पूरा नहीं हो सका।',true)}
+ finally{if(button){button.disabled=false;button.textContent='PAID ALL'}}
+};
+let adminSessionRefreshAt=0;
+let adminSessionRefreshBusy=false;
+async function refreshAdminSession(force=false){
+  if(!adminToken || !window.AndroidHeartbeat || typeof AndroidHeartbeat.setAdminSessionToken!=='function')return;
+  const now=Date.now();
+  if(!force && now-adminSessionRefreshAt<6*60*60*1000)return;
+  if(adminSessionRefreshBusy)return;
+  adminSessionRefreshBusy=true;
+  try{
+    const result=await api('/api/admin/auth/refresh','POST',{});
+    if(result&&result.token){
+      adminToken=result.token;
+      AndroidHeartbeat.setAdminSessionToken(adminToken);
+      adminSessionRefreshAt=Date.now();
+      return true;
+    }
+    return false;
+  }catch(error){
+    // Network/server failures must never erase a still-valid local session.
+    console.warn('Admin session renewal deferred; saved session retained:',error.message);
+    return false;
+  }finally{adminSessionRefreshBusy=false}
+}
+async function restoreAdminSession(){
+  const bridge=window.AndroidHeartbeat;
+  if(!bridge || typeof bridge.getAdminSessionToken!=='function')return;
+  let saved='';
+  try{saved=String(bridge.getAdminSessionToken()||'').trim()}catch(_){}
+  if(!saved)return;
+  adminToken=saved;
+  try{
+    await refreshAdminSession(true);
+    if(!adminToken)return; // Expired or administratively revoked; API handler cleared it.
+    await api('/api/admin/dashboard');
+  }catch(error){
+    if(!adminToken)return;
+    // Keep the session for retry when a temporary network or server outage ends.
+    console.warn('Admin session restored offline; server refresh will retry:',error.message);
+  }
+  if(!adminToken)return;
+  $('login').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  $('password').value='';
+  try{bridge.start()}catch(_){}
+  await refreshAll(true);
+  startAutoRefresh();
+  void syncWhatsAppNotifications(true);
+}
+const adminSessionRenewalTimer=setInterval(()=>{if(adminToken)void refreshAdminSession();},60*60*1000);
+setTimeout(()=>{void restoreAdminSession()},0);
+
+;(function(){
+ const currentVersion='1.1.36';
+ const apiUrl='https://gudiya-taxi-partner-api-1.onrender.com/api/admin/app-version';
+ const gate=document.getElementById('gudiyaAdminUpdateGate');
+ const versionLabel=document.getElementById('gudiyaAdminLatestVersion');
+ const message=document.getElementById('gudiyaAdminUpdateMessage');
+ const updateButton=document.getElementById('gudiyaAdminUpdateNow');
+ const laterButton=document.getElementById('gudiyaAdminUpdateLater');
+ let latestApkUrl='';
+ function parts(value){
+  const p=String(value||'').trim().split('.');
+  if(p.length<2||p.length>4||p.some(x=>x===''||!Number.isSafeInteger(Number(x))||Number(x)<0))return null;
+  return p.map(Number);
+ }
+ function compare(a,b){
+  const x=parts(a),y=parts(b);
+  if(!x||!y)return null;
+  for(let i=0;i<Math.max(x.length,y.length);i++){
+   const aa=x[i]||0,bb=y[i]||0;
+   if(aa<bb)return -1;
+   if(aa>bb)return 1;
+  }
+  return 0;
+ }
+ async function checkAdminUpdate(){
+  try{
+   const controller=new AbortController();
+   const timeout=setTimeout(()=>controller.abort(),8000);
+   let response;
+   try{response=await fetch(apiUrl,{method:'GET',cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});}
+   finally{clearTimeout(timeout);}
+   if(!response.ok)return;
+   const info=await response.json();
+   const latest=String(info.latestVersion||'').trim();
+   const comparison=compare(currentVersion,latest);
+   const apkUrl=String(info.apkUrl||'').trim();
+   if(comparison===null||comparison>=0||!apkUrl.startsWith('https://github.com/'))return;
+   latestApkUrl=apkUrl;
+   versionLabel.textContent='नया Version: '+latest;
+   message.textContent='आपके Admin App का Version '+currentVersion+' है। नया Version '+latest+' उपलब्ध है।';
+   gate.style.display='flex';
+  }catch(error){
+   console.warn('Admin app update check unavailable:',error);
+  }
+ }
+ updateButton.addEventListener('click',function(){
+  if(!latestApkUrl)return;
+  try{
+   if(window.AndroidHeartbeat&&typeof AndroidHeartbeat.openAppUpdate==='function'){
+    AndroidHeartbeat.openAppUpdate(latestApkUrl);
+   }else{
+    window.open(latestApkUrl,'_blank');
+   }
+  }catch(error){console.warn('Admin APK download could not be opened:',error);}
+ });
+ laterButton.addEventListener('click',function(){gate.style.display='none';});
+ checkAdminUpdate();
+ setInterval(checkAdminUpdate,30*60*1000);
+})();
+</script><style>
+#gudiyaAdminUpdateGate{display:none;position:fixed;inset:0;z-index:2147483646;align-items:center;justify-content:center;padding:22px;background:rgba(10,24,38,.68);font-family:Arial,sans-serif}
+#gudiyaAdminUpdateGate .gudiya-admin-update-card{width:100%;max-width:440px;background:#fff;color:#17324a;border-radius:22px;padding:25px 22px;box-shadow:0 18px 50px rgba(0,0,0,.24);text-align:center}
+#gudiyaAdminUpdateGate h2{font-size:23px;line-height:1.3;margin:7px 0 12px}
+#gudiyaAdminUpdateGate p{font-size:15px;line-height:1.5;color:#536777;margin:8px 0}
+#gudiyaAdminUpdateGate .gudiya-admin-version{display:inline-block;margin:10px 0;padding:8px 13px;border-radius:10px;background:#e7f4f1;color:#087f70;font-weight:800}
+#gudiyaAdminUpdateGate button{width:100%;border:0;border-radius:12px;padding:14px 12px;font-size:16px;font-weight:700;margin-top:10px}
+#gudiyaAdminUpdateNow{background:#078f7d;color:#fff}
+#gudiyaAdminUpdateLater{background:#edf1f4;color:#30485a}
+</style>
+<div id="gudiyaAdminUpdateGate" role="dialog" aria-modal="true" aria-labelledby="gudiyaAdminUpdateTitle">
+ <div class="gudiya-admin-update-card">
+  <div style="font-size:48px">🚖</div>
+  <h2 id="gudiyaAdminUpdateTitle">Admin App का नया अपडेट उपलब्ध है</h2>
+  <p id="gudiyaAdminUpdateMessage">नया Version उपलब्ध है। बेहतर काम के लिए Admin App अपडेट करें।</p>
+  <div id="gudiyaAdminLatestVersion" class="gudiya-admin-version"></div>
+  <button id="gudiyaAdminUpdateNow" type="button">⬇ अभी अपडेट करें</button>
+  <button id="gudiyaAdminUpdateLater" type="button">बाद में</button>
+ </div>
+</div>
+
+</body></html>
