@@ -437,18 +437,18 @@ $('userPerfQuickRanges').addEventListener('click',event=>{
  }
 });
 resetUserPerformanceView(false);
-async function loadPayments(){ $('paymentsList').innerHTML='<div class="empty">Pending payments लोड हो रहे हैं…</div>';try{const d=await api('/api/admin/membership/payments/pending');if(!d.payments?.length){$('paymentsList').innerHTML='<div class="empty">कोई pending UPI payment नहीं है।</div>';return}$('paymentsList').innerHTML=d.payments.map(p=>`<article class="item"><div class="itemtop"><div><h4>₹${esc(p.amount_rupees)} · ${esc(p.plan_months)} महीने</h4><p>${esc(p.user_name||p.name||'—')} · ${esc(p.phone)} · Payment #${esc(p.id)}</p></div><span class="pill pending">Pending</span></div><div class="detailgrid"><div class="detail"><label>UTR / Transaction ID</label><b>${esc(p.utr)}</b></div><div class="detail"><label>Submitted</label><b>${esc(p.created_at?new Date(p.created_at).toLocaleString():'—')}</b></div></div><div class="itemactions"><button class="btn small" onclick="reviewPayment('${esc(p.id)}','approved',${Number(p.amount_rupees)})">Verify & Approve</button><button class="btn small red" onclick="reviewPayment('${esc(p.id)}','rejected')">Reject</button></div></article>`).join('')}catch(e){$('paymentsList').innerHTML=`<div class="empty">${esc(e.message)}</div>`}}$('paymentsRefresh').onclick=loadPayments;window.reviewPayment=async(id,status,expectedAmount)=>{
+async function loadPayments(){ $('paymentsList').innerHTML='<div class="empty">Pending payments लोड हो रहे हैं…</div>';try{const d=await api('/api/admin/membership/payments/pending');if(!d.payments?.length){$('paymentsList').innerHTML='<div class="empty">कोई pending UPI payment नहीं है।</div>';return}$('paymentsList').innerHTML=d.payments.map(p=>`<article class="item"><div class="itemtop"><div><h4>₹${esc(p.amount_rupees)} · ${esc(p.plan_months)} महीने</h4><p>${esc(p.user_name||p.name||'—')} · ${esc(p.phone)} · Payment #${esc(p.id)}</p></div><span class="pill pending">Pending</span></div><div class="detailgrid"><div class="detail"><label>UTR / Transaction ID</label><b>${esc(p.utr)}</b></div><div class="detail"><label>Submitted</label><b>${esc(p.created_at?new Date(p.created_at).toLocaleString():'—')}</b></div></div><div class="detailgrid"><div class="detail"><label>Kotak में प्राप्त रकम (₹)</label><input id="verified-amount-${esc(p.id)}" class="field" type="number" inputmode="numeric" min="1" step="1" placeholder="अपेक्षित ₹${esc(p.amount_rupees)}"></div><div class="detail"><label>Verification पुष्टि</label><label style="display:flex;align-items:center;gap:8px;font-size:12px"><input id="verified-check-${esc(p.id)}" type="checkbox"> मैंने Kotak स्टेटमेंट में इसी UTR और रकम का मिलान किया है।</label></div></div><div class="detail"><label>Admin Note (वैकल्पिक)</label><input id="payment-note-${esc(p.id)}" class="field" placeholder="नोट लिखें"></div><div class="itemactions"><button class="btn small" onclick="reviewPayment('${esc(p.id)}','approved',${Number(p.amount_rupees)})">Kotak Verify & Approve</button><button class="btn small red" onclick="reviewPayment('${esc(p.id)}','rejected',${Number(p.amount_rupees)})">Reject</button></div></article>`).join('')}catch(e){$('paymentsList').innerHTML=`<div class="empty">${esc(e.message)}</div>`}}$('paymentsRefresh').onclick=loadPayments;window.reviewPayment=async(id,status,expectedAmount)=>{
+ const note=document.getElementById('payment-note-'+id)?.value||'';
  let verifiedAmountRupees;
  if(status==='approved'){
-  const entered=prompt('Kotak बैंक/UPI स्टेटमेंट में इस UTR पर वास्तव में जमा हुई पूरी रकम (₹) लिखें। अपेक्षित रकम ₹'+Number(expectedAmount)+' है। केवल बैंक रिकॉर्ड देखकर दर्ज करें।','');
-  if(entered===null)return;
-  if(!/^\d+$/.test(entered.trim())){msg('Kotak में जमा हुई सही पूरी रकम लिखें।',true);return;}
-  verifiedAmountRupees=Number(entered.trim());
-  if(!Number.isSafeInteger(verifiedAmountRupees)||verifiedAmountRupees<=0){msg('जमा हुई रकम सही अंकों में लिखें।',true);return;}
-  if(!confirm('क्या Kotak रिकॉर्ड में इसी UTR पर ₹'+verifiedAmountRupees+' वास्तव में जमा हुए हैं?'))return;
+  const amountText=String(document.getElementById('verified-amount-'+id)?.value||'').trim();
+  const matched=!!document.getElementById('verified-check-'+id)?.checked;
+  if(!/^\d+$/.test(amountText)){msg('Kotak में वास्तव में जमा हुई पूरी रकम (₹) दर्ज करें।',true);return;}
+  verifiedAmountRupees=Number(amountText);
+  if(!Number.isSafeInteger(verifiedAmountRupees)||verifiedAmountRupees<=0){msg('जमा हुई रकम सही अंकों में दर्ज करें।',true);return;}
+  if(verifiedAmountRupees!==Number(expectedAmount)){msg('रकम का मिलान नहीं हुआ। अपेक्षित ₹'+Number(expectedAmount)+' है; Kotak स्टेटमेंट दोबारा जाँचें।',true);return;}
+  if(!matched){msg('Approve करने से पहले Kotak स्टेटमेंट में UTR और रकम का मिलान checkbox से confirm करें।',true);return;}
  }
- const note=prompt('नोट (वैकल्पिक):','');
- if(note===null)return;
  try{
   const body={status,note};
   if(status==='approved')body.verifiedAmountRupees=verifiedAmountRupees;
@@ -457,7 +457,7 @@ async function loadPayments(){ $('paymentsList').innerHTML='<div class="empty">P
   await loadPayments();
   await refreshAll(true);
  }catch(e){msg(e.message,true)}
-};
+}
 
 async function loadActivity(){
  const box=$('activityList'); if(!box)return; box.innerHTML='<div class="empty">Activity लोड हो रही है…</div>';
