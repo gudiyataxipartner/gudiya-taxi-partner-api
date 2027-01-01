@@ -521,7 +521,7 @@ const GUDIYA_ADMIN_UI_FILE = path.join(__dirname, "admin-ui.html");
 app.get("/admin-ui", (_req, res) => {
   try {
     const html = fs.readFileSync(GUDIYA_ADMIN_UI_FILE, "utf8");
-    if (html.length < 1000 || !/<html[\\s>]/i.test(html) ||
+    if (html.length < 1000 || !html.toLowerCase().includes("<html") ||
         !/Admin Control Center|Gudiya Taxi Partner/i.test(html)) {
       throw new Error("Bundled Admin UI did not pass HTML content validation");
     }
