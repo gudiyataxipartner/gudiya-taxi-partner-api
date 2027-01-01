@@ -48,7 +48,7 @@
  </div>
  <div id="userPerfResult" class="panel"></div>
 </section>
-<section id="view-payments" class="hidden"><div class="sectionhead"><h3>BharatPe UPI Payments</h3><button class="btn light small" id="paymentsRefresh">↻ Refresh</button></div><div class="message">Approve करने से पहले BharatPe/UPI statement में रकम और UTR जरूर मिलाएँ।</div><div id="paymentsList" class="list"></div></section><section id="view-activity" class="hidden"><div class="sectionhead"><h3>Admin Activity Log</h3><button class="btn light small" id="activityRefresh">↻ Refresh</button></div><div id="activityList" class="list"></div></section>
+<section id="view-payments" class="hidden"><div class="sectionhead"><h3>Kotak UPI Payments</h3><button class="btn light small" id="paymentsRefresh">↻ Refresh</button></div><div class="message">Approve करने से पहले Kotak बैंक/UPI स्टेटमेंट में UTR और जमा हुई रकम जरूर मिलाएँ।</div><div id="paymentsList" class="list"></div></section><section id="view-activity" class="hidden"><div class="sectionhead"><h3>Admin Activity Log</h3><button class="btn light small" id="activityRefresh">↻ Refresh</button></div><div id="activityList" class="list"></div></section>
 <section id="view-reports" class="hidden"><div class="sectionhead"><h3>Excel / CSV Reports</h3></div><div class="card panel"><p>मोबाइल में CSV रिपोर्ट डाउनलोड करें। इसे Excel या Google Sheets में खोल सकते हैं।</p><div class="row"><button class="btn" onclick="downloadReport('users')">Users CSV</button><button class="btn" onclick="downloadReport('duties')">Duties CSV</button><button class="btn" onclick="downloadReport('referrals')">Referrals CSV</button></div><p class="muted tiny">Reports में वही रिकॉर्ड आएँगे जो Admin API से लोड हुए हैं (अधिकतम 500)।</p></div></section>
 <div class="foot">Gudiya Taxi Partner • Secure Admin App • Admin App: 2-minute foreground / 5-minute background refresh • WhatsApp Inbox: हर 1 मिनट; phone queue handles uploads</div><section id="view-security" class="hidden"><div class="sectionhead"><h3>Security & Backup</h3><button class="btn light small" onclick="loadSecurity()">↻ Refresh</button></div><div class="card panel"><h4>Database Logical Backup</h4><p class="muted">Users, Duties, Membership, Payments, Documents metadata, Sessions और Audit Log का JSON export। संवेदनशील जानकारी है—इसे सुरक्षित रखें। यह managed PostgreSQL backup का विकल्प नहीं है।</p><button class="btn" onclick="downloadBackup()">Secure JSON Backup डाउनलोड</button></div><div class="card panel"><h4>Recent Login / Device Session History</h4><div id="securityList" class="list">लोड हो रहा है…</div></div></section></main></div>
 <script>
@@ -437,7 +437,27 @@ $('userPerfQuickRanges').addEventListener('click',event=>{
  }
 });
 resetUserPerformanceView(false);
-async function loadPayments(){ $('paymentsList').innerHTML='<div class="empty">Pending payments लोड हो रहे हैं…</div>';try{const d=await api('/api/admin/membership/payments/pending');if(!d.payments?.length){$('paymentsList').innerHTML='<div class="empty">कोई pending UPI payment नहीं है।</div>';return}$('paymentsList').innerHTML=d.payments.map(p=>`<article class="item"><div class="itemtop"><div><h4>₹${esc(p.amount_rupees)} · ${esc(p.plan_months)} महीने</h4><p>${esc(p.user_name||p.name||'—')} · ${esc(p.phone)} · Payment #${esc(p.id)}</p></div><span class="pill pending">Pending</span></div><div class="detailgrid"><div class="detail"><label>UTR / Transaction ID</label><b>${esc(p.utr)}</b></div><div class="detail"><label>Submitted</label><b>${esc(p.created_at?new Date(p.created_at).toLocaleString():'—')}</b></div></div><div class="itemactions"><button class="btn small" onclick="reviewPayment('${esc(p.id)}','approved')">Verify & Approve</button><button class="btn small red" onclick="reviewPayment('${esc(p.id)}','rejected')">Reject</button></div></article>`).join('')}catch(e){$('paymentsList').innerHTML=`<div class="empty">${esc(e.message)}</div>`}}$('paymentsRefresh').onclick=loadPayments;window.reviewPayment=async(id,status)=>{const note=prompt('BharatPe/UPI statement से UTR और amount verify करें। Note (optional):','Verified in BharatPe');if(note===null)return;if(status==='approved'&&!confirm('क्या आपने UTR और पूरी रकम बैंक/BharatPe रिकॉर्ड में verify कर ली है?'))return;try{const d=await api('/api/admin/membership/payments/'+encodeURIComponent(id)+'/review','POST',{status,note});msg(d.message||'Payment status update हुआ।');await loadPayments();await refreshAll(true)}catch(e){msg(e.message,true)}};
+async function loadPayments(){ $('paymentsList').innerHTML='<div class="empty">Pending payments लोड हो रहे हैं…</div>';try{const d=await api('/api/admin/membership/payments/pending');if(!d.payments?.length){$('paymentsList').innerHTML='<div class="empty">कोई pending UPI payment नहीं है।</div>';return}$('paymentsList').innerHTML=d.payments.map(p=>`<article class="item"><div class="itemtop"><div><h4>₹${esc(p.amount_rupees)} · ${esc(p.plan_months)} महीने</h4><p>${esc(p.user_name||p.name||'—')} · ${esc(p.phone)} · Payment #${esc(p.id)}</p></div><span class="pill pending">Pending</span></div><div class="detailgrid"><div class="detail"><label>UTR / Transaction ID</label><b>${esc(p.utr)}</b></div><div class="detail"><label>Submitted</label><b>${esc(p.created_at?new Date(p.created_at).toLocaleString():'—')}</b></div></div><div class="itemactions"><button class="btn small" onclick="reviewPayment('${esc(p.id)}','approved',${Number(p.amount_rupees)})">Verify & Approve</button><button class="btn small red" onclick="reviewPayment('${esc(p.id)}','rejected')">Reject</button></div></article>`).join('')}catch(e){$('paymentsList').innerHTML=`<div class="empty">${esc(e.message)}</div>`}}$('paymentsRefresh').onclick=loadPayments;window.reviewPayment=async(id,status,expectedAmount)=>{
+ let verifiedAmountRupees;
+ if(status==='approved'){
+  const entered=prompt('Kotak बैंक/UPI स्टेटमेंट में इस UTR पर वास्तव में जमा हुई पूरी रकम (₹) लिखें। अपेक्षित रकम ₹'+Number(expectedAmount)+' है। केवल बैंक रिकॉर्ड देखकर दर्ज करें।','');
+  if(entered===null)return;
+  if(!/^\\d+$/.test(entered.trim())){msg('Kotak में जमा हुई सही पूरी रकम लिखें।',true);return;}
+  verifiedAmountRupees=Number(entered.trim());
+  if(!Number.isSafeInteger(verifiedAmountRupees)||verifiedAmountRupees<=0){msg('जमा हुई रकम सही अंकों में लिखें।',true);return;}
+  if(!confirm('क्या Kotak रिकॉर्ड में इसी UTR पर ₹'+verifiedAmountRupees+' वास्तव में जमा हुए हैं?'))return;
+ }
+ const note=prompt('नोट (वैकल्पिक):','');
+ if(note===null)return;
+ try{
+  const body={status,note};
+  if(status==='approved')body.verifiedAmountRupees=verifiedAmountRupees;
+  const d=await api('/api/admin/membership/payments/'+encodeURIComponent(id)+'/review','POST',body);
+  msg(d.message||'Payment status update हुआ।');
+  await loadPayments();
+  await refreshAll(true);
+ }catch(e){msg(e.message,true)}
+};
 
 async function loadActivity(){
  const box=$('activityList'); if(!box)return; box.innerHTML='<div class="empty">Activity लोड हो रही है…</div>';
