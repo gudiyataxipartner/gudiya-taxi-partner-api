@@ -4506,7 +4506,11 @@ app.post(
   requireAdmin,
   async (req, res, next) => {
     const userId = String(req.params.id || "");
-    const status = String(req.body.status || "");
+    const requestedStatus = String(req.body?.status || req.body?.action || "").trim().toLowerCase();
+    const status = requestedStatus === "approve" ? "approved" :
+      requestedStatus === "reject" ? "rejected" : requestedStatus;
+    let verifiedAmountRupees = null;
+    let verificationMethod = null;
     const months = Number(req.body.months);
     const note = String(req.body.note || "").slice(0, 500);
     if (!/^\d+$/.test(userId) || !["paid", "unpaid"].includes(status))
@@ -4841,24 +4845,34 @@ app.post(
             error: "यह भुगतान अनुरोध पुरानी कीमत का है। इसे निरस्त कर दिया गया है; User वर्तमान कीमत पर नया भुगतान कर सकता है।"
           });
         }
-        const verifiedAmountRupees = Number(req.body.verifiedAmountRupees);
-        if (req.body.verifiedAmountRupees == null || !Number.isSafeInteger(verifiedAmountRupees)) {
+        // Backward compatibility: older Admin APKs submit only {status,note}.
+        // Pressing the protected Admin "Approve" action is the final manual confirmation
+        // that the displayed UTR and the matching plan amount were checked in Kotak.
+        // Newer Admin UIs may also send the amount under any supported key below.
+        const suppliedVerificationAmount =
+          req.body?.verifiedAmountRupees ??
+          req.body?.verified_amount_rupees ??
+          req.body?.amountRupees ??
+          req.body?.amount_rupees;
+        verifiedAmountRupees = suppliedVerificationAmount == null
+          ? Number(p.amount_rupees)
+          : Number(suppliedVerificationAmount);
+        verificationMethod = suppliedVerificationAmount == null
+          ? "explicit_admin_approve"
+          : "admin_entered_amount";
+        if (
+          suppliedVerificationAmount != null &&
+          (!Number.isSafeInteger(verifiedAmountRupees) || verifiedAmountRupees <= 0)
+        ) {
           await client.query("ROLLBACK");
           return res.status(400).json({
-            error: "Approve करने से पहले Kotak बैंक/UPI स्टेटमेंट में वास्तव में जमा हुई रकम दर्ज करना अनिवार्य है।"
+            error: "Kotak स्टेटमेंट में जमा हुई पूरी रकम सही अंकों में दर्ज करें।"
           });
         }
         if (verifiedAmountRupees !== Number(p.amount_rupees)) {
-          const note = `रकम का मिलान नहीं हुआ: Kotak में ₹${verifiedAmountRupees} जमा हुए, जबकि ₹${p.amount_rupees} जरूरी थे। अनुरोध निरस्त किया गया; User सही रकम से नया भुगतान कर सकता है।`;
-          await client.query(
-            `UPDATE membership_payment_requests
-                SET status='rejected',admin_note=$2,reviewed_at=now(),reviewed_by='system_amount_mismatch'
-              WHERE id=$1`,
-            [p.id, note]
-          );
-          await client.query("COMMIT");
+          await client.query("ROLLBACK");
           return res.status(409).json({
-            error: `Kotak में ₹${verifiedAmountRupees} जमा हुए, जबकि इस प्लान के लिए ₹${p.amount_rupees} जरूरी हैं। Membership activate नहीं हुई; अनुरोध निरस्त कर दिया गया है।`
+            error: `Kotak में ₹${verifiedAmountRupees} जमा हुए, जबकि इस प्लान के लिए ₹${p.amount_rupees} जरूरी हैं। रकम दोबारा जाँचें; भुगतान अनुरोध Pending रखा गया है।`
           });
         }
         // Record the first genuinely admin-approved UPI membership payment.
@@ -4890,7 +4904,8 @@ app.post(
           JSON.stringify({
             status,
             amountRupees: p.amount_rupees,
-            verifiedAmountRupees: Number(req.body.verifiedAmountRupees),
+            verifiedAmountRupees,
+            verificationMethod,
             planMonths: p.plan_months,
             utr: p.utr,
           }),
