@@ -1639,7 +1639,15 @@ function isWhatsAppAdvertisementMessage(value) {
     /(?:\b(?:single|solo)\s+(?:travell?er|passenger)\b|\b(?:large|big)\s+groups?\b|\ball\s+(?:the\s+)?major\s+tourist\s+destinations?\b|\btourist\s+destinations?\b|पर्यटन\s+स्थलों|यात्रियों\s+से\s+लेकर)/iu.test(message) &&
     !hasWhatsAppPickupDropLabels(message) &&
     !/\b(?:pickup|pick\s*up|drop)\s*[:=]/iu.test(message);
-  return isWhatsAppFinancialInvestmentPromotion(value) || automotiveServiceCampaign || explicitAdCopy || broadTravelServiceCampaign;
+  // Wholesale/retail product promotions can contain Hindi "से" phrases such as
+  // "प्राकृतिक सामग्री से निर्मित", which the route parser may mistake for pickup/drop.
+  // Ignore clear health/product sales copy only when no taxi/transport context exists.
+  const nonTransportRetailProductCampaign =
+    /(?:\b(?:wholesale|retailers?|distributors?|dealers?|products?|supplements?|herbal|medicine|capsules?|tablets?)\b|थोक|रिटेलर|रिटेल|उत्पाद(?:ों)?|माजून|गोली|दवा|औषधि)/iu.test(message) &&
+    /(?:प्राकृतिक सामग्री|स्वास्थ्य|तंदुरुस्ती|पुरुषों|महिलाओं|वैवाहिक जीवन|ऊर्जा|स्फूर्ति|वजन|शक्ति|\bwellness\b|\bhealth\b|\benergy\b|\bvitality\b|\bnutrition\b)/iu.test(message) &&
+    /(?:\b(?:wholesale|retail|sell|selling|purchase|buy|order|contact|call|distributor|dealer)\b|थोक|रिटेलर|रिटेल|प्राप्त करने|संपर्क|कॉल|ऑर्डर|खरीद|बिक्री)/iu.test(message) &&
+    !/(?:\b(?:taxi|cab|vehicle|car|driver|booking|pickup|drop|trip|duty|innova|ertiga|dzire|sedan|suv|tempo|traveller)\b|गाड़ी|गाड़ी|गाडी|वाहन|कार|टैक्सी|ड्राइवर|बुकिंग|ड्यूटी|पिकअप|ड्रॉप|यात्रा|राउंड\s*ट्रिप)/iu.test(message);
+  return isWhatsAppFinancialInvestmentPromotion(value) || automotiveServiceCampaign || explicitAdCopy || broadTravelServiceCampaign || nonTransportRetailProductCampaign;
 }
 
 function isWhatsAppDutyRequestMessage(value) {
