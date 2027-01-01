@@ -4506,11 +4506,7 @@ app.post(
   requireAdmin,
   async (req, res, next) => {
     const userId = String(req.params.id || "");
-    const requestedStatus = String(req.body?.status || req.body?.action || "").trim().toLowerCase();
-    const status = requestedStatus === "approve" ? "approved" :
-      requestedStatus === "reject" ? "rejected" : requestedStatus;
-    let verifiedAmountRupees = null;
-    let verificationMethod = null;
+    const status = String(req.body.status || "");
     const months = Number(req.body.months);
     const note = String(req.body.note || "").slice(0, 500);
     if (!/^\d+$/.test(userId) || !["paid", "unpaid"].includes(status))
@@ -4808,7 +4804,11 @@ app.post(
   "/api/admin/membership/payments/:id/review",
   requireAdmin,
   async (req, res, next) => {
-    const status = String(req.body.status || "");
+    const requestedStatus = String(req.body?.status || req.body?.action || "").trim().toLowerCase();
+    const status = requestedStatus === "approve" ? "approved" :
+      requestedStatus === "reject" ? "rejected" : requestedStatus;
+    let verifiedAmountRupees = null;
+    let verificationMethod = null;
     if (
       !/^[0-9]+$/.test(String(req.params.id)) ||
       !["approved", "rejected"].includes(status)
