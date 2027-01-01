@@ -2815,8 +2815,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     if (tm) {
       const rawHour = Number(tm[1]), minute = Number(tm[2]);
       let hour = rawHour;
-      const morningHint = /(सुबह|morning|subh|subah|\\bam\\b)/i.test(flat);
-      const eveningHint = /(शाम|रात|दोपहर|afternoon|evening|night|shaam|sham|raat|doper|dopahar|dupehar|dopar|dupar|noon|\\bpm\\b)/i.test(flat);
+      const morningHint = /(सुबह|morning|subh|subah|\bam\b)/i.test(flat);
+      const eveningHint = /(शाम|रात|दोपहर|afternoon|evening|night|shaam|sham|raat|doper|dopahar|dupehar|dopar|dupar|noon|\bpm\b)/i.test(flat);
       const indiaTodayForClock = getIndiaDutyTimeDefaults(now, 0).todayDate;
       const tomorrowHintForClock = /\b(?:tomorrow|tmrw|kal|cal)\b|कल|आने वाले कल/i.test(flat);
       const numericDateForClock = flat.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2}|\d{2})\b/);
@@ -2854,9 +2854,9 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
         if (tm) {
           const hour12 = Number(tm[1]) % 12;
           const minute = Number(tm[2]);
-          if (/(शाम|रात|दोपहर|afternoon|evening|night|doper|dopahar|dupehar|dopar|dupar|noon|\\bpm\\b)/i.test(flat)) {
+          if (/(शाम|रात|दोपहर|afternoon|evening|night|doper|dopahar|dupehar|dopar|dupar|noon|\bpm\b)/i.test(flat)) {
             parsed.dutyTime = String(hour12 + 12).padStart(2, "0") + ":" + tm[2];
-          } else if (/(सुबह|morning|\\bam\\b)/i.test(flat)) {
+          } else if (/(सुबह|morning|\bam\b)/i.test(flat)) {
             parsed.dutyTime = String(hour12).padStart(2, "0") + ":" + tm[2];
           } else {
             // No AM/PM was stated. Choose the next occurrence of this 12-hour
