@@ -624,8 +624,7 @@ const twoVehicleParsed = production.parseWhatsAppDutyForAutoPublish(
 assert.equal(twoVehicleParsed.pickupCity, "JAMMU");
 assert.equal(twoVehicleParsed.dropCity, "PATIALA");
 assert.equal(twoVehicleParsed.vehicleType, "Any Vehicle");
-assert.equal(twoVehicleParsed.dutyDate, "");
-assert.equal(twoVehicleParsed.dutyTime, "");
+assertDefaultSchedule(twoVehicleParsed, new Date("2026-12-11T12:40:00Z"), "future", "future");
 assert.equal(twoVehicleParsed.contactPhone, "6280543021");
 assert.equal(twoVehicleParsed.complete, true, JSON.stringify(twoVehicleParsed));
 
@@ -636,7 +635,7 @@ const hyphenatedRouteParsed = production.parseWhatsAppDutyForAutoPublish(
 assert.equal(hyphenatedRouteParsed.pickupCity, "JAMMU");
 assert.equal(hyphenatedRouteParsed.dropCity, "UNA");
 assert.equal(hyphenatedRouteParsed.vehicleType, "Ertiga");
-assert.equal(hyphenatedRouteParsed.dutyDate, "");
+assert.equal(hyphenatedRouteParsed.dutyDate, production.getIndiaDutyTimeDefaults(new Date("2026-12-11T12:40:00Z"), 30).todayDate);
 assert.equal(hyphenatedRouteParsed.dutyTime, "16:00");
 assert.equal(hyphenatedRouteParsed.complete, true, JSON.stringify(hyphenatedRouteParsed));
 
@@ -647,8 +646,7 @@ const dottedToParsed = production.parseWhatsAppDutyForAutoPublish(
 assert.equal(dottedToParsed.pickupCity, "Jaipur");
 assert.equal(dottedToParsed.dropCity, "Udaipur");
 assert.equal(dottedToParsed.vehicleType, "Sedan");
-assert.equal(dottedToParsed.dutyDate, "");
-assert.equal(dottedToParsed.dutyTime, "");
+assertDefaultSchedule(dottedToParsed, new Date("2026-12-11T12:40:00Z"), "future", "future");
 assert.equal(dottedToParsed.complete, true, JSON.stringify(dottedToParsed));
 
 const multiRouteVehicleOffer = "SEDAN DZIRE AVAILABLE FOR BOOKING\nAvailable Routes:\n1. Sonpur to Siwan\n2. Sonpur to Gopalganj\nअगर इन रूटों पर किसी को गाड़ी की जरूरत हो तो संपर्क करें। 7091207699";
@@ -724,8 +722,7 @@ assert.equal(puneIgatpuriParsed.pickupCity, "पुणे");
 assert.equal(puneIgatpuriParsed.dropCity, "इगतपुरी");
 assert.equal(puneIgatpuriParsed.vehicleType, "Ertiga");
 assert.equal(puneIgatpuriParsed.tripType, "one_way");
-assert.equal(puneIgatpuriParsed.dutyDate, "");
-assert.equal(puneIgatpuriParsed.dutyTime, "");
+assertDefaultSchedule(puneIgatpuriParsed, new Date("2026-12-12T07:22:00Z"), "future", "future");
 assert.equal(puneIgatpuriParsed.contactPhone, "9767557755");
 assert.equal(puneIgatpuriParsed.complete, true, JSON.stringify(puneIgatpuriParsed));
 
@@ -739,8 +736,7 @@ const delhiKishangarhParsed = production.parseWhatsAppDutyForAutoPublish(
 assert.equal(delhiKishangarhParsed.pickupCity, "दिल्ली एयरपोर्ट");
 assert.equal(delhiKishangarhParsed.dropCity, "किशनगढ़");
 assert.equal(delhiKishangarhParsed.vehicleType, "Any Vehicle");
-assert.equal(delhiKishangarhParsed.dutyDate, "");
-assert.equal(delhiKishangarhParsed.dutyTime, "");
+assertDefaultSchedule(delhiKishangarhParsed, new Date("2026-12-12T07:22:00Z"), "future", "future");
 assert.equal(delhiKishangarhParsed.contactPhone, "9636303049");
 assert.equal(delhiKishangarhParsed.complete, true, JSON.stringify(delhiKishangarhParsed));
 
