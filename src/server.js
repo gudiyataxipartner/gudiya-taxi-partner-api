@@ -4907,6 +4907,169 @@ app.get("/api/admin/referrals", requireAdmin, async (_req, res, next) => {
   }
 });
 
+// Per-user performance report: counts all duties posted in the selected IST window,
+// including terminal duties moved to admin_data_archive after the 48-hour retention period.
+app.get("/api/admin/user-performance", requireAdmin, async (req, res, next) => {
+  try {
+    res.set("Cache-Control", "no-store, max-age=0");
+    const userId = String(req.query.userId || "").trim();
+    const q = String(req.query.q || "").trim().slice(0, 80);
+
+    if (!userId) {
+      if (q.length < 2) {
+        return res.status(400).json({ error: "कम से कम 2 अक्षरों से User का नाम, मोबाइल या User ID खोजें।" });
+      }
+      const search = await pool.query(
+        `SELECT id, name, phone, created_at, referral_code
+         FROM users
+         WHERE COALESCE(name, '') ILIKE $1
+            OR COALESCE(phone, '') ILIKE $1
+            OR id::text = $2
+         ORDER BY created_at DESC, id DESC
+         LIMIT 30`,
+        ["%" + q + "%", q]
+      );
+      return res.json({ users: search.rows });
+    }
+
+    if (!/^\\d+$/.test(userId)) {
+      return res.status(400).json({ error: "User ID सही नहीं है।" });
+    }
+
+    const from = String(req.query.from || "").trim();
+    const to = String(req.query.to || "").trim();
+    const validDate = (value) => {
+      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+      const parsed = new Date(value + "T00:00:00.000Z");
+      return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+    };
+    if (!validDate(from) || !validDate(to)) {
+      return res.status(400).json({ error: "From और To में सही तारीख़ दर्ज करें।" });
+    }
+    if (from > to) {
+      return res.status(400).json({ error: "From तारीख़, To तारीख़ से पहले या समान होनी चाहिए।" });
+    }
+
+    const userResult = await pool.query(
+      `SELECT id, name, phone, created_at, referral_code, role_mode
+       FROM users WHERE id=$1 LIMIT 1`,
+      [userId]
+    );
+    if (!userResult.rowCount) {
+      return res.status(404).json({ error: "इस User ID का अकाउंट नहीं मिला।" });
+    }
+
+    const [dutySummary, dutyRows, referralSummary, referralRows] = await Promise.all([
+      pool.query(
+        `WITH relevant_duties AS (
+           SELECT d.status, d.source_type
+           FROM duties d
+           WHERE d.user_id=$1
+             AND d.created_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Kolkata')
+             AND d.created_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
+           UNION ALL
+           SELECT a.record_data->>'status' AS status,
+                  a.record_data->>'source_type' AS source_type
+           FROM admin_data_archive a
+           WHERE a.source_table='duties'
+             AND a.record_data->>'user_id'=$1::text
+             AND a.record_data->>'created_at' IS NOT NULL
+             AND (a.record_data->>'created_at')::timestamptz >= ($2::date::timestamp AT TIME ZONE 'Asia/Kolkata')
+             AND (a.record_data->>'created_at')::timestamptz < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
+             AND NOT EXISTS (
+               SELECT 1 FROM duties live
+               WHERE live.id::text=a.source_record_id
+             )
+         )
+         SELECT COUNT(*)::int AS total_duties,
+                COUNT(*) FILTER (WHERE status='open')::int AS open_duties,
+                COUNT(*) FILTER (WHERE status='accepted')::int AS accepted_duties,
+                COUNT(*) FILTER (WHERE status='booked')::int AS booked_duties,
+                COUNT(*) FILTER (WHERE status='expired')::int AS expired_duties,
+                COUNT(*) FILTER (WHERE status='completed')::int AS completed_duties,
+                COUNT(*) FILTER (WHERE status='cancelled')::int AS cancelled_duties,
+                COUNT(*) FILTER (WHERE source_type='whatsapp')::int AS whatsapp_duties
+         FROM relevant_duties`,
+        [userId, from, to]
+      ),
+      pool.query(
+        `WITH relevant_duties AS (
+           SELECT d.id::text AS duty_id, d.pickup_city, d.drop_city, d.vehicle_type,
+                  d.role_posted_as, d.duty_date, d.duty_time, d.status, d.source_type,
+                  d.created_at, false AS archived
+           FROM duties d
+           WHERE d.user_id=$1
+             AND d.created_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Kolkata')
+             AND d.created_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
+           UNION ALL
+           SELECT a.source_record_id AS duty_id,
+                  a.record_data->>'pickup_city' AS pickup_city,
+                  a.record_data->>'drop_city' AS drop_city,
+                  a.record_data->>'vehicle_type' AS vehicle_type,
+                  a.record_data->>'role_posted_as' AS role_posted_as,
+                  a.record_data->>'duty_date' AS duty_date,
+                  a.record_data->>'duty_time' AS duty_time,
+                  a.record_data->>'status' AS status,
+                  a.record_data->>'source_type' AS source_type,
+                  (a.record_data->>'created_at')::timestamptz AS created_at,
+                  true AS archived
+           FROM admin_data_archive a
+           WHERE a.source_table='duties'
+             AND a.record_data->>'user_id'=$1::text
+             AND a.record_data->>'created_at' IS NOT NULL
+             AND (a.record_data->>'created_at')::timestamptz >= ($2::date::timestamp AT TIME ZONE 'Asia/Kolkata')
+             AND (a.record_data->>'created_at')::timestamptz < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
+             AND NOT EXISTS (
+               SELECT 1 FROM duties live
+               WHERE live.id::text=a.source_record_id
+             )
+         )
+         SELECT * FROM relevant_duties
+         ORDER BY created_at DESC, duty_id DESC
+         LIMIT 1000`,
+        [userId, from, to]
+      ),
+      pool.query(
+        `SELECT COUNT(*)::int AS total_referrals,
+                COUNT(*) FILTER (WHERE referral_qualified_at IS NOT NULL)::int AS successful_referrals,
+                COUNT(*) FILTER (WHERE referral_qualified_at IS NULL)::int AS pending_referrals
+         FROM users
+         WHERE referred_by_user_id=$1
+           AND created_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Kolkata')
+           AND created_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')`,
+        [userId, from, to]
+      ),
+      pool.query(
+        `SELECT id, name, phone, created_at, referral_qualified_at
+         FROM users
+         WHERE referred_by_user_id=$1
+           AND created_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Kolkata')
+           AND created_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1000`,
+        [userId, from, to]
+      ),
+    ]);
+
+    return res.json({
+      user: userResult.rows[0],
+      period: { from, to, timezone: "Asia/Kolkata" },
+      duties: {
+        summary: dutySummary.rows[0] || {},
+        rows: dutyRows.rows,
+        rows_limited: Number(dutySummary.rows[0]?.total_duties || 0) > dutyRows.rows.length,
+      },
+      referrals: {
+        summary: referralSummary.rows[0] || {},
+        rows: referralRows.rows,
+        rows_limited: Number(referralSummary.rows[0]?.total_referrals || 0) > referralRows.rows.length,
+      },
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
 app.get("/api/admin/dashboard", requireAdmin, async (_req, res, next) => {
   try {
     res.set("Cache-Control", "no-store, max-age=0");
