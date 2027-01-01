@@ -442,7 +442,7 @@ async function loadPayments(){ $('paymentsList').innerHTML='<div class="empty">P
  if(status==='approved'){
   const entered=prompt('Kotak बैंक/UPI स्टेटमेंट में इस UTR पर वास्तव में जमा हुई पूरी रकम (₹) लिखें। अपेक्षित रकम ₹'+Number(expectedAmount)+' है। केवल बैंक रिकॉर्ड देखकर दर्ज करें।','');
   if(entered===null)return;
-  if(!/^\\d+$/.test(entered.trim())){msg('Kotak में जमा हुई सही पूरी रकम लिखें।',true);return;}
+  if(!/^\d+$/.test(entered.trim())){msg('Kotak में जमा हुई सही पूरी रकम लिखें।',true);return;}
   verifiedAmountRupees=Number(entered.trim());
   if(!Number.isSafeInteger(verifiedAmountRupees)||verifiedAmountRupees<=0){msg('जमा हुई रकम सही अंकों में लिखें।',true);return;}
   if(!confirm('क्या Kotak रिकॉर्ड में इसी UTR पर ₹'+verifiedAmountRupees+' वास्तव में जमा हुए हैं?'))return;
