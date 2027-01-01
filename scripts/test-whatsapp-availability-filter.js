@@ -60,6 +60,12 @@ assert.equal(production.parseWhatsAppDutyForAutoPublish(passengerRequest, "", no
 const passengerRequestNoContact = passengerRequest.replace(/7425995087/, "");
 assert.equal(production.getWhatsAppInboxMessageType(passengerRequestNoContact), "duty");
 assert.equal(production.getWhatsAppInboxInitialStatus(passengerRequestNoContact), "pending");
+// If the duty text has no contact, the actual WhatsApp sender number is used.
+const passengerRequestWithSenderFallback = production.parseWhatsAppDutyForAutoPublish(
+  passengerRequestNoContact, "9876543210", now
+);
+assert.equal(passengerRequestWithSenderFallback.contactPhone, "9876543210");
+assert.equal(passengerRequestWithSenderFallback.complete, true, JSON.stringify(passengerRequestWithSenderFallback));
 const numberedCityRoute = "Amritsar to Kharar2000 drop 7347633650";
 assert.equal(production.getWhatsAppInboxMessageType(numberedCityRoute), "duty");
 assert.equal(production.parseWhatsAppDutyForAutoPublish(numberedCityRoute, "", now).complete, true);
@@ -92,7 +98,8 @@ assert.equal(production.isWhatsAppMultiMessageNotification("16 messages from 6 c
 assert.equal(production.isWhatsAppMultiMessageNotification("30 messages from 7 chats", "Any body"), true);
 assert.equal(production.isWhatsAppMultiMessageNotification("Jaipur Taxi Group", bundledBody), true);
 assert.equal(production.isWhatsAppMultiMessageNotification("Jaipur Taxi Group", "Booking Jaipur to Delhi Sedan 9414212892"), false);
-const splitBundle = production.splitWhatsAppNotificationMessages("16 messages from 6 chats", "WhatsApp", "", bundledBody);
+const splitBundle = production.splitWhatsAppNotificationMessages("16 messages from 6 chats", "WhatsApp", "9876543210", bundledBody);
+assert.equal(splitBundle[0].senderPhone, "9876543210");
 assert.equal(splitBundle.length, 3);
 assert.equal(splitBundle[0].groupName, "Jaipur Travel Group");
 assert.equal(splitBundle[0].senderName, "Ramesh");
