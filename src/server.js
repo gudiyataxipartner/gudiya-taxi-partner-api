@@ -1337,6 +1337,8 @@ function normalizeWhatsAppMessageForDedup(value) {
   return String(value || "")
     .normalize("NFKC")
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    // Correct a common WhatsApp OCR/typing typo in route separators: "t0" means "to".
+    .replace(/\bt0\b/giu, "to")
     // Normalize emoji arrows used as city-to-city route separators.
     .replace(/[➡➝➞⟶]\uFE0F?/gu, "→")
     // WhatsApp may render REQUIRED as separated regional-indicator letters.
@@ -1692,6 +1694,11 @@ function isWhatsAppDutyRequestMessage(value) {
     structuredRoute &&
     (hasVehicle || extractUniqueIndianMobiles(message).length > 0) &&
     /\b(?:one[\s-]*way|one[\s-]*side|round[\s-]*trip|return(?:\s+trip)?|local|drop)\b|राउंड\s*ट्रिप|वन\s*वे|वन\s*साइड|ड्रॉप/i.test(message);
+  // Keep incomplete but clearly genuine route/vehicle requests for manual review,
+  // including posts that omit a contact number or use a shortened booking template.
+  const incompleteRouteDutyLead =
+    structuredRoute && hasVehicle &&
+    /\b(?:booking|bookings|drop|dropping|pickup|pick\s*up|duty|trip|urgent|requirement|required|need|needed)\b|बुकिंग|ड्रॉप|पिकअप|ड्यूटी|जरूरत|चाहिए|चाहिये/i.test(message);
   const urgentRouteVehicleRequest =
     structuredRoute &&
     /\b(?:urgent|urgently|arjent|arjnt|turant|tatkal|immediate|asap)\b|अर्जेंट|अर्जन्ट|તાત્કાલિક|અર્જન્ટ|તુરંત|तुरंत|तत्काल/i.test(message) &&
@@ -1720,7 +1727,7 @@ function isWhatsAppDutyRequestMessage(value) {
     /(?:kisi|koi)\s+(?:ki|ka|ke)?\s*(?:artika|ertiga|ertica|innova|dzire|sedan|suv|gadi|gaadi|vehicle|car|cab)[\s\S]{0,35}?khali\s+(?:ho|hai|h)\b/i.test(message) &&
     /\bdrop\b/i.test(message);
 
-  return requiredDuty || bookingDuty || bookingTripIntent || explicitRouteTripRequest || urgentRouteVehicleRequest || anyVehicleRequestedForRoute || vehicleWanted || dutyAvailable || urgentDuty || routeLead ||
+  return requiredDuty || bookingDuty || bookingTripIntent || explicitRouteTripRequest || incompleteRouteDutyLead || urgentRouteVehicleRequest || anyVehicleRequestedForRoute || vehicleWanted || dutyAvailable || urgentDuty || routeLead ||
     scheduledPassengerPickup || emptyVehicleDropRequest || routeVehicleContactLead || typoVehicleLead || (hasVehicle && structuredDuty);
 }
 function isWhatsAppMultiMessageNotification(groupName, messageText) {
@@ -1769,8 +1776,9 @@ function splitWhatsAppNotificationMessages(groupName, senderName, senderPhone, m
 function getWhatsAppInboxMessageType(value) {
   const message = normalizeWhatsAppMessageForDedup(value);
   if (!message) return "other";
-  if (isWhatsAppAvailableVehicleMessage(message)) return "available_vehicle";
+  // Genuine passenger/duty intent takes priority over generic availability wording.
   if (isWhatsAppDutyRequestMessage(message)) return "duty";
+  if (isWhatsAppAvailableVehicleMessage(message)) return "available_vehicle";
   return "other";
 }
 function getWhatsAppInboxInitialStatus(value) {
@@ -1778,7 +1786,10 @@ function getWhatsAppInboxInitialStatus(value) {
   if (!message) return "ignored";
   if (isWhatsAppAdvertisementMessage(value) || isWhatsAppCommercialVehiclePromotion(value)) return "ignored";
   const messageType = getWhatsAppInboxMessageType(value);
-  if (messageType === "duty" || messageType === "available_vehicle") return "pending";
+  if (messageType === "duty") return "pending";
+  // Empty/free vehicle supply offers are no longer a separate review branch.
+  // Genuine duty requests remain pending when they cannot be auto-published.
+  if (messageType === "available_vehicle") return "ignored";
 
   const standalonePromotion =
     /(?:google|गूगल).{0,40}(?:bookings?|बुकिंग).{0,30}(?:will\s+(?:come|arrive)|are\s+coming|आएगी|आएगा|आएंगे|आएंगी|मिलेगी|मिलेंगे)/i.test(message) ||
@@ -2378,6 +2389,8 @@ function formatWhatsAppDutyTimeAmPm(value) {
 
 function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()) {
   const original = String(raw || "").normalize("NFKC").replace(/ॐ(?=[\p{L}\p{M}])/gu, "ओं").replace(/[\u200B-\u200D\uFEFF]/g, "")
+    // Common OCR/typing substitution in route text.
+    .replace(/\bt0\b/giu, "to")
     .replace(/[➡➝➞⟶]\uFE0F?/gu, "→")
     .replace(/([^\s])\s*[.,;:]\s*(?:se|to|tu|से|થી|टु|टू)\s*[.,;:]?(?=\s|$)/giu, "$1 to ")
     .replace(/[०-९૦-૯]/gu, digit => {
