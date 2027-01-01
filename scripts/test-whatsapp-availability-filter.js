@@ -1229,8 +1229,6 @@ assert.equal(spacedPickupParsed.dutyDate, "");
 assert.equal(spacedPickupParsed.dutyTime, "");
 assert.equal(spacedPickupParsed.complete, true, JSON.stringify(spacedPickupParsed));
 
-console.log("WhatsApp import safety regression tests passed.");
-
 
 // A non-transport health-product wholesale/retail advertisement can contain
 // "सामग्री से निर्मित", which must never become a pickup-to-drop route.
@@ -1242,7 +1240,7 @@ const wellnessProductAdvertisement = [
   "शारीरिक ऊर्जा और स्फूर्ति बनाए रखने में सहायक",
   "थोक और रिटेलर में प्राप्त करने के लिए आज ही संपर्क करें",
   "कॉल करें: 9999999999"
-].join("\\n");
+].join("\n");
 assert.equal(production.isWhatsAppAdvertisementMessage(wellnessProductAdvertisement), true);
 assert.equal(production.isWhatsAppDutyRequestMessage(wellnessProductAdvertisement), false);
 assert.equal(production.getWhatsAppInboxMessageType(wellnessProductAdvertisement), "other");
@@ -1252,3 +1250,5 @@ const parsedWellnessAdvertisement = production.parseWhatsAppDutyForAutoPublish(
 );
 assert.equal(parsedWellnessAdvertisement.isDutyRequest, false);
 assert.equal(parsedWellnessAdvertisement.complete, false);
+
+console.log("WhatsApp import safety regression tests passed.");
