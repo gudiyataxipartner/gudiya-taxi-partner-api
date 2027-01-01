@@ -1688,8 +1688,8 @@ function isWhatsAppDutyRequestMessage(value) {
   // when they omit a vehicle model; missing contact details keep them in review.
   const passengerRequestRoute =
     structuredRoute &&
-    /\\brequest\\s+request\\b|\\btrip\\s+request\\b/i.test(message) &&
-    /\\b(?:round[\\s-]*trip|one[\\s-]*way|pickup|pick\\s*up|reporting|payment)\\b/i.test(message);
+    /\brequest\s+request\b|\btrip\s+request\b/i.test(message) &&
+    /\b(?:round[\s-]*trip|one[\s-]*way|pickup|pick\s*up|reporting|payment)\b/i.test(message);
   // Multi-stop booking requests must be retained for manual route review, not ignored.
   const bookingTripIntent =
     /\b(?:booking|bookings)\b/i.test(message) &&
