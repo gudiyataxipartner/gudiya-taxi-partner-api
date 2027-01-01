@@ -1293,6 +1293,15 @@ const explicit13Hundred = production.parseWhatsAppDutyForAutoPublish(
 );
 assert.equal(explicit13Hundred.dutyTime, "13:00");
 assert.equal(explicit13Hundred.dutyTimeAmPm, "01:00 PM");
+ 
+// A city name containing the letters "am" (Amritsar) must not force an AM clock.
+const amritsarAmbiguousClock = production.parseWhatsAppDutyForAutoPublish(
+  "REQUIRED\\nPickup: Amritsar\\nDrop: Delhi\\nVehicle: Sedan\\nTime: 2:00 baje\\nContact: 9414212892",
+  "", new Date("2027-01-01T07:18:30Z") // 12:48:30 PM IST
+);
+assert.equal(amritsarAmbiguousClock.complete, true, JSON.stringify(amritsarAmbiguousClock));
+assert.equal(amritsarAmbiguousClock.dutyTime, "14:00");
+assert.equal(amritsarAmbiguousClock.dutyTimeAmPm, "02:00 PM");
 
 const afterIndiaMidnightDefault = production.parseWhatsAppDutyForAutoPublish(
   "REQUIRED SEDAN\nPickup: Jaipur\nDrop: Delhi\nContact: 9414212892",
