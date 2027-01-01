@@ -1677,7 +1677,7 @@ function isWhatsAppDutyRequestMessage(value) {
   const dutyAvailable = /\b(?:duty|trip|booking)\s+(?:is\s+)?(?:available|uplabdh)\b|\b(?:duty|trip)\s+mil\s+(?:rahi|rhi)\s+hai\b|(?:ड्यूटी|काम)\s*(?:उपलब्ध|मिल रही)\s*(?:है)?/i.test(message);
   const structuredRoute =
     hasWhatsAppPickupDropLabels(message) ||
-    /(?:^|[^\p{L}\p{N}])[\p{L}][\p{L}\p{M} .'-]{1,45}(?:\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू)\s+|\s*(?:->|→|➜)\s*)[\p{L}][\p{L}\p{M}\p{N} .'-]{1,65}(?=\s|$|[,;])/iu.test(message);
+    /(?:^|[^\p{L}\p{N}])[\p{L}][\p{L}\p{M} .'-]{1,45}(?:\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू)\s+|\s*(?:->|→|➜)\s*)[\p{L}][\p{L}\p{M}\p{N} .'-]{1,65}(?=\s|$|[,;]|[^\p{L}\p{N}])/iu.test(message);
   // Route + recognizable vehicle + contact is a duty lead without needing a format keyword.
   // Supply/availability announcements have already been filtered above.
   const routeVehicleContactLead = structuredRoute && hasVehicle && extractUniqueIndianMobiles(message).length > 0;
