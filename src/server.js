@@ -4877,20 +4877,72 @@ app.get("/api/admin/user-performance", requireAdmin, async (req, res, next) => {
     const q = String(req.query.q || "").trim().slice(0, 80);
 
     if (!userId) {
-      if (q.length < 2) {
-        return res.status(400).json({ error: "कम से कम 2 अक्षरों से User का नाम, मोबाइल या User ID खोजें।" });
+      const membershipType = String(req.query.membershipType || "all").trim();
+      const allowedMembershipTypes = ["all", "actual_paid", "manual_paid", "paid_admin", "referral_reward", "unpaid"];
+      if (!allowedMembershipTypes.includes(membershipType)) {
+        return res.status(400).json({ error: "Membership Type सही नहीं है।" });
       }
+      if (q.length === 1 || (!q && membershipType === "all")) {
+        return res.status(400).json({ error: "नाम / मोबाइल के कम से कम 2 अक्षर लिखें या Membership Type चुनें।" });
+      }
+      const limit = Math.min(200, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
+      const offset = Math.max(0, Number.parseInt(req.query.offset, 10) || 0);
       const search = await pool.query(
-        `SELECT id, name, phone, created_at, referral_code
-         FROM users
-         WHERE COALESCE(name, '') ILIKE $1
-            OR COALESCE(phone, '') ILIKE $1
-            OR id::text = $2
-         ORDER BY created_at DESC, id DESC
-         LIMIT 30`,
-        ["%" + q + "%", q]
+        `WITH categorized_users AS (
+           SELECT u.id, u.name, u.phone, u.created_at, u.referral_code,
+             CASE
+               WHEN lower(trim(o.status::text))='unpaid' THEN 'unpaid'
+               WHEN EXISTS (
+                 SELECT 1 FROM subscriptions admin_paid_as_admin
+                 WHERE admin_paid_as_admin.user_id=u.id
+                   AND lower(trim(admin_paid_as_admin.provider))='admin_paid_as_admin'
+                   AND lower(trim(admin_paid_as_admin.status))='active'
+                   AND admin_paid_as_admin.current_period_end>now()
+               ) THEN 'paid_admin'
+               WHEN lower(trim(o.status::text))='paid' OR EXISTS (
+                 SELECT 1 FROM subscriptions manual_paid
+                 WHERE manual_paid.user_id=u.id
+                   AND lower(trim(manual_paid.provider))='admin_extension'
+                   AND lower(trim(manual_paid.status))='active'
+                   AND manual_paid.current_period_end>now()
+               ) THEN 'manual_paid'
+               WHEN EXISTS (
+                 SELECT 1 FROM subscriptions actual_paid
+                 WHERE actual_paid.user_id=u.id
+                   AND lower(trim(actual_paid.provider))='manual_upi'
+                   AND lower(trim(actual_paid.status))='active'
+                   AND actual_paid.current_period_end>now()
+                   AND actual_paid.provider_payment_id IS NOT NULL
+                   AND length(trim(actual_paid.provider_payment_id))>0
+               ) THEN 'actual_paid'
+               WHEN EXISTS (
+                 SELECT 1 FROM subscriptions referral_paid
+                 WHERE referral_paid.user_id=u.id
+                   AND lower(trim(referral_paid.provider))='referral_reward'
+                   AND lower(trim(referral_paid.status))='active'
+                   AND referral_paid.current_period_end>now()
+               ) THEN 'referral_reward'
+               ELSE 'unpaid'
+             END AS membership_type
+           FROM users u
+           LEFT JOIN admin_membership_overrides o ON o.user_id=u.id
+         )
+         SELECT * FROM categorized_users
+         WHERE ($1::text='' OR COALESCE(name,'') ILIKE '%'||$1::text||'%'
+             OR COALESCE(phone,'') ILIKE '%'||$1::text||'%'
+             OR id::text=$1::text)
+           AND ($2::text='all' OR membership_type=$2::text)
+         ORDER BY id DESC
+         LIMIT $3 OFFSET $4`,
+        [q, membershipType, limit + 1, offset]
       );
-      return res.json({ users: search.rows });
+      const hasMore = search.rows.length > limit;
+      const users = hasMore ? search.rows.slice(0, limit) : search.rows;
+      return res.json({
+        users,
+        pagination: { limit, offset, nextOffset: offset + users.length, hasMore },
+        filters: { q, membershipType },
+      });
     }
 
     if (!/^\d+$/.test(userId)) {
@@ -4912,8 +4964,43 @@ app.get("/api/admin/user-performance", requireAdmin, async (req, res, next) => {
     }
 
     const userResult = await pool.query(
-      `SELECT id, name, phone, created_at, referral_code, role_mode
-       FROM users WHERE id=$1 LIMIT 1`,
+      `SELECT u.id, u.name, u.phone, u.created_at, u.referral_code, u.role_mode,
+         CASE
+           WHEN lower(trim(o.status::text))='unpaid' THEN 'unpaid'
+           WHEN EXISTS (
+             SELECT 1 FROM subscriptions admin_paid_as_admin
+             WHERE admin_paid_as_admin.user_id=u.id
+               AND lower(trim(admin_paid_as_admin.provider))='admin_paid_as_admin'
+               AND lower(trim(admin_paid_as_admin.status))='active'
+               AND admin_paid_as_admin.current_period_end>now()
+           ) THEN 'paid_admin'
+           WHEN lower(trim(o.status::text))='paid' OR EXISTS (
+             SELECT 1 FROM subscriptions manual_paid
+             WHERE manual_paid.user_id=u.id
+               AND lower(trim(manual_paid.provider))='admin_extension'
+               AND lower(trim(manual_paid.status))='active'
+               AND manual_paid.current_period_end>now()
+           ) THEN 'manual_paid'
+           WHEN EXISTS (
+             SELECT 1 FROM subscriptions actual_paid
+             WHERE actual_paid.user_id=u.id
+               AND lower(trim(actual_paid.provider))='manual_upi'
+               AND lower(trim(actual_paid.status))='active'
+               AND actual_paid.current_period_end>now()
+               AND actual_paid.provider_payment_id IS NOT NULL
+               AND length(trim(actual_paid.provider_payment_id))>0
+           ) THEN 'actual_paid'
+           WHEN EXISTS (
+             SELECT 1 FROM subscriptions referral_paid
+             WHERE referral_paid.user_id=u.id
+               AND lower(trim(referral_paid.provider))='referral_reward'
+               AND lower(trim(referral_paid.status))='active'
+               AND referral_paid.current_period_end>now()
+           ) THEN 'referral_reward'
+           ELSE 'unpaid'
+         END AS membership_type
+       FROM users u LEFT JOIN admin_membership_overrides o ON o.user_id=u.id
+       WHERE u.id=$1 LIMIT 1`,
       [userId]
     );
     if (!userResult.rowCount) {
