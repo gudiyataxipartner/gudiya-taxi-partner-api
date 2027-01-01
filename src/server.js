@@ -4893,7 +4893,7 @@ app.get("/api/admin/user-performance", requireAdmin, async (req, res, next) => {
       return res.json({ users: search.rows });
     }
 
-    if (!/^\\d+$/.test(userId)) {
+    if (!/^\d+$/.test(userId)) {
       return res.status(400).json({ error: "User ID सही नहीं है।" });
     }
 
