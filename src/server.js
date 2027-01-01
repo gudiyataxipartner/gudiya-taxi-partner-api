@@ -2399,6 +2399,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
   const original = String(raw || "").normalize("NFKC").replace(/ॐ(?=[\p{L}\p{M}])/gu, "ओं").replace(/[\u200B-\u200D\uFEFF]/g, "")
     // Common OCR/typing substitution in route text.
     .replace(/\bt0\b/giu, "to")
+    // WhatsApp posts often decorate route and vehicle words with repeated underscores.
+    .replace(/_{2,}/g, " ")
     .replace(/[➡➝➞⟶]\uFE0F?/gu, "→")
     .replace(/([^\s])\s*[.,;:]\s*(?:se|to|tu|से|થી|टु|टू)\s*[.,;:]?(?=\s|$)/giu, "$1 to ")
     .replace(/[०-९૦-૯]/gu, digit => {
@@ -2459,8 +2461,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     }
     return "";
   };
-  const pickupLabel = findLabeledPlace(/^(?:pickup(?:[\s_-]*(?:city|location))?|pick[\s_-]*up|pikup|pikap|pickap|pikaap|from)(?:\s*[:=_\-–—➖]+\s*|\s+)(.*)$/i);
-  const dropLabel = findLabeledPlace(/^(?:drop(?:ping)?(?:[\s_-]*(?:city|location))?|destination|to)(?:\s*[:=_\-–—➖]+\s*|\s+)(.*)$/i);
+  const pickupLabel = findLabeledPlace(/^(?:pickup(?:[\s_-]*(?:city|location))?|pick[\s_-]*up|pikup|pikap|pickap|pikaap|from)(?:\s*[:=._\-–—➖]+\s*|\s+)(.*)$/i);
+  const dropLabel = findLabeledPlace(/^(?:drop(?:ping)?(?:[\s_-]*(?:city|location))?|destination|to)(?:\s*[:=._\-–—➖]+\s*|\s+)(.*)$/i);
   if (isPlausiblePlace(pickupLabel) && isPlausiblePlace(dropLabel)) {
     parsed.pickupCity = pickupLabel;
     parsed.dropCity = dropLabel;
@@ -2484,6 +2486,27 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
       }
     }
   }
+  // Multi-day itinerary posts may place the final drop after stay/local notes,
+  // e.g. "Ayodhya se ... stay ... next day Lucknow drop".
+  if (!parsed.pickupCity || !parsed.dropCity) {
+    const hasMultiDayItinerary =
+      /\b(?:stay|local|next\s+day|last\s+day|day\s+\d+|\d+\s*(?:days?|din))\b/i.test(flat);
+    const itineraryPickup = flat.match(
+      /^([\p{L}\p{M}][\p{L}\p{M} .'-]{1,40}?)\s+(?:se|से)\s+/iu
+    );
+    const itineraryDrop =
+      flat.match(/(?:next\s+day|last\s+day|day\s+\d+)\s+([\p{L}\p{M}][\p{L}\p{M} .'-]{1,40}?)\s+(?:drop|dropping)\b/iu) ||
+      flat.match(/(?:tomorrow|kal)\s+([\p{L}\p{M}][\p{L}\p{M} .'-]{1,40}?)\s+(?:drop|dropping)\b/iu);
+    if (hasMultiDayItinerary && itineraryPickup && itineraryDrop) {
+      const candidatePickup = cleanPlace(itineraryPickup[1]);
+      const candidateDrop = cleanPlace(itineraryDrop[1]);
+      if (isPlausiblePlace(candidatePickup) && isPlausiblePlace(candidateDrop)) {
+        parsed.pickupCity = candidatePickup;
+        parsed.dropCity = candidateDrop;
+      }
+    }
+  }
+
   // Some group templates put the entire route on the Pickup line:
   // "Pickup: Patna Bakarganj To Kolkata Airport Drop".
   if (!parsed.pickupCity || !parsed.dropCity) {
@@ -2997,9 +3020,8 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
     const hasParsedTime = Boolean(parsed.dutyTime);
     if (!parsed.dutyTime) parsed.dutyTime = defaults.futureTime;
     if (!parsed.dutyDate) {
-      // A stated clock without a date belongs to today's India date. When both
-      // fields are missing, use the date alongside the +30-minute default clock.
-      parsed.dutyDate = hasParsedTime ? defaults.todayDate : defaults.futureDate;
+      // Missing date always defaults to today's India date, even if the +30-minute time crosses midnight.
+      parsed.dutyDate = defaults.todayDate;
     }
   }
   parsed.dutyTimeAmPm = formatWhatsAppDutyTimeAmPm(parsed.dutyTime);
@@ -3027,7 +3049,7 @@ async function autoPublishWhatsAppInboxDuty(inboxId, parsed, adminName) {
       return { published: false, reason: "multi_message_notification" };
     }
     if (isWhatsAppAvailableVehicleMessage(source.message_text)) { await client.query("ROLLBACK"); open = false; return { published: false, reason: "availability_only" }; }
-    if (!isWhatsAppDutyRequestMessage(source.message_text) || !contactPhone) {
+    if (!parsed.isDutyRequest || !contactPhone) {
       await client.query("ROLLBACK"); open = false; return { published: false, reason: "incomplete_or_not_a_request" };
     }
     const vendor = await client.query("SELECT id FROM users WHERE right(regexp_replace(COALESCE(phone,''),'[^0-9]','','g'),10)=$1 AND role_mode IN ('vendor','both') LIMIT 2", [vendorPhone]);
@@ -3285,7 +3307,7 @@ app.post("/api/admin/whatsapp-duties/:id/publish", requireAdmin, async(req,res,n
     const dateCheck = rawDutyDate ? new Date(rawDutyDate + "T00:00:00.000Z") : null;
     const validDutyDate = Boolean(rawDutyDate && /^20\d{2}-\d{2}-\d{2}$/.test(rawDutyDate) &&
       dateCheck && !Number.isNaN(dateCheck.getTime()) && dateCheck.toISOString().slice(0,10) === rawDutyDate);
-    const dutyDate = validDutyDate ? rawDutyDate : (validDutyTime ? scheduleDefaults.todayDate : scheduleDefaults.futureDate);
+    const dutyDate = validDutyDate ? rawDutyDate : scheduleDefaults.todayDate;
     const payoutText = b.payoutRupees == null ? "" : String(b.payoutRupees).trim();
     const payout = payoutText === "" ? null : Math.round(Number(payoutText) * 100);
     if (payout !== null && (!Number.isFinite(payout) || payout < 0 || payout > 100000000))
