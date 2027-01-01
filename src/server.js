@@ -2562,7 +2562,11 @@ function parseWhatsAppDutyForAutoPublish(raw, senderPhone = "", now = new Date()
       }
     }
     for(const rawLine of routeCandidateLines){
-      const routeLine=rawLine.replace(/\s+(?:drop|dropping|ड्रॉप|ड्राप|डरोप)\s*$/iu,"").trim();
+      const routeLine=rawLine
+        .replace(/\s+(?:drop|dropping|ड्रॉप|ड्राप|डरोप)\b[\s\S]*$/iu,"")
+        .replace(/^[\s.,;:|_\-–—]+/u,"")
+        .replace(/^(?:urgent|urgently|immediate|asap|turant|tatkal)\s+/iu,"")
+        .trim();
       const routeMatch=routeLine.match(/^([\p{L}\p{M}][\p{L}\p{M} .'-]{1,54}?)\s+(?:to\.?|tu|से|se|થી|ટુ|ટૂ|टू|->|→|➜)\s+([\p{L}\p{M}][\p{L}\p{M} .'-]{1,70}?)$/iu);
       if(!routeMatch)continue;
       const p=cleanPlace(routeMatch[1]);
