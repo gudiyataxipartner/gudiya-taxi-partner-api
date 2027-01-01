@@ -52,6 +52,18 @@ const incompleteBookingNoContact = "Booking Booking\\nPickup: Ujjain Sindhi Colo
 assert.equal(production.getWhatsAppInboxMessageType(incompleteBookingNoContact), "duty");
 assert.equal(production.getWhatsAppInboxInitialStatus(incompleteBookingNoContact), "pending");
 
+// Passenger "Request Request" templates and route names with attached digits are genuine duties.
+const passengerRequest = "Request Request \\n\\n📍Bhilwara to Delhi📍\\n\\nRound trip\\n\\nToday pickup time 10:00 AM\\n\\nPayment 11600+Toll\\n\\nInterested candidates WhatsApp me 7425995087";
+assert.equal(production.getWhatsAppInboxMessageType(passengerRequest), "duty");
+assert.equal(production.getWhatsAppInboxInitialStatus(passengerRequest), "pending");
+assert.equal(production.parseWhatsAppDutyForAutoPublish(passengerRequest, "", now).complete, true);
+const passengerRequestNoContact = passengerRequest.replace(/7425995087/, "");
+assert.equal(production.getWhatsAppInboxMessageType(passengerRequestNoContact), "duty");
+assert.equal(production.getWhatsAppInboxInitialStatus(passengerRequestNoContact), "pending");
+const numberedCityRoute = "Amritsar to Kharar2000 drop 7347633650";
+assert.equal(production.getWhatsAppInboxMessageType(numberedCityRoute), "duty");
+assert.equal(production.parseWhatsAppDutyForAutoPublish(numberedCityRoute, "", now).complete, true);
+
 const bitcoinInvestmentSpam = [
   "INDIA BITCOIN TRADING INVESTMENT COMPANY",
   "This platform has really helped many people during this pandemic; people have invested and are making good profits",
