@@ -3991,7 +3991,7 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
                   WHEN source_type='whatsapp' AND duty_date IS NULL THEN INTERVAL '1 hour'
                   ELSE INTERVAL '1 hour'
                 END)
-          ) AS is_expired
+          ) AS is_overdue
          FROM duties WHERE id=$1 FOR UPDATE`,
         [id]
       );
@@ -4000,17 +4000,15 @@ app.post("/api/duties/:id/accept", requireAuth, async (req, res, next) => {
         return res.status(404).json({ error: "ड्यूटी नहीं मिली" });
       }
       const duty = found.rows[0];
-      if (duty.is_expired === true && ["open","accepted"].includes(duty.status)) {
-        const expired = await client.query(
-          "UPDATE duties SET status=CASE WHEN accepted_by_user_id IS NULL THEN 'expired' ELSE 'booked' END, auto_booked_at=COALESCE(auto_booked_at,now()) WHERE id=$1 AND status IN ('open','accepted') RETURNING id,status",
+      if (duty.is_overdue === true && ["open","accepted"].includes(duty.status)) {
+        const booked = await client.query(
+          "UPDATE duties SET status='booked', auto_booked_at=COALESCE(auto_booked_at,now()) WHERE id=$1 AND status IN ('open','accepted') RETURNING id,status",
           [id]
         );
         await client.query("COMMIT");
-        if (expired.rowCount) broadcastDutyUpdate();
+        if (booked.rowCount) broadcastDutyUpdate();
         return res.status(409).json({
-          error: expired.rows[0]?.status === 'booked'
-            ? "ड्यूटी का समय निकल चुका है और पहले से स्वीकार की गई थी, इसलिए Booked रखी गई है।"
-            : "ड्यूटी का निर्धारित समय निकल चुका है। किसी ने स्वीकार नहीं किया था, इसलिए इसे Expired रखा गया है।",
+          error: "ड्यूटी का निर्धारित समय निकल चुका है, इसलिए इसे Booked रखा गया है।",
         });
       }
       if (String(duty.user_id) === String(req.auth.user_id)) {
@@ -5100,13 +5098,13 @@ app.get("/api/admin/user-performance", requireAdmin, async (req, res, next) => {
     const [dutySummary, dutyRows, referralSummary, referralRows] = await Promise.all([
       pool.query(
         `WITH relevant_duties AS (
-           SELECT d.status, d.source_type
+           SELECT CASE WHEN d.status='expired' THEN 'booked' ELSE d.status END AS status, d.source_type
            FROM duties d
            WHERE d.user_id=$1
              AND d.created_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Kolkata')
              AND d.created_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
            UNION ALL
-           SELECT a.record_data->>'status' AS status,
+           SELECT CASE WHEN a.record_data->>'status'='expired' THEN 'booked' ELSE a.record_data->>'status' END AS status,
                   a.record_data->>'source_type' AS source_type
            FROM admin_data_archive a
            WHERE a.source_table='duties'
@@ -5123,7 +5121,6 @@ app.get("/api/admin/user-performance", requireAdmin, async (req, res, next) => {
                 COUNT(*) FILTER (WHERE status='open')::int AS open_duties,
                 COUNT(*) FILTER (WHERE status='accepted')::int AS accepted_duties,
                 COUNT(*) FILTER (WHERE status='booked')::int AS booked_duties,
-                COUNT(*) FILTER (WHERE status='expired')::int AS expired_duties,
                 COUNT(*) FILTER (WHERE status='completed')::int AS completed_duties,
                 COUNT(*) FILTER (WHERE status='cancelled')::int AS cancelled_duties,
                 COUNT(*) FILTER (WHERE source_type='whatsapp')::int AS whatsapp_duties
@@ -5133,7 +5130,7 @@ app.get("/api/admin/user-performance", requireAdmin, async (req, res, next) => {
       pool.query(
         `WITH relevant_duties AS (
            SELECT d.id::text AS duty_id, d.pickup_city, d.drop_city, d.vehicle_type,
-                  d.role_posted_as, d.duty_date::text AS duty_date, d.duty_time::text AS duty_time, d.status, d.source_type,
+                  d.role_posted_as, d.duty_date::text AS duty_date, d.duty_time::text AS duty_time, CASE WHEN d.status='expired' THEN 'booked' ELSE d.status END AS status, d.source_type,
                   d.created_at, false AS archived
            FROM duties d
            WHERE d.user_id=$1
@@ -5147,7 +5144,7 @@ app.get("/api/admin/user-performance", requireAdmin, async (req, res, next) => {
                   a.record_data->>'role_posted_as' AS role_posted_as,
                   a.record_data->>'duty_date' AS duty_date,
                   a.record_data->>'duty_time' AS duty_time,
-                  a.record_data->>'status' AS status,
+                  CASE WHEN a.record_data->>'status'='expired' THEN 'booked' ELSE a.record_data->>'status' END AS status,
                   a.record_data->>'source_type' AS source_type,
                   (a.record_data->>'created_at')::timestamptz AS created_at,
                   true AS archived
@@ -5234,8 +5231,6 @@ app.get("/api/admin/dashboard", requireAdmin, async (_req, res, next) => {
         COUNT(*) FILTER (WHERE status='open')::int AS open,
         COUNT(*) FILTER (WHERE status='accepted')::int AS accepted,
         COUNT(*) FILTER (WHERE status IN ('booked','expired'))::int AS booked,
-        COUNT(*) FILTER (WHERE status='booked')::int AS booked_only,
-        COUNT(*) FILTER (WHERE status='expired')::int AS expired,
         COUNT(*) FILTER (WHERE status='completed')::int AS completed,
         COUNT(*) FILTER (WHERE status='cancelled')::int AS cancelled FROM duties`),
       pool.query(
@@ -5246,13 +5241,13 @@ app.get("/api/admin/dashboard", requireAdmin, async (_req, res, next) => {
           AND s.status='active' AND s.current_period_end>now()
           AND (s.provider='referral_reward' OR s.provider='admin_extension' OR s.provider='admin_paid_as_admin' OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL)))
           THEN 'paid' ELSE 'unpaid' END)='paid'`),
-      pool.query(`SELECT COUNT(*) FILTER(WHERE created_at>=date_trunc('day',now()))::int AS today,
+      pool.query(`SELECT COUNT(*) FILTER(WHERE created_at>=((date_trunc('day',now() AT TIME ZONE 'Asia/Kolkata')) AT TIME ZONE 'Asia/Kolkata'))::int AS today,
         COUNT(*) FILTER(WHERE created_at>=now()-interval '7 days')::int AS last7days,
         COUNT(*) FILTER(WHERE created_at>=now()-interval '30 days')::int AS last30days FROM users`),
-      pool.query(`SELECT COUNT(*) FILTER(WHERE created_at>=date_trunc('day',now()))::int AS today,
+      pool.query(`SELECT COUNT(*) FILTER(WHERE created_at>=((date_trunc('day',now() AT TIME ZONE 'Asia/Kolkata')) AT TIME ZONE 'Asia/Kolkata'))::int AS today,
         COUNT(*) FILTER(WHERE created_at>=now()-interval '7 days')::int AS last7days,
         COUNT(*) FILTER(WHERE created_at>=now()-interval '30 days')::int AS last30days FROM duties`),
-      pool.query(`SELECT COUNT(*) FILTER(WHERE created_at>=date_trunc('day',now()))::int AS today,
+      pool.query(`SELECT COUNT(*) FILTER(WHERE created_at>=((date_trunc('day',now() AT TIME ZONE 'Asia/Kolkata')) AT TIME ZONE 'Asia/Kolkata'))::int AS today,
         COUNT(*) FILTER(WHERE created_at>=now()-interval '7 days')::int AS last7days,
         COUNT(*) FILTER(WHERE created_at>=now()-interval '30 days')::int AS last30days FROM membership_payment_requests`),
     ]);
@@ -5729,7 +5724,7 @@ app.get(
     res.set("Cache-Control", "no-store, max-age=0");
     const q = String(req.query.q || "").trim().slice(0, 100);
     const requestedStatus = String(req.query.status || "all");
-    const status = ["all", "open", "accepted", "booked", "expired", "completed", "cancelled"].includes(requestedStatus)
+    const status = ["all", "open", "accepted", "booked", "completed", "cancelled"].includes(requestedStatus)
       ? requestedStatus : "all";
     const requestedRole = String(req.query.role || "all");
     const role = ["all", "driver", "vendor"].includes(requestedRole) ? requestedRole : "all";
@@ -5772,7 +5767,7 @@ app.get(
 // Admin membership extension, audit trail, security view, in-app notifications and CSV exports.
 app.post( "/api/admin/users/:id/membership-extend", requireAdmin, async (req, res, next) => { const userId = String(req.params.id || ""), months = Number(req.body.months), note = String(req.body.note || "").slice(0, 500); if (!/^\d+$/.test(userId) || ![1, 3, 6, 12].includes(months)) return res .status(400) .json({ error: "User ID या अवधि सही नहीं है (1, 3, 6, 12 महीने)।" }); const client = await pool.connect(); try { await client.query("BEGIN"); const user = await client.query( "SELECT id FROM users WHERE id=$1 FOR UPDATE", [userId] ); if (!user.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "User नहीं मिला" }); } const sub = await client.query( `INSERT INTO subscriptions(user_id,provider,plan_months,amount_rupees,status,current_period_end) VALUES($1,'admin_extension',$2,NULL,'active',GREATEST(now(),COALESCE((SELECT MAX(current_period_end) FROM subscriptions WHERE user_id=$1 AND status='active' AND current_period_end>now()),now()))+($2::integer * interval '1 month')) RETURNING id,current_period_end`, [userId, months] ); await client.query( "DELETE FROM admin_membership_overrides WHERE user_id=$1", [userId] ); await client.query( `INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES('admin_membership_extended','user',$1,$2)`, [ userId, JSON.stringify({ months, note, admin: req.admin?.username || "admin-api-key", }), ] ); await client.query("COMMIT"); void sendPushToUserIds( [userId], "Membership बढ़ाई गई", `आपकी सदस्यता ${months} महीने बढ़ा दी गई है।`, { type: "membership_extended", months } ); res.json({ ok: true, months, expiresAt: sub.rows[0].current_period_end, message: "Membership अवधि बढ़ा दी गई।", }); } catch (e) { await client.query("ROLLBACK").catch(() => {}); next(e); } finally { client.release(); } } ); app.get("/api/admin/activity", requireAdmin, async (req, res, next) => { try { const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100)); const r = await pool.query( "SELECT id,action,subject_type,subject_id,details,created_at FROM audit_log ORDER BY created_at DESC LIMIT $1", [limit] ); res.json({ activities: r.rows, events: r.rows }); } catch (e) { next(e); } }); app.get("/api/admin/security", requireAdmin, async (_req, res, next) => { try { const [sessions, events] = await Promise.all([ pool.query(`SELECT ds.id,ds.user_id,u.name,u.phone,ds.device_id,ds.created_at,ds.last_seen_at,ds.revoked_at FROM device_sessions ds JOIN users u ON u.id=ds.user_id ORDER BY ds.last_seen_at DESC LIMIT 300`), pool.query(`SELECT id,action,subject_id,details,created_at FROM audit_log WHERE action IN ('admin_login','admin_password_reset','admin_membership_override_paid','admin_membership_override_unpaid') ORDER BY created_at DESC LIMIT 200`), ]); res.json({ sessions: sessions.rows, adminEvents: events.rows }); } catch (e) { next(e); } }); // Compatibility endpoints used by the Admin App's 8-feature update.
 // All routes remain protected by requireAdmin and only read existing production tables.
-app.get("/api/admin/analytics", requireAdmin, async (_req, res, next) => { try { const periods = await pool.query(` SELECT period, (SELECT COUNT(*)::int FROM users u WHERE u.created_at >= now() - p.period_window) AS registrations, (SELECT COUNT(*)::int FROM duties d WHERE d.created_at >= now() - p.period_window) AS duties_posted, (SELECT COUNT(*)::int FROM duties d WHERE d.created_at >= now() - p.period_window AND d.status IN ('booked','accepted','completed')) AS duties_booked, (SELECT COUNT(*)::int FROM membership_payment_requests m WHERE m.created_at >= now() - p.period_window AND m.status = 'approved') AS payments_approved, (SELECT COUNT(*)::int FROM membership_payment_requests m WHERE m.created_at >= now() - p.period_window AND m.status = 'pending') AS payments_pending FROM (VALUES ('today', interval '1 day'), ('7_days', interval '7 days'), ('30_days', interval '30 days')) p(period, period_window) `); const summary = await pool.query(` SELECT (SELECT COUNT(*)::int FROM driver_documents WHERE status='pending') AS pending_verifications, (SELECT COUNT(*)::int FROM membership_payment_requests WHERE status='pending') AS pending_payments, (SELECT COUNT(*)::int FROM duties WHERE status='open') AS open_duties, (SELECT COUNT(*)::int FROM users WHERE created_at >= now()-interval '1 day') AS new_users_today `); res.json({ periods: periods.rows, summary: summary.rows[0] || {} }); } catch (e) { next(e); } }); app.get( "/api/admin/security/sessions", requireAdmin, async (_req, res, next) => { try { const r = await pool.query(` SELECT ds.user_id, u.name, u.phone, ds.device_id, ds.created_at, ds.last_seen_at, ds.revoked_at FROM device_sessions ds JOIN users u ON u.id=ds.user_id ORDER BY ds.last_seen_at DESC NULLS LAST LIMIT 300 `); res.json({ sessions: r.rows }); } catch (e) { next(e); } } ); app.get("/api/admin/backup/export", requireAdmin, async (_req, res, next) => { try { // Export only tables that exist; no schema mutation and no destructive operations.
+app.get("/api/admin/analytics", requireAdmin, async (_req, res, next) => { try { const periods = await pool.query(` SELECT period, (SELECT COUNT(*)::int FROM users u WHERE u.created_at >= CASE WHEN p.period='today' THEN ((date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata')) AT TIME ZONE 'Asia/Kolkata') ELSE now() - p.period_window END) AS registrations, (SELECT COUNT(*)::int FROM duties d WHERE d.created_at >= CASE WHEN p.period='today' THEN ((date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata')) AT TIME ZONE 'Asia/Kolkata') ELSE now() - p.period_window END) AS duties_posted, (SELECT COUNT(*)::int FROM duties d WHERE d.created_at >= CASE WHEN p.period='today' THEN ((date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata')) AT TIME ZONE 'Asia/Kolkata') ELSE now() - p.period_window END AND d.status IN ('booked','expired','accepted','completed')) AS duties_booked, (SELECT COUNT(*)::int FROM membership_payment_requests m WHERE m.created_at >= CASE WHEN p.period='today' THEN ((date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata')) AT TIME ZONE 'Asia/Kolkata') ELSE now() - p.period_window END AND m.status = 'approved') AS payments_approved, (SELECT COUNT(*)::int FROM membership_payment_requests m WHERE m.created_at >= CASE WHEN p.period='today' THEN ((date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata')) AT TIME ZONE 'Asia/Kolkata') ELSE now() - p.period_window END AND m.status = 'pending') AS payments_pending FROM (VALUES ('today', interval '1 day'), ('7_days', interval '7 days'), ('30_days', interval '30 days')) p(period, period_window) `); const summary = await pool.query(` SELECT (SELECT COUNT(*)::int FROM driver_documents WHERE status='pending') AS pending_verifications, (SELECT COUNT(*)::int FROM membership_payment_requests WHERE status='pending') AS pending_payments, (SELECT COUNT(*)::int FROM duties WHERE status='open') AS open_duties, (SELECT COUNT(*)::int FROM users WHERE created_at >= ((date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata')) AT TIME ZONE 'Asia/Kolkata')) AS new_users_today `); res.json({ periods: periods.rows, summary: summary.rows[0] || {} }); } catch (e) { next(e); } }); app.get( "/api/admin/security/sessions", requireAdmin, async (_req, res, next) => { try { const r = await pool.query(` SELECT ds.user_id, u.name, u.phone, ds.device_id, ds.created_at, ds.last_seen_at, ds.revoked_at FROM device_sessions ds JOIN users u ON u.id=ds.user_id ORDER BY ds.last_seen_at DESC NULLS LAST LIMIT 300 `); res.json({ sessions: r.rows }); } catch (e) { next(e); } } ); app.get("/api/admin/backup/export", requireAdmin, async (_req, res, next) => { try { // Export only tables that exist; no schema mutation and no destructive operations.
 const candidates = [ "users", "duties", "subscriptions", "membership_payment_requests", "membership_upi_payments", "driver_documents", "device_sessions", "audit_log", "referral_reward_events", "admin_membership_overrides", "admin_notifications", "push_tokens", ]; const data = { createdAt: new Date().toISOString(), type: "logical-json-export", warning: "Sensitive data export. Store securely. This is not a managed PostgreSQL backup.", tables: {}, }; for (const table of candidates) { const exists = await pool.query("SELECT to_regclass($1) AS name", [ `public.${table}`, ]); if (!exists.rows[0]?.name) continue; const result = await pool.query(`SELECT * FROM ${table} ORDER BY 1`); data.tables[table] = result.rows; } const day = new Date().toISOString().slice(0, 10); res.set( "Content-Disposition", `attachment; filename="gudiya-admin-backup-${day}.json"` ); res.set("Cache-Control", "no-store"); res.type("application/json").send(JSON.stringify(data)); } catch (e) { next(e); } }); app.get("/api/admin/notifications", requireAdmin, async (_req, res, next) => { try { const r = await pool.query( "SELECT id,title,body,kind,is_read,created_at FROM admin_notifications ORDER BY created_at DESC LIMIT 100" ); res.json({ notifications: r.rows }); } catch (e) { next(e); } }); app.post("/api/admin/notifications", requireAdmin, async (req, res, next) => { try { const title = String(req.body.title || "") .trim() .slice(0, 120), body = String(req.body.body || "") .trim() .slice(0, 1000), kind = String(req.body.kind || "info").slice(0, 40); if (!title || !body) return res.status(400).json({ error: "Title और message जरूरी हैं" }); const r = await pool.query( "INSERT INTO admin_notifications(title,body,kind) VALUES($1,$2,$3) RETURNING id,title,body,kind,is_read,created_at", [title, body, kind] ); await pool.query( "INSERT INTO audit_log(action,subject_type,subject_id,details) VALUES('admin_notification_created','admin',$1,$2)", [req.admin?.username || "admin-api-key", JSON.stringify({ title, kind })] ); res.status(201).json({ notification: r.rows[0] }); } catch (e) { next(e); } }); app.post( "/api/admin/notifications/:id/read", requireAdmin, async (req, res, next) => { try { const r = await pool.query( "UPDATE admin_notifications SET is_read=true WHERE id=$1 RETURNING id,is_read", [req.params.id] ); if (!r.rowCount) return res.status(404).json({ error: "Notification नहीं मिली" }); res.json({ ok: true, notification: r.rows[0] }); } catch (e) { next(e); } } ); function csvCell(value) { const text = String(value == null ? "" : value); // Prevent spreadsheet formula injection while preserving ordinary values.
 const safe = /^[\s]*[=+@-]/.test(text) ? "'" + text : text; return '"' + safe.replace(/"/g, '""') + '"'; }
 function sendCsv(res, filename, headers, rows) {
@@ -5960,7 +5955,8 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
       }
 
       await client.query("ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_status_check");
-      await client.query("ALTER TABLE duties ADD CONSTRAINT duties_status_check CHECK (status IN ('open','accepted','booked','expired','completed','cancelled'))");
+      await client.query("UPDATE duties SET status='booked', auto_booked_at=COALESCE(auto_booked_at,now()) WHERE status='expired'");
+      await client.query("ALTER TABLE duties ADD CONSTRAINT duties_status_check CHECK (status IN ('open','accepted','booked','completed','cancelled'))");
       await client.query("CREATE INDEX IF NOT EXISTS duties_auto_booked_cleanup_idx ON duties(auto_booked_at, id) WHERE auto_booked_at IS NOT NULL");
       await client.query("CREATE INDEX IF NOT EXISTS duties_missing_schedule_expiry_idx ON duties(created_at,id) WHERE status IN ('open','accepted') AND (duty_date IS NULL OR duty_time IS NULL)"); await client.query( "ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_trip_type_check" ); await client.query( "ALTER TABLE duties ADD CONSTRAINT duties_trip_type_check CHECK (trip_type IN ('one_way','round_trip','local_booking'))" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code TEXT" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS first_paid_membership_at TIMESTAMPTZ" ); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_qualified_at TIMESTAMPTZ" ); await client.query(` UPDATE users SET referral_code='GTP' || upper(substr(md5(id::text || random()::text),1,10)) WHERE referral_code IS NULL `); await client.query( "CREATE UNIQUE INDEX IF NOT EXISTS users_referral_code_unique ON users(referral_code)" ); await client.query(` CREATE TABLE IF NOT EXISTS referral_reward_events ( id BIGSERIAL PRIMARY KEY, referrer_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, milestone INTEGER NOT NULL CHECK (milestone IN (15,50)), months_awarded INTEGER NOT NULL CHECK (months_awarded IN (1,2)), subscription_id BIGINT REFERENCES subscriptions(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(referrer_user_id,milestone) ) `); await client.query( "ALTER TABLE users ADD COLUMN IF NOT EXISTS vendor_verification TEXT NOT NULL DEFAULT 'not_submitted'" ); await client.query( "ALTER TABLE driver_documents ADD COLUMN IF NOT EXISTS encrypted_payload TEXT" ); await client.query( "ALTER TABLE driver_documents DROP CONSTRAINT IF EXISTS driver_documents_document_type_check" ); await client.query( "ALTER TABLE driver_documents ADD CONSTRAINT driver_documents_document_type_check CHECK (document_type IN ('aadhaar','vendor_aadhaar','driving_licence','vehicle_rc','vendor_gst','vendor_pan'))" ); await client.query(` CREATE TABLE IF NOT EXISTS membership_payment_requests ( id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, plan_months INTEGER NOT NULL CHECK (plan_months IN (1,3,6)), amount_rupees INTEGER NOT NULL CHECK (amount_rupees IN (51,101,151,301,551)), utr VARCHAR(40) NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')), admin_note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), reviewed_at TIMESTAMPTZ, reviewed_by TEXT ) `); await client.query("ALTER TABLE membership_payment_requests DROP CONSTRAINT IF EXISTS membership_payment_requests_amount_rupees_check"); await client.query("ALTER TABLE membership_payment_requests ADD CONSTRAINT membership_payment_requests_amount_rupees_check CHECK (amount_rupees IN (51,101,151,301,551))"); await client.query("ALTER TABLE membership_upi_payments DROP CONSTRAINT IF EXISTS membership_upi_payments_amount_rupees_check"); await client.query("ALTER TABLE membership_upi_payments ADD CONSTRAINT membership_upi_payments_amount_rupees_check CHECK (amount_rupees IN (51,101,151,301,551))"); await client.query(` CREATE TABLE IF NOT EXISTS admin_membership_overrides ( user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, status TEXT NOT NULL CHECK (status IN ('paid','unpaid')), note TEXT NOT NULL DEFAULT '', updated_at TIMESTAMPTZ NOT NULL DEFAULT now() ) `); await client.query("CREATE TABLE IF NOT EXISTS admin_notifications (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'info', is_read BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now())");
       await client.query(`CREATE TABLE IF NOT EXISTS membership_global_reset_events (
@@ -6115,18 +6111,18 @@ async function autoBookExpiredDuties() {
     // One transaction-scoped lock prevents concurrent Render processes from duplicating the work.
     await client.query("SELECT pg_advisory_xact_lock($1)", [741029319]);
     const result = await client.query(
-      "UPDATE duties SET status=CASE WHEN accepted_by_user_id IS NULL THEN 'expired' ELSE 'booked' END, " +
+      "UPDATE duties SET status='booked', " +
       "auto_booked_at=COALESCE(auto_booked_at,now()) " +
-      "WHERE status IN ('open','accepted') AND (" +
+      "WHERE status='expired' OR (status IN ('open','accepted') AND (" +
       "(duty_date IS NOT NULL AND duty_time IS NOT NULL " +
       "AND ((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') <= (now() - INTERVAL '30 minutes')) " +
       "OR ((duty_date IS NULL OR duty_time IS NULL) " +
-      "AND created_at <= now() - INTERVAL '1 hour')) " +
+      "AND created_at <= now() - INTERVAL '1 hour'))) " +
       "RETURNING id, source_type, duty_date, status"
     );
     await client.query("COMMIT");
     if (result.rowCount > 0) {
-      console.log("Automatically expired unaccepted duties and booked accepted duties:", result.rowCount);
+      console.log("Overdue duties automatically moved to Booked:", result.rowCount);
       broadcastDutyUpdate();
     }
     return result.rowCount;
@@ -6158,7 +6154,7 @@ async function cleanupOldTerminalDutiesIfDue() {
         WITH old_duties AS (
           SELECT d.*
           FROM duties d
-          WHERE d.status IN ('booked','expired','cancelled','completed')
+          WHERE d.status IN ('booked','cancelled','completed')
             AND (
               (d.duty_date IS NOT NULL AND d.duty_time IS NOT NULL
                AND ((d.duty_date + d.duty_time) AT TIME ZONE 'Asia/Kolkata') <= now() - INTERVAL '48 hours')
