@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS duties (
   distance_label TEXT NOT NULL DEFAULT 'लगभग दूरी',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   auto_booked_at TIMESTAMPTZ,
-  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','accepted','booked','expired','completed','cancelled')),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','accepted','booked','completed','cancelled')),
   source_type TEXT,
   source_group TEXT,
   source_poster_name TEXT,
@@ -135,7 +135,8 @@ ALTER TABLE driver_documents ADD CONSTRAINT driver_documents_document_type_check
 ALTER TABLE duties ADD COLUMN IF NOT EXISTS accepted_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL;
 -- Allow the duty owner to confirm a booking after a driver accepts the duty.
 ALTER TABLE duties DROP CONSTRAINT IF EXISTS duties_status_check;
-ALTER TABLE duties ADD CONSTRAINT duties_status_check CHECK (status IN ('open','accepted','booked','expired','completed','cancelled'));
+UPDATE duties SET status='booked', auto_booked_at=COALESCE(auto_booked_at,now()) WHERE status='expired';
+ALTER TABLE duties ADD CONSTRAINT duties_status_check CHECK (status IN ('open','accepted','booked','completed','cancelled'));
 
 ALTER TABLE duties ADD COLUMN IF NOT EXISTS duty_time TIME;
 ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS plan_months INTEGER;
