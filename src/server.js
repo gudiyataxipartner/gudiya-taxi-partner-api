@@ -3733,9 +3733,12 @@ function getGudiyaAppMessages() {
   }
   const clean = (value, max = 500) =>
     typeof value === "string" ? value.replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, "").trim().slice(0, max) : "";
+  const announcementDisabled = /^(?:1|true|yes|on)$/i.test(
+    String(process.env.GUDIYA_APP_ANNOUNCEMENT_DISABLED || "")
+  );
   return {
     unpaidDutyLock: clean(parsed.unpaidDutyLock, 500),
-    announcement: clean(parsed.announcement, 500),
+    announcement: announcementDisabled ? "" : clean(parsed.announcement, 500),
     announcementVersion: clean(parsed.announcementVersion, 80),
   };
 }
