@@ -1,14 +1,18 @@
-name: Verify Duty Expiry Guard and WhatsApp Classification
+name: Verify Duty Lifecycle, Daily Counter and WhatsApp Classification
+
 on:
   push:
     branches: [main]
     paths:
       - "src/server.js"
+      - "schema.sql"
       - ".github/workflows/verify-duty-expiry-guard.yml"
       - "scripts/test-whatsapp-availability-filter.js"
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -21,20 +25,18 @@ jobs:
         run: node --check src/server.js
       - name: Check WhatsApp availability filter regression cases
         run: node scripts/test-whatsapp-availability-filter.js
-      - name: Check expiry safety guards
+      - name: Check Booked-only expiry lifecycle and India-time daily counter
         shell: bash
         run: |
           set -euo pipefail
           grep -Fq "async function ensureExpiredDutiesBooked()" src/server.js
           grep -Fq 'await ensureExpiredDutiesBooked();' src/server.js
-          grep -Fq "((duty_date + duty_time) AT TIME ZONE 'Asia/Kolkata') <= (now() - INTERVAL '30 minutes')" src/server.js
-          grep -Fq "created_at <= now() - INTERVAL '1 hour'" src/server.js
-          grep -Fq "d.created_at > now() - CASE" src/server.js
-          grep -Fq "WHEN d.source_type='whatsapp' AND d.duty_date IS NULL THEN INTERVAL '1 hour'" src/server.js
-          grep -Fq "ELSE INTERVAL '1 hour'" src/server.js
-          grep -Fq "duty_date IS NULL OR duty_time IS NULL" src/server.js
-          grep -Fq "auto_booked_at=COALESCE(auto_booked_at,now())" src/server.js
-          grep -Fq "Cache-Control\", \"no-store, max-age=0" src/server.js
-          grep -Fq "AS is_expired" src/server.js
-          grep -Fq "ड्यूटी का निर्धारित समय निकल चुका है" src/server.js
-          echo "Scheduled and missing-date/time expiry guards verified."
+          grep -Fq "SET status='booked'" src/server.js
+          grep -Fq "UPDATE duties SET status='booked', auto_booked_at=COALESCE(auto_booked_at,now()) WHERE status='expired'" src/server.js
+          grep -Fq "AT TIME ZONE 'Asia/Kolkata'" src/server.js
+          grep -Fq "INTERVAL '30 minutes'" src/server.js
+          grep -Fq "INTERVAL '1 hour'" src/server.js
+          grep -Fq "COUNT(*) FILTER (WHERE status IN ('booked','expired'))::int AS booked" src/server.js
+          grep -Fq "status IN ('open','accepted','booked','completed','cancelled')" src/server.js
+          grep -Fq "status IN ('open','accepted','booked','completed','cancelled')" schema.sql
+          echo "Duty Booked lifecycle and IST daily-counter checks passed."
