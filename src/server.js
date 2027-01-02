@@ -205,11 +205,8 @@ try {
 }
 
 async function sendPushToUserIds(userIds, title, body, extraData = {}) {
-  // Canonicalize every new-duty notification in the running API entrypoint.
-  // Render starts src/server.js (not the legacy root server.js).
-  const pushTitle = String(extraData?.type || "") === "new_duty"
-    ? "गुड़िया टैक्सी पार्टनर पर नई ड्यूटी"
-    : title;
+  // Users who have not completed BOTH membership and role-required document verification
+  // may receive only a generic new-duty alert. They must not receive other push details.
   if (!Array.isArray(userIds) || !userIds.length) {
     console.warn("Push skipped: no eligible recipient users.", String(title || ""));
     return;
@@ -219,63 +216,118 @@ async function sendPushToUserIds(userIds, title, body, extraData = {}) {
     return;
   }
   try {
-    const ids = [...new Set(userIds.map(String).filter((id) => /^\d+$/.test(id)))];
+    const ids = [...new Set(userIds.map(String).filter((id) => /^\\d+$/.test(id)))];
     if (!ids.length) {
       console.warn("Push skipped: recipient user IDs are not valid.", String(title || ""));
       return;
     }
-    const found = await pool.query(
-      "SELECT token FROM push_tokens WHERE user_id = ANY($1::bigint[])",
+    const access = await pool.query(
+      `SELECT u.id,
+        (
+          CASE
+            WHEN u.role_mode='driver' THEN lower(trim(COALESCE(u.driver_verification,'')))='approved'
+            WHEN u.role_mode='vendor' THEN lower(trim(COALESCE(u.vendor_verification,'')))='approved'
+            WHEN u.role_mode='both' THEN lower(trim(COALESCE(u.driver_verification,'')))='approved'
+              AND lower(trim(COALESCE(u.vendor_verification,'')))='approved'
+            ELSE false
+          END
+        ) AS documents_verified,
+        (
+          COALESCE(o.status, CASE WHEN EXISTS (
+            SELECT 1 FROM subscriptions s
+            WHERE s.user_id=u.id
+              AND lower(trim(s.status))='active'
+              AND s.current_period_end>now()
+              AND (
+                s.provider IN ('referral_reward','admin_extension','admin_paid_as_admin')
+                OR (s.provider='manual_upi' AND s.provider_payment_id IS NOT NULL
+                    AND length(trim(s.provider_payment_id))>0)
+              )
+          ) THEN 'paid' ELSE 'unpaid' END)='paid'
+        ) AS membership_paid
+      FROM users u
+      LEFT JOIN admin_membership_overrides o ON o.user_id=u.id
+      WHERE u.id = ANY($1::bigint[]) AND u.account_deleted_at IS NULL`,
       [ids]
     );
-    const tokens = found.rows.map((row) => row.token).filter(Boolean);
-    console.log("Push dispatch check:", JSON.stringify({title:String(pushTitle || ""),recipientUsers:ids.length,registeredTokens:tokens.length}));
-    if (!tokens.length) {
-      console.warn("Push skipped: no registered FCM tokens for recipient count:", ids.length);
+    const fullyEligible = new Set();
+    const restricted = new Set();
+    for (const row of access.rows) {
+      if (row.documents_verified === true && row.membership_paid === true) fullyEligible.add(String(row.id));
+      else restricted.add(String(row.id));
+    }
+
+    const isNewDuty = String(extraData?.type || "") === "new_duty";
+    const restrictedIds = isNewDuty ? [...restricted] : [];
+    const fullIds = [...fullyEligible];
+    if (!fullIds.length && !restrictedIds.length) {
+      console.log("Push skipped: all recipients are restricted for this notification type.", String(extraData?.type || ""));
       return;
     }
-    for (let i = 0; i < tokens.length; i += 500) {
-      const batch = tokens.slice(i, i + 500);
-      const data = Object.fromEntries(
-        Object.entries({ ...extraData, title: pushTitle, body }).map(([key, value]) => [key, String(value ?? "")])
+
+    const dispatchGroups = [];
+    if (fullIds.length) dispatchGroups.push({
+      ids: fullIds, title: String(extraData?.type || "") === "new_duty"
+        ? "गुड़िया टैक्सी पार्टनर पर नई ड्यूटी" : title, body
+    });
+    if (restrictedIds.length) dispatchGroups.push({
+      ids: restrictedIds,
+      title: "गुड़िया टैक्सी पार्टनर पर नई ड्यूटी",
+      body: "नई ड्यूटी आई है। देखने के लिए ऐप खोलें।"
+    });
+
+    for (const group of dispatchGroups) {
+      const found = await pool.query(
+        "SELECT token FROM push_tokens WHERE user_id = ANY($1::bigint[])",
+        [group.ids]
       );
-      const result = await firebaseMessaging.sendEachForMulticast({
-        // Attach the target device tokens to this multicast request.
-        tokens: batch,
-        // Notification payload lets Android display it while the app is in the background.
-        // Data is retained for app-side handling while the app is in the foreground.
-        notification: { title: String(pushTitle), body: String(body) },
-        data,
-        android: {
-          priority: "high",
-          notification: {
-            channelId: "gudiya_updates",
-            sound: "default",
-          },
-        },
-      });
-      const invalid = [];
-      result.responses.forEach((response, index) => {
-        if (!response.success) {
-          console.error("FCM send failed for one token:", response.error?.code || response.error?.message || "unknown error");
-          if ([
-            "messaging/registration-token-not-registered",
-            "messaging/invalid-registration-token",
-          ].includes(response.error?.code)) {
-            invalid.push(batch[index]);
+      const tokens = found.rows.map((row) => row.token).filter(Boolean);
+      console.log("Push dispatch check:", JSON.stringify({
+        title: String(group.title || ""), recipientUsers: group.ids.length, registeredTokens: tokens.length,
+        restrictedDutyOnly: group.ids === restrictedIds
+      }));
+      if (!tokens.length) {
+        console.warn("Push skipped: no registered FCM tokens for recipient count:", group.ids.length);
+        continue;
+      }
+      for (let i = 0; i < tokens.length; i += 500) {
+        const batch = tokens.slice(i, i + 500);
+        const data = Object.fromEntries(
+          Object.entries({
+            ...(group.ids === restrictedIds ? { type: "new_duty", dutyId: extraData?.dutyId } : extraData),
+            title: group.title, body: group.body
+          }).filter(([, value]) => value !== undefined)
+            .map(([key, value]) => [key, String(value ?? "")])
+        );
+        const result = await firebaseMessaging.sendEachForMulticast({
+          tokens: batch,
+          notification: { title: String(group.title), body: String(group.body) },
+          data,
+          android: {
+            priority: "high",
+            notification: { channelId: "gudiya_updates", sound: "default" }
           }
+        });
+        const invalid = [];
+        result.responses.forEach((response, index) => {
+          if (!response.success) {
+            console.error("FCM send failed for one token:", response.error?.code || response.error?.message || "unknown error");
+            if ([
+              "messaging/registration-token-not-registered",
+              "messaging/invalid-registration-token"
+            ].includes(response.error?.code)) invalid.push(batch[index]);
+          }
+        });
+        console.log("FCM batch completed: " + result.successCount + " sent, " + result.failureCount + " failed.");
+        if (invalid.length) {
+          await pool.query("DELETE FROM push_tokens WHERE token = ANY($1::text[])", [invalid]);
         }
-      });
-      console.log("FCM batch completed: " + result.successCount + " sent, " + result.failureCount + " failed.");
-      if (invalid.length) {
-        await pool.query("DELETE FROM push_tokens WHERE token = ANY($1::text[])", [invalid]);
       }
     }
   } catch (error) {
     console.error("Push notification send failed:", error.stack || error.message);
   }
 }
-
 app.disable("x-powered-by");
 app.use(helmet());
 app.use(
