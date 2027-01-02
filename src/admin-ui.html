@@ -145,8 +145,8 @@ $('stats').addEventListener('click',event=>{
   }
   if(action==='payments' && filter==='pending') setTab('payments');
 });
-async function login(){const username=$('username').value.trim();const password=$('password').value;if(!username||!password){$('loginMsg').textContent='Username और Password दोनों दर्ज करें।';$('loginMsg').classList.remove('hidden');return} $('loginBtn').disabled=true;$('loginBtn').innerHTML='<span class="spinner"></span> Checking…';try{const r=await fetchAdminResponse(API+'/api/admin/auth/login',{method:'POST',headers:{'content-type':'application/json',Accept:'application/json'},body:JSON.stringify({username,password})});const d=await adminJsonResponse(r);if(!d.token)throw Error('Login response में session token नहीं मिला।');adminToken=d.token;await api('/api/admin/dashboard');try{if(window.AndroidHeartbeat)AndroidHeartbeat.start()}catch(e){}$('login').classList.add('hidden');$('app').classList.remove('hidden');$('password').value='';await refreshAll();startAutoRefresh();if(window.AndroidHeartbeat)AndroidHeartbeat.setAdminSessionToken(adminToken);adminSessionRefreshAt=Date.now();void syncWhatsAppNotifications(true)}catch(e){adminToken='';$('loginMsg').textContent='Login नहीं हुआ: '+e.message;$('loginMsg').classList.remove('hidden')}finally{$('loginBtn').disabled=false;$('loginBtn').textContent='सुरक्षित Login करें'}}$('loginBtn').onclick=login;$('password').addEventListener('keydown',e=>{if(e.key==='Enter')login()});$('username').addEventListener('keydown',e=>{if(e.key==='Enter')$('password').focus()});$('logout').onclick=()=>{try{if(window.AndroidHeartbeat)AndroidHeartbeat.stop()}catch(e){}adminToken='';try{if(window.AndroidHeartbeat)AndroidHeartbeat.setAdminSessionToken('')}catch(e){};if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null;}lastAutoRefreshAt=0;$('password').value='';$('app').classList.add('hidden');$('login').classList.remove('hidden');$('loginMsg').classList.add('hidden')};
-async function refreshAll(silent=false){try{const d=await api('/api/admin/dashboard');const cards=[['♙',d.users?.total,'Registered Users','users','all'],['₹',d.users?.paid,'Paid Users','users','paid'],['◌',d.users?.unpaid,'Unpaid Users','users','unpaid'],['●',d.users?.active,'Active Users','users','active'],['▣',d.documents?.pending,'Pending Documents','documents','pending'],['↔',d.duties?.created?.today,'आज की Duties','duties','all'],['✓',d.duties?.booked,'Booked Duties','duties','booked'],['₹',d.payments?.pending,'Pending UPI Payments','payments','pending']];$('stats').innerHTML=cards.map(c=>`<button type="button" class="stat" data-dashboard-action="${c[3]}" data-dashboard-filter="${c[4]}" aria-label="${esc(c[2])}: ${esc(c[1]??0)}"><div class="symbol">${c[0]}</div><strong>${esc(c[1]??0)}</strong><span>${esc(c[2])}</span></button>`).join('');$('dashNote').innerHTML=`<div class="detailgrid"><div class="detail"><label>Pending / Open Duties</label><b>${esc(d.duties?.open??0)}</b></div><div class="detail"><label>Accepted Duties</label><b>${esc(d.duties?.accepted??0)}</b></div><div class="detail"><label>Cancelled Duties</label><b>${esc(d.duties?.cancelled??0)}</b></div><div class="detail"><label>Inactive Users</label><b>${esc(d.users?.inactive??0)}</b></div></div><p class="tiny muted">Dashboard केवल Refresh बटन दबाने पर अपडेट होता है। Last refresh: ${new Date().toLocaleTimeString()}</p>`;$('updatedAt').textContent=new Date().toLocaleTimeString();
+async function login(){const username=$('username').value.trim();const password=$('password').value;if(!username||!password){$('loginMsg').textContent='Username और Password दोनों दर्ज करें।';$('loginMsg').classList.remove('hidden');return} $('loginBtn').disabled=true;$('loginBtn').innerHTML='<span class="spinner"></span> Checking…';try{const r=await fetchAdminResponse(API+'/api/admin/auth/login',{method:'POST',headers:{'content-type':'application/json',Accept:'application/json'},body:JSON.stringify({username,password})});const d=await adminJsonResponse(r);if(!d.token)throw Error('Login response में session token नहीं मिला।');adminToken=d.token;await api('/api/admin/dashboard');try{if(window.AndroidHeartbeat)AndroidHeartbeat.start()}catch(e){}$('login').classList.add('hidden');$('app').classList.remove('hidden');$('password').value='';await refreshAll();startAutoRefresh();if(window.AndroidHeartbeat)AndroidHeartbeat.setAdminSessionToken(adminToken);adminSessionRefreshAt=Date.now();void syncWhatsAppNotifications(true)}catch(e){adminToken='';$('loginMsg').textContent='Login नहीं हुआ: '+e.message;$('loginMsg').classList.remove('hidden')}finally{$('loginBtn').disabled=false;$('loginBtn').textContent='सुरक्षित Login करें'}}$('loginBtn').onclick=login;$('password').addEventListener('keydown',e=>{if(e.key==='Enter')login()});$('username').addEventListener('keydown',e=>{if(e.key==='Enter')$('password').focus()});$('logout').onclick=()=>{try{if(window.AndroidHeartbeat)AndroidHeartbeat.stop()}catch(e){}adminToken='';try{if(window.AndroidHeartbeat)AndroidHeartbeat.setAdminSessionToken('')}catch(e){};if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null;}if(indiaMidnightRefreshTimer){clearTimeout(indiaMidnightRefreshTimer);indiaMidnightRefreshTimer=null;}lastAutoRefreshAt=0;$('password').value='';$('app').classList.add('hidden');$('login').classList.remove('hidden');$('loginMsg').classList.add('hidden')};
+async function refreshAll(silent=false){try{const d=await api('/api/admin/dashboard');const cards=[['♙',d.users?.total,'Registered Users','users','all'],['₹',d.users?.paid,'Paid Users','users','paid'],['◌',d.users?.unpaid,'Unpaid Users','users','unpaid'],['●',d.users?.active,'Active Users','users','active'],['▣',d.documents?.pending,'Pending Documents','documents','pending'],['↔',d.duties?.created?.today,'आज की Duties (IST)','duties','all'],['✓',d.duties?.booked,'Booked Duties','duties','booked'],['₹',d.payments?.pending,'Pending UPI Payments','payments','pending']];$('stats').innerHTML=cards.map(c=>`<button type="button" class="stat" data-dashboard-action="${c[3]}" data-dashboard-filter="${c[4]}" aria-label="${esc(c[2])}: ${esc(c[1]??0)}"><div class="symbol">${c[0]}</div><strong>${esc(c[1]??0)}</strong><span>${esc(c[2])}</span></button>`).join('');$('dashNote').innerHTML=`<div class="detailgrid"><div class="detail"><label>Pending / Open Duties</label><b>${esc(d.duties?.open??0)}</b></div><div class="detail"><label>Accepted Duties</label><b>${esc(d.duties?.accepted??0)}</b></div><div class="detail"><label>Cancelled Duties</label><b>${esc(d.duties?.cancelled??0)}</b></div><div class="detail"><label>Inactive Users</label><b>${esc(d.users?.inactive??0)}</b></div></div><p class="tiny muted">Dashboard केवल Refresh बटन दबाने पर अपडेट होता है। Last refresh: ${new Date().toLocaleTimeString()}</p>`;$('updatedAt').textContent=new Date().toLocaleTimeString();
  try{const a=await api('/api/admin/analytics');$('periodStats').innerHTML=(a.periods||[]).map(x=>`<div class="stat"><strong>${esc(x.registrations||0)}</strong><span>${esc(x.period)} registrations</span><div class="tiny muted">Duties ${esc(x.duties_posted||0)} · Booked ${esc(x.duties_booked||0)}<br>Approved payments ${esc(x.payments_approved||0)} · Pending ${esc(x.payments_pending||0)}</div></div>`).join('')}catch(e){$('periodStats').textContent='Period report: '+e.message}
  try{const n=await api('/api/admin/notifications');$('adminAlerts').innerHTML=(n.notifications||[]).slice(0,12).map(x=>`<div class="detail"><b>${esc(x.title)}</b><br>${esc(x.message||x.body||'')}<br><small>${esc(new Date(x.created_at).toLocaleString())}</small></div>`).join('')||'अभी कोई नई सूचना नहीं।'}catch(e){$('adminAlerts').textContent='Notifications: '+e.message}
 if(!silent)msg('Dashboard अपडेट हो गया।')}catch(e){if(!silent)msg(e.message,true)}}$('refresh').onclick=()=>refreshAll();
@@ -163,11 +163,36 @@ async function runAutoRefresh(){
     $('liveText').textContent='Live dashboard • Foreground 2 मिनट / Background 5 मिनट';
   }finally{autoRefreshBusy=false;}
 }
+let indiaMidnightRefreshTimer=null;
+function scheduleIndiaMidnightDashboardRefresh(){
+  if(indiaMidnightRefreshTimer)clearTimeout(indiaMidnightRefreshTimer);
+  const parts=new Intl.DateTimeFormat('en-CA',{
+    timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'
+  }).formatToParts(new Date());
+  const part=name=>parts.find(x=>x.type===name)?.value||'0';
+  const year=Number(part('year')),month=Number(part('month')),day=Number(part('day'));
+  // IST midnight is 18:30 UTC on the previous calendar date.
+  const nextMidnightUtc=Date.UTC(year,month-1,day+1)-(330*60*1000);
+  const delay=Math.max(1000,nextMidnightUtc-Date.now()+1500);
+  indiaMidnightRefreshTimer=setTimeout(async()=>{
+    indiaMidnightRefreshTimer=null;
+    if(!adminToken)return;
+    if(document.hidden){
+      // Force an immediate dashboard reload when the Admin app is foregrounded again.
+      lastAutoRefreshAt=0;
+    }else{
+      await refreshAll(true);
+      lastAutoRefreshAt=Date.now();
+    }
+    scheduleIndiaMidnightDashboardRefresh();
+  },delay);
+}
 function startAutoRefresh(){
   if(refreshTimer)clearInterval(refreshTimer);
   lastAutoRefreshAt=Date.now();
   $('liveText').textContent='Live dashboard • Foreground 2 मिनट / Background 5 मिनट';
   refreshTimer=setInterval(runAutoRefresh,120000);
+  scheduleIndiaMidnightDashboardRefresh();
 }
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden&&adminToken){

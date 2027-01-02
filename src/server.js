@@ -5299,7 +5299,10 @@ app.get("/api/admin/dashboard", requireAdmin, async (_req, res, next) => {
       pool.query(`SELECT COUNT(*) FILTER(WHERE created_at>=((date_trunc('day',now() AT TIME ZONE 'Asia/Kolkata')) AT TIME ZONE 'Asia/Kolkata'))::int AS today,
         COUNT(*) FILTER(WHERE created_at>=now()-interval '7 days')::int AS last7days,
         COUNT(*) FILTER(WHERE created_at>=now()-interval '30 days')::int AS last30days FROM users`),
-      pool.query(`SELECT COUNT(*) FILTER(WHERE created_at>=((date_trunc('day',now() AT TIME ZONE 'Asia/Kolkata')) AT TIME ZONE 'Asia/Kolkata'))::int AS today,
+      pool.query(`SELECT COUNT(*) FILTER(
+          WHERE created_at >= ((date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata')) AT TIME ZONE 'Asia/Kolkata')
+            AND created_at < ((date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') + INTERVAL '1 day') AT TIME ZONE 'Asia/Kolkata')
+        )::int AS today,
         COUNT(*) FILTER(WHERE created_at>=now()-interval '7 days')::int AS last7days,
         COUNT(*) FILTER(WHERE created_at>=now()-interval '30 days')::int AS last30days FROM duties`),
       pool.query(`SELECT COUNT(*) FILTER(WHERE created_at>=((date_trunc('day',now() AT TIME ZONE 'Asia/Kolkata')) AT TIME ZONE 'Asia/Kolkata'))::int AS today,
@@ -6031,6 +6034,7 @@ const schemaCandidates = [ path.join(__dirname, "schema.sql"), path.join(__dirna
       await client.query("DELETE FROM membership_global_reset_events WHERE event_key='all-users-unpaid-2026-11-30-2345-ist' AND executed_at IS NULL");
       await client.query("COMMIT"); transactionOpen = false; databaseReady = true; console.log("Database schema initialized successfully. databaseReady=true"); } catch (error) { if (transactionOpen) { try { await client.query("ROLLBACK"); } catch (_) {} } throw error; } finally { client.release(); } } 
 let dutyAutoBookingTimer = null;
+let dutyMaintenanceTimer = null;
 let whatsappPendingRetryStarted = false;
 let whatsappPendingRetryTimer = null;
 let whatsappPendingRetryPromise = null;
@@ -6433,12 +6437,11 @@ function startWhatsAppPendingRetryScheduler() {
   });
 }
 
-// Duty lifecycle and membership housekeeping run on a low-frequency 6-hour maintenance cycle.
+// Duty expiry is checked every minute so the 30-minute pickup grace is applied promptly.
+// Manual membership expiry and historical cleanup remain on their separate six-hour cycle.
 function startDutyAutoBookingScheduler() {
   if (dutyAutoBookingTimer) return;
   const run = async () => {
-    // Duty expiry is its own task: membership maintenance or cleanup failures
-    // must never prevent overdue duties from changing to Expired/Booked.
     try {
       const changed = await autoBookExpiredDuties();
       if (changed > 0) {
@@ -6447,8 +6450,15 @@ function startDutyAutoBookingScheduler() {
     } catch (error) {
       console.error("Duty status auto-update failed:", error.message);
     }
+  };
+  void run();
+  dutyAutoBookingTimer = setInterval(() => { void run(); }, 60 * 1000);
+  if (typeof dutyAutoBookingTimer.unref === "function") dutyAutoBookingTimer.unref();
+}
 
-    // Keep membership maintenance independent from duty-status transitions.
+function startDutyMaintenanceScheduler() {
+  if (dutyMaintenanceTimer) return;
+  const run = async () => {
     try {
       await resetManualPaidMembershipsEvery30Days();
     } catch (error) {
@@ -6471,8 +6481,8 @@ function startDutyAutoBookingScheduler() {
     }
   };
   void run();
-  dutyAutoBookingTimer = setInterval(() => { void run(); }, 6 * 60 * 60 * 1000);
-  if (typeof dutyAutoBookingTimer.unref === "function") dutyAutoBookingTimer.unref();
+  dutyMaintenanceTimer = setInterval(() => { void run(); }, 6 * 60 * 60 * 1000);
+  if (typeof dutyMaintenanceTimer.unref === "function") dutyMaintenanceTimer.unref();
 }
 async function startServerWithDatabaseRetry() {
   databaseReady = false;
@@ -6483,6 +6493,7 @@ async function startServerWithDatabaseRetry() {
       console.log(`Starting database initialization attempt ${attempt}...`);
       await initializeDatabase();
       startDutyAutoBookingScheduler();
+      startDutyMaintenanceScheduler();
       startWhatsAppPendingRetryScheduler();
 
       console.log("Database initialization completed. API is ready.");
