@@ -216,7 +216,7 @@ async function sendPushToUserIds(userIds, title, body, extraData = {}) {
     return;
   }
   try {
-    const ids = [...new Set(userIds.map(String).filter((id) => /^\\d+$/.test(id)))];
+    const ids = [...new Set(userIds.map(String).filter((id) => /^\d+$/.test(id)))];
     if (!ids.length) {
       console.warn("Push skipped: recipient user IDs are not valid.", String(title || ""));
       return;
